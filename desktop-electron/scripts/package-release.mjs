@@ -10,7 +10,7 @@
  * defaults). Sandbox and production installers are written to separate output
  * folders and use distinct artifact names.
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -40,6 +40,15 @@ const endpoints =
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const version = String(pkg.version || "0.0.0");
+// Identify the exact source of a build: three "2.0.0" installers already exist.
+const commit = (() => {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  } catch {
+    return "unknown";
+  }
+})();
+const buildId = `${version}+${commit}`;
 const outputDir = `release-${environment}`;
 const artifactName =
   environment === "sandbox"
@@ -83,6 +92,7 @@ const define = [
   `--define:process.env.CAMXORA_API_BASE_URL=${JSON.stringify(endpoints.api)}`,
   `--define:process.env.CAMXORA_PORTAL_BASE_URL=${JSON.stringify(endpoints.portal)}`,
   `--define:process.env.CAMXORA_BUILD_ENV=${JSON.stringify(environment)}`,
+  `--define:process.env.CAMXORA_BUILD_ID=${JSON.stringify(buildId)}`,
 ];
 
 console.log(`\n=== Camxora ${version} (${environment}) ===`);

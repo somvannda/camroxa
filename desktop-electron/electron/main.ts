@@ -172,7 +172,11 @@ app.whenReady().then(() => {
   });
 
   mainWindow = createWindow();
-  logger.info("app ready", { version: APP_VERSION, platform: process.platform });
+  logger.info("app ready", {
+    version: APP_VERSION,
+    build: process.env.CAMXORA_BUILD_ID ?? "",
+    platform: process.platform,
+  });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
