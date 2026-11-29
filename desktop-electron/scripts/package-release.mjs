@@ -43,7 +43,10 @@ const version = String(pkg.version || "0.0.0");
 // Identify the exact source of a build: three "2.0.0" installers already exist.
 const commit = (() => {
   try {
-    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    // A build from an uncommitted tree must not claim to be that commit.
+    const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).trim();
+    return dirty ? `${sha}-dirty` : sha;
   } catch {
     return "unknown";
   }
