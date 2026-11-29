@@ -49,6 +49,26 @@ export function rangeError(from: string, to: string): string | null {
   return null;
 }
 
+/**
+ * Move one end of the range without dead-ending on the other.
+ *
+ * The date pickers used to cap From at To, so with the default To = today every
+ * future day was disabled in the From calendar. Picking past the other end now
+ * drags it along instead of blocking the click.
+ */
+export function setRangeEndpoint(
+  range: { from: string; to: string },
+  endpoint: "from" | "to",
+  value: string,
+): { from: string; to: string } {
+  if (endpoint === "from") {
+    const to = range.to && value && value > range.to ? value : range.to;
+    return { from: value, to };
+  }
+  const from = range.from && value && value < range.from ? value : range.from;
+  return { from, to: value };
+}
+
 export interface ProgressQuery {
   [key: string]: string | number | boolean;
   limit: number;

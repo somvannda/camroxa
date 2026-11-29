@@ -56,7 +56,6 @@ export function ProgressToolbar({
           <DatePicker
             id="progress-from"
             value={from}
-            max={to || undefined}
             onChange={onFromChange}
             data-testid="progress-from"
           />
@@ -65,7 +64,6 @@ export function ProgressToolbar({
           <DatePicker
             id="progress-to"
             value={to}
-            min={from || undefined}
             onChange={onToChange}
             data-testid="progress-to"
           />

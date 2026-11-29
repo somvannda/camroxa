@@ -18,6 +18,7 @@ import {
   downloadQueueRows,
   filterProgressRows,
   rowKey,
+  setRangeEndpoint,
   todayYmd,
   type StageFilter,
 } from "../progress-format";
@@ -392,8 +393,16 @@ export function ProgressPage() {
           busy={feed.busy}
           rangeMessage={feed.rangeMessage}
           lastLoadedAt={feed.lastLoadedAt}
-          onFromChange={setFrom}
-          onToChange={setTo}
+          onFromChange={(next) => {
+            const range = setRangeEndpoint({ from, to }, "from", next);
+            setFrom(range.from);
+            setTo(range.to);
+          }}
+          onToChange={(next) => {
+            const range = setRangeEndpoint({ from, to }, "to", next);
+            setFrom(range.from);
+            setTo(range.to);
+          }}
           onActiveOnlyChange={setActiveOnly}
           onLimitChange={setLimit}
           onStageChange={setStage}
