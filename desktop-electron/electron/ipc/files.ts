@@ -97,6 +97,29 @@ export function registerFilesIpc(): void {
     }
   });
 
+  ipcMain.handle("files:list-dirs", (_event, payload: unknown) => {
+    try {
+      const input = pathSchema.parse(payload);
+      const resolved = resolveUserPath(input.path);
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(resolved, { withFileTypes: true });
+      } catch (error) {
+        // A folder that does not exist yet simply has no run folders.
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return ok([]);
+        throw error;
+      }
+      return ok(
+        entries
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+          .slice(0, 5000),
+      );
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
   ipcMain.handle("files:read-image", async (_event, payload: unknown) => {
     try {
       const input = pathSchema.parse(payload);

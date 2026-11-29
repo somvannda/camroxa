@@ -70,6 +70,7 @@ export interface CamxoraBridge {
     open(path: string): Promise<IpcResult<boolean>>;
     reveal(path: string): Promise<IpcResult<boolean>>;
     ensureDir(path: string): Promise<IpcResult<string>>;
+    listDirs(path: string): Promise<IpcResult<string[]>>;
     readImage(path: string): Promise<
       IpcResult<{ name: string; mime: string; bytes: Uint8Array }>
     >;

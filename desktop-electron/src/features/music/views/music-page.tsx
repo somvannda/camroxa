@@ -33,9 +33,11 @@ import {
   inclusiveDaySpan,
   isTerminalBatchStatus,
   planManualRunDirectories,
+  manualChannelFolder,
   sanitizeSelection,
   simpleModeWasIgnored,
   toggleSelection,
+  uniqueRunLabel,
   validatePairs,
   type HistoryRow,
 } from "../music-format";
@@ -612,7 +614,7 @@ export function MusicPage() {
     }
   };
 
-  const batchSlots = () => {
+  const batchSlots = async () => {
     const days = inclusiveDateList(composer.fromDate, composer.toDate);
     const manualMode = imageSourceMode(data?.settings) === "manual";
     const baseDir = manualOutputBase(data?.settings);
@@ -625,17 +627,47 @@ export function MusicPage() {
       altRunDir: string;
     }> = [];
 
+    // Manual mode names the run folder on this machine, so collisions have to be
+    // resolved here: list each channel folder once, then hand out _02/_03.
+    const channelFolderKey = (profile: { folder_name?: string | null; name?: string | null }) =>
+      String(profile.folder_name || profile.name || "").trim();
+    const existingByFolder = new Map<string, Set<string>>();
+    if (manualMode && baseDir) {
+      const folders = new Set(
+        [...primaryProfiles, ...secondaryProfiles].map(channelFolderKey).filter(Boolean),
+      );
+      for (const folder of folders) {
+        const listing = window.camxora.files.listDirs
+          ? await window.camxora.files.listDirs(manualChannelFolder(baseDir, folder))
+          : null;
+        const names = listing?.ok ? listing.data : [];
+        existingByFolder.set(folder, new Set(names.map((name) => name.toLowerCase())));
+      }
+    }
+
     for (const date of days) {
       primaryProfiles.forEach((okProfile, index) => {
         const altProfile = secondaryProfiles[index];
         if (!altProfile) return;
+        const okFolder = channelFolderKey(okProfile);
+        const altFolder = channelFolderKey(altProfile);
+        const taken = new Set([
+          ...(existingByFolder.get(okFolder) ?? []),
+          ...(existingByFolder.get(altFolder) ?? []),
+        ]);
+        const runLabel = manualMode && baseDir ? uniqueRunLabel(date, taken) : date;
+        if (manualMode && baseDir) {
+          // Two slots in one submission must not pick the same folder either.
+          existingByFolder.get(okFolder)?.add(runLabel.toLowerCase());
+          existingByFolder.get(altFolder)?.add(runLabel.toLowerCase());
+        }
         const planned =
           manualMode && baseDir
             ? planManualRunDirectories({
                 baseDir,
-                okProfileFolder: okProfile.folder_name || okProfile.name,
-                altProfileFolder: altProfile.folder_name || altProfile.name,
-                runLabel: date,
+                okProfileFolder: okFolder,
+                altProfileFolder: altFolder,
+                runLabel,
               })
             : { okRunDir: "", altRunDir: "", runFolderName: "" };
         slots.push({
@@ -694,7 +726,7 @@ export function MusicPage() {
     if (generating) return;
     setGenerating(true);
     setError("");
-    const { slots, days, pairs: pairCount } = batchSlots();
+    const { slots, days, pairs: pairCount } = await batchSlots();
     const outcome = {
       planned: slots.length,
       dayCount: days,
@@ -760,8 +792,8 @@ export function MusicPage() {
     void query.refetch();
   };
 
-  const requestGenerate = () => {
-    const { days, pairs: pairCount } = batchSlots();
+  const requestGenerate = async () => {
+    const { days, pairs: pairCount } = await batchSlots();
     if (days > 1 || pairCount > 2) {
       setConfirmOpen(true);
       return;

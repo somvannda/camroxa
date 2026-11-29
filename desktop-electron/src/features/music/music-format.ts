@@ -160,10 +160,38 @@ export function planManualRunDirectories(input: {
   if (!base) return { okRunDir: "", altRunDir: "", runFolderName: "" };
   const runFolderName = sanitizeRunLabel(input.runLabel);
   return {
-    okRunDir: joinWindowsPath(base, sanitizeSegment(input.okProfileFolder), runFolderName),
-    altRunDir: joinWindowsPath(base, sanitizeSegment(input.altProfileFolder), runFolderName),
+    okRunDir: joinWindowsPath(
+      manualChannelFolder(base, input.okProfileFolder),
+      runFolderName,
+    ),
+    altRunDir: joinWindowsPath(
+      manualChannelFolder(base, input.altProfileFolder),
+      runFolderName,
+    ),
     runFolderName,
   };
+}
+
+/** ``<base>\<channel folder>`` for a manual (user-picked output) run. */
+export function manualChannelFolder(baseDir: string, profileFolder: string): string {
+  const base = baseDir.trim().replace(/[\\/]+$/, "");
+  if (!base) return "";
+  return joinWindowsPath(base, sanitizeSegment(profileFolder));
+}
+
+/**
+ * Next free run folder name: ``2026-11-29``, then ``2026-11-29_02``, ``_03``…
+ *
+ * Windows folders are case-insensitive, so the comparison is too.
+ */
+export function uniqueRunLabel(baseLabel: string, existing: Iterable<string>): string {
+  const taken = new Set(Array.from(existing, (name) => String(name ?? "").trim().toLowerCase()));
+  if (!taken.has(baseLabel.toLowerCase())) return baseLabel;
+  for (let index = 2; index <= 99; index += 1) {
+    const candidate = `${baseLabel}_${String(index).padStart(2, "0")}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${baseLabel}_${Date.now().toString().slice(-5)}`;
 }
 
 export function toggleSelection(selected: string[], profileId: string): string[] {

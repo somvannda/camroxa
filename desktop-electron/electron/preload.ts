@@ -33,6 +33,7 @@ const bridge = {
     open: (path: string) => invoke("files:open", { path }),
     reveal: (path: string) => invoke("files:reveal", { path }),
     ensureDir: (path: string) => invoke("files:ensure-dir", { path }),
+    listDirs: (path: string) => invoke("files:list-dirs", { path }),
     readImage: (path: string) => invoke("files:read-image", { path }),
     readImageJob: (request: { jobId: string; path?: string }) =>
       invoke("files:read-image-job", request),
