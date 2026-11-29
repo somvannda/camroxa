@@ -225,6 +225,23 @@ async def test_prompt_library_gives_different_styles_per_channel(
         async def active_counts(self):
             return {"background": 2, "thumbnail": 2}
 
+        async def pick_paired_thumbnail(
+            self, *, background_sort_order, exclude_ids=None, text_mode=None
+        ):
+            # Mirrors the admin library's paired rows: same sort_order wins,
+            # otherwise the next unused thumbnail keeps the pair distinct.
+            excluded = set(exclude_ids or [])
+            for style in styles["thumbnail"]:
+                if (
+                    int(getattr(style, "sort_order", 0) or 0) == int(background_sort_order)
+                    and style.id not in excluded
+                ):
+                    return style
+            for style in styles["thumbnail"]:
+                if style.id not in excluded:
+                    return style
+            return None
+
         @staticmethod
         def resolve_text_template(style, *, title="", album="", channel=""):
             return ImagePromptLibraryService.resolve_text_template(
@@ -284,7 +301,9 @@ async def test_prompt_library_gives_different_styles_per_channel(
     assert primary_th.prompt_style_id != secondary_th.prompt_style_id
     assert "BG style" in str(primary_bg.prompt)
     assert "TH style" in str(primary_th.prompt)
-    assert "Night Shift" in str(primary_th.prompt)
+    # Legacy admin-library thumbnails run as-is on top of the generated
+    # background reference; the album text is not injected into the prompt.
+    assert "exact background" in str(primary_th.prompt).lower()
 
 
 @pytest.mark.asyncio
