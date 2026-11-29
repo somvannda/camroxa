@@ -382,3 +382,12 @@ shell chunk is ~333 kB (103 kB gzip).
   storage config once per request, and `StorageService` memoises its boto3 client. Workers go from 2
   to 4 (production deploy env `API_WORKERS=4`); the deep `/health` fan-out is unchanged, so uptime
   monitors should watch a cheap route instead.
+
+- 2.0.0 re-cut again (2026-11-29, commit 40b59f0): the boot splash uses the real Camxora mark
+  (`src/assets/brand/camxora-logo.svg`, inlined by Vite) instead of a hardcoded "C" tile, and manual
+  image-source runs pick a free folder on the desktop (`files:list-dirs`, `2026-11-29`, `_02`, …)
+  instead of reusing one. Published installers now hash
+  `7e940a2549f9c9627f21065f27137822c5220e909ab916d8310a1074c6f8fe1e` (production) and
+  `47feba8580675d255a27d34199243b82e9d3972a6e481c692517e2c82064bbb6` (sandbox), superseding the
+  earlier 2.0.0 hashes. Still an optional update and the same URL; installed 2.0.0 builds are not
+  offered a rebuild, so this only reaches new downloads.
