@@ -453,3 +453,11 @@ shell chunk is ~333 kB (103 kB gzip).
   defaults to today, so every future day in the From calendar was disabled. Both pickers are now
   uncapped and `setRangeEndpoint` drags the other end along, keeping From <= To for the API. Future
   ranges matter because Progress filters on planned run dates.
+
+- Music History was the slow page (2026-11-29): `GET /api/v1/music/history` measured 11-12.3 s p50.
+  Two causes, both fixed: it awaited `reconcile_pending_suno_tasks()` (provider polling) on every
+  load - now scheduled in the background with a single-flight guard per user - and its songs query
+  joins the newest `suno_tasks` / `youtube_upload_jobs` row per song, which had no
+  `(song_id, updated_at DESC, created_at DESC)` index (migration 213). Measured after both: 185-218 ms
+  (first call 1.1 s). Progress and the public catalog were already fixed the same day; the desktop
+  render defaults and process priority shipped in 2.0.2.
