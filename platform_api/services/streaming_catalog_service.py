@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -131,8 +132,9 @@ class StreamingCatalogService:
 
     async def _decorate_tracks(self, tracks: list[dict[str, Any]]) -> None:
         await self._attach_valid_streams(tracks)
-        for track in tracks:
-            await self._decorate_track(track)
+        # Covers are independent per row; decorate them together instead of
+        # awaiting each presign one after another.
+        await asyncio.gather(*(self._decorate_track(track) for track in tracks))
 
     async def _attach_valid_streams(self, tracks: list[dict[str, Any]]) -> None:
         ids = [track["id"] for track in tracks if track.get("id")]
@@ -187,8 +189,7 @@ class StreamingCatalogService:
         recent_tracks = await self._repo.list_recent_published_tracks(limit=12)
         albums = await self._repo.list_published_albums(limit=12)
         await self._decorate_tracks(recent_tracks)
-        for album in albums:
-            await self._decorate_album(album)
+        await asyncio.gather(*(self._decorate_album(album) for album in albums))
         return {"recent_tracks": recent_tracks, "albums": albums}
 
     async def list_albums(self, *, limit: int = 24, offset: int = 0) -> dict[str, Any]:
@@ -201,8 +202,7 @@ class StreamingCatalogService:
     async def _build_albums(self, *, limit: int, offset: int) -> dict[str, Any]:
         albums = await self._repo.list_published_albums(limit=limit, offset=offset)
         total = await self._repo.count_published_albums()
-        for album in albums:
-            await self._decorate_album(album)
+        await asyncio.gather(*(self._decorate_album(album) for album in albums))
         return {"items": albums, "total": total, "limit": limit, "offset": offset}
 
     async def get_album(self, album_id: UUID) -> dict[str, Any] | None:
@@ -257,8 +257,7 @@ class StreamingCatalogService:
         genre = str(match["genre"])
         albums = await self._repo.list_published_albums_by_genre(genre, limit=24, offset=0)
         tracks = await self._repo.list_published_tracks_by_genre(genre, limit=24, offset=0)
-        for album in albums:
-            await self._decorate_album(album)
+        await asyncio.gather(*(self._decorate_album(album) for album in albums))
         await self._decorate_tracks(tracks)
         return {
             "genre": genre,
@@ -291,8 +290,7 @@ class StreamingCatalogService:
         albums = await self._repo.list_artist_albums(user_id)
         if not albums:
             return None
-        for album in albums:
-            await self._decorate_album(album)
+        await asyncio.gather(*(self._decorate_album(album) for album in albums))
         return {
             "user_id": str(user_id),
             "artist_name": albums[0].get("artist_name"),

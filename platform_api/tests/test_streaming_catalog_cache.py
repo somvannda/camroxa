@@ -105,3 +105,14 @@ async def test_storage_config_is_resolved_once_per_request(monkeypatch: pytest.M
     assert await service._cover_url("b.png") is None
     assert await service._cover_url(None) is None
     assert len(calls) == 1
+
+
+async def test_startup_warm_is_non_fatal() -> None:
+    from platform_api.main import _warm_public_catalog
+
+    class _BrokenPool:
+        async def fetch(self, *args, **kwargs):
+            raise RuntimeError("database is down")
+
+    # A warm-up must never take the API down with it.
+    await _warm_public_catalog(_BrokenPool(), delay=0)

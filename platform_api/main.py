@@ -120,6 +120,29 @@ async def _db_pool_timeout_handler(request: Request, exc: Exception) -> JSONResp
     return _db_busy_response()
 
 
+async def _warm_public_catalog(db_pool: Any, *, delay: float = 5.0) -> None:
+    """Fill the public catalog cache once per worker after startup.
+
+    The payload is cheap for one request (~0.4 s) but every worker paid it on
+    the first web-player load after a restart, which is exactly when clients
+    reconnect together. Failures stay non-fatal.
+    """
+    if delay > 0:
+        await asyncio.sleep(delay)
+    try:
+        from platform_api.services.streaming_catalog_service import StreamingCatalogService
+
+        service = StreamingCatalogService(db_pool)
+        await service.get_home()
+        await service.list_albums(limit=24, offset=0)
+        await service.list_genres()
+        logger.info("Public catalog cache warmed.")
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning("Public catalog warm-up failed (non-fatal): %s", exc)
+
+
 async def _watch_pool_saturation(
     pool: Any,
     *,
@@ -203,6 +226,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     subscription_maintenance_task: asyncio.Task | None = None
     b2_backfill_task: asyncio.Task | None = None
     pool_watch_task: asyncio.Task | None = None
+    catalog_warm_task: asyncio.Task | None = None
 
     configure_api_logging()
     logger.info("API logging ready — batch/music, image, and credit progress appear in this terminal.")
@@ -261,6 +285,11 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 max_size=_DB_POOL_MAX_SIZE,
                 warn_after_seconds=float(settings.db_pool_saturation_log_seconds),
             )
+        )
+        # Build the public catalog once per worker so the first web-player load
+        # after a restart does not pay the cold build.
+        catalog_warm_task = asyncio.create_task(
+            _warm_public_catalog(db_pool), name="public-catalog-warm"
         )
 
         from platform_api.dependencies import get_settings_repo
@@ -613,6 +642,15 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
 
     # --- Shutdown: cleanup resources ---
+    if catalog_warm_task is not None:
+        catalog_warm_task.cancel()
+        try:
+            await catalog_warm_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.warning("Error stopping catalog warm-up task: %s", exc)
+
     if pipeline_stuck_task is not None:
         pipeline_stuck_task.cancel()
         try:
