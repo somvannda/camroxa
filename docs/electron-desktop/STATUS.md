@@ -435,3 +435,10 @@ shell chunk is ~333 kB (103 kB gzip).
   https://musicapi.camxora.com`, which is how the sandbox silently spent production musicapi in the
   first place; it now writes the sandbox host. A future full sandbox deploy no longer re-introduces
   the leak.
+
+- Desktop 2.0.1 published (2026-11-29): first version bump after the 2.0.0 re-cuts, optional in both
+  environments. Installer hashes `9e81a20ececc0431a382e6925ad3263cda27f8c775c6ca504ba000aabef94d17`
+  (production) and `2db6932474255794d08f9734b97ad16c79b92c60ace7012dff0a65035bd75d0a` (sandbox).
+  `CAMXORA_BUILD_ID` is now baked as `version+commit` (esbuild define, logged at startup and returned
+  by `app.info`), so support can identify an installer instead of "2.0.0" meaning three binaries.
+  2.0.0 and 1.7.1 stay downloadable; the live release is 2.0.1, non-mandatory.
