@@ -415,3 +415,14 @@ shell chunk is ~333 kB (103 kB gzip).
   adds `idx_songs_user_batch`, `idx_suno_tasks_user_batch`, `idx_image_jobs_user_batch` and
   `idx_batches_user_created`; the songs lookup now runs as an index-only scan in ~4 ms (17 ms with
   the batch subquery), suno tasks 6 ms, image jobs 3 ms. Alembic is at 212 on production.
+
+- Sandbox musicapi repaired (2026-11-29): the sandbox platform API was silently pointed at
+  **production** musicapi (`PLATFORM_SUNO_API_BASE_URL` unset, so the default applied), and the
+  sandbox musicapi itself was an old build without `gpt_description_prompt`. The current musicapi
+  (72426b9) is now deployed there (`--api-only`), the service is healthy, its session keep-alive is
+  running, and `PLATFORM_SUNO_API_BASE_URL=https://musicapi.sandbox.camxora.com` is set in the
+  sandbox platform `.env` (backup kept as `/tmp/platform_api.env.bak.*`); effective config verified.
+  The "missing MUSICAPI_COOKIE_ENCRYPTION_KEY" blocker was a deploy-script naming issue: the service
+  already had `COOKIE_ENCRYPTION_KEY`, `JWT_SECRET` and a working `DATABASE_URL`, and its DB role
+  was fine. Sandbox platform_api still runs an older build (no `/livez`, no catalog cache, no
+  album-avoid fix), so a sandbox platform deploy is the next fidelity step if needed.
