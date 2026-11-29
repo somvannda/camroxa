@@ -442,3 +442,14 @@ shell chunk is ~333 kB (103 kB gzip).
   `CAMXORA_BUILD_ID` is now baked as `version+commit` (esbuild define, logged at startup and returned
   by `app.info`), so support can identify an installer instead of "2.0.0" meaning three binaries.
   2.0.0 and 1.7.1 stay downloadable; the live release is 2.0.1, non-mandatory.
+
+- Desktop 2.0.2 (2026-11-29): 1080p render bitrate default 25 -> 12 Mbps (720p 15 -> 8), because
+  the export profile showed `encodeMs: 43` against a 33 ms frame budget - a 3.5-minute track took
+  minutes and produced ~700 MB. Templates saved with the old default are capped once on first launch
+  (`.export-bitrate-cap-v2` marker; later user choices are kept), and the offscreen render window now
+  runs at below-normal priority so the visible window stays draggable. Installer hashes are recorded
+  in the release notes at publish time.
+- Progress range pickers (2026-11-29, main `11dd7f2`, next bump): "From" was capped at "To", and To
+  defaults to today, so every future day in the From calendar was disabled. Both pickers are now
+  uncapped and `setRangeEndpoint` drags the other end along, keeping From <= To for the API. Future
+  ranges matter because Progress filters on planned run dates.
