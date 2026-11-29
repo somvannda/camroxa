@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from typing import Annotated, Any
@@ -20,6 +21,34 @@ from platform_api.models.schemas import (
 from platform_api.services.run_directory_planner import resolve_history_output_dirs
 
 router = APIRouter(prefix="/music", tags=["music"])
+
+# One reconcile per user at a time; a poll storm must not spawn a task per load.
+_RECONCILING_USERS: set[str] = set()
+
+
+def schedule_history_reconcile(
+    batch_service: BatchService, user_id: str, limit: int
+) -> bool:
+    """Poll in-flight Suno tasks for this user without blocking history.
+
+    Awaiting the reconcile inside the request made every Music page load take
+    ~11 s (it polls the provider, then falls back to cached rows). It only
+    refreshes rows that the next poll will read, so it belongs in the background.
+    """
+    if user_id in _RECONCILING_USERS:
+        return False
+    _RECONCILING_USERS.add(user_id)
+
+    async def run() -> None:
+        try:
+            await batch_service.reconcile_pending_suno_tasks(user_id=user_id, limit=limit)
+        except Exception:
+            pass
+        finally:
+            _RECONCILING_USERS.discard(user_id)
+
+    asyncio.create_task(run(), name=f"history-reconcile:{user_id}")
+    return True
 
 
 def _parse_query_date(value: str | None) -> date | None:
@@ -92,14 +121,9 @@ async def list_music_history(
     filter_to = _parse_query_date(to_date)
 
     # Reconcile in-flight Suno tasks so history reflects provider success even when
-    # webhooks were rejected or delayed (client refresh should not depend on MP3 sync).
-    try:
-        await batch_service.reconcile_pending_suno_tasks(
-            user_id=ctx.user_id,
-            limit=max(limit, 25),
-        )
-    except Exception:
-        pass
+    # webhooks were rejected or delayed. This runs in the background: awaiting it
+    # made every load wait for provider polls (measured 11 s p50).
+    schedule_history_reconcile(batch_service, ctx.user_id, max(limit, 25))
 
     try:
         batch_rows = await pool.fetch(
