@@ -370,3 +370,15 @@ shell chunk is ~333 kB (103 kB gzip).
   endpoints baked). The live release config was not re-published; installed 2.0.0 builds are not
   offered a rebuild (the updater only offers strictly newer versions), so anyone already on the old
   2.0.0 has to reinstall by hand.
+
+- Production API latency (2026-11-29): the box and the network were healthy (load 1.1 on 6 vCPU, no
+  restarts, no OOM, 99.46% Postgres cache hit, 0 nginx upstream timeouts, 46 ms RTT), but API p90 was
+  21 s and p95 79 s over 29,476 requests. Cause: two uvicorn workers and `/api/v3/public/streaming/home`
+  rebuilding its payload per request - `_decorate_tracks`/`_decorate_album` resolved the storage
+  config from the DB and built a new boto3 client for every cover (24 rows), so 12 concurrent
+  requests pinned both workers at 100% CPU and queued everything else. Fix: `TTLCache` with
+  single-flight now caches the public home/albums/genres payloads for
+  `STREAMING_CATALOG_CACHE_TTL_SECONDS` (default 45 s, in-process), the catalog service resolves the
+  storage config once per request, and `StorageService` memoises its boto3 client. Workers go from 2
+  to 4 (production deploy env `API_WORKERS=4`); the deep `/health` fan-out is unchanged, so uptime
+  monitors should watch a cheap route instead.

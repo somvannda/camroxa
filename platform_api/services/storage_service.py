@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from functools import lru_cache
 from typing import Any
 from urllib.parse import quote
 
@@ -24,16 +23,20 @@ class StorageService:
         if not config.configured:
             raise StorageServiceError("Streaming storage is not configured.")
         self._config = config
+        self._client_instance: Any | None = None
 
     @staticmethod
     def from_config(config: StreamingStorageConfig) -> StorageService:
         return StorageService(config)
 
     def _client(self) -> Any:
+        # boto3 clients are expensive to build; reuse one per service instance.
+        if self._client_instance is not None:
+            return self._client_instance
         import boto3
         from botocore.config import Config
 
-        return boto3.client(
+        self._client_instance = boto3.client(
             "s3",
             endpoint_url=self._config.endpoint,
             aws_access_key_id=self._config.key_id,
@@ -41,6 +44,7 @@ class StorageService:
             region_name=self._config.region,
             config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
+        return self._client_instance
 
     async def upload_bytes(
         self,

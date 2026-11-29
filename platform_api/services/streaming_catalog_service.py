@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -14,6 +15,23 @@ from platform_api.services.storage_service import StorageService
 from platform_api.services.streaming_config_service import resolve_streaming_storage_config
 from platform_api.services.streaming_slug import slugify
 from platform_api.services.music_genre_utils import parse_genre_list
+from platform_api.services.ttl_cache import TTLCache
+
+# Public catalog payloads are identical for every visitor and change slowly.
+# A short in-process TTL keeps the web player from rebuilding them per request.
+_catalog_cache = TTLCache()
+
+
+def _catalog_cache_ttl() -> float:
+    try:
+        return float(os.getenv("STREAMING_CATALOG_CACHE_TTL_SECONDS", "45"))
+    except ValueError:
+        return 45.0
+
+
+def reset_streaming_catalog_cache() -> None:
+    """Drop cached public catalog payloads (tests and manual invalidation)."""
+    _catalog_cache.clear()
 
 _PUBLIC_TRACK_KEYS = {
     "id",
@@ -63,14 +81,28 @@ class StreamingCatalogService:
         self._pool = pool
         self._redis = redis
         self._repo = StreamingRepository(pool)
+        self._storage: StorageService | None = None
+        self._storage_resolved = False
+
+    async def _storage_service(self) -> StorageService | None:
+        """Resolve the streaming storage config once per request.
+
+        ``_cover_url`` runs for every track and album; resolving the config and
+        building a boto3 client per row turned a 12-track home page into dozens
+        of DB reads and client constructions.
+        """
+        if not self._storage_resolved:
+            self._storage_resolved = True
+            config = await resolve_streaming_storage_config(self._pool)
+            self._storage = StorageService.from_config(config) if config.configured else None
+        return self._storage
 
     async def _cover_url(self, storage_key: str | None) -> str | None:
         if not storage_key:
             return None
-        config = await resolve_streaming_storage_config(self._pool)
-        if not config.configured:
+        storage = await self._storage_service()
+        if storage is None:
             return None
-        storage = StorageService.from_config(config)
         return await storage.get_signed_get_url(storage_key)
 
     @staticmethod
@@ -147,6 +179,11 @@ class StreamingCatalogService:
         return canonical_api_path(f"public/streaming/tracks/{track_id}/stream")
 
     async def get_home(self) -> dict[str, Any]:
+        return await _catalog_cache.get_or_create(
+            "home", _catalog_cache_ttl(), self._build_home
+        )
+
+    async def _build_home(self) -> dict[str, Any]:
         recent_tracks = await self._repo.list_recent_published_tracks(limit=12)
         albums = await self._repo.list_published_albums(limit=12)
         await self._decorate_tracks(recent_tracks)
@@ -155,6 +192,13 @@ class StreamingCatalogService:
         return {"recent_tracks": recent_tracks, "albums": albums}
 
     async def list_albums(self, *, limit: int = 24, offset: int = 0) -> dict[str, Any]:
+        return await _catalog_cache.get_or_create(
+            f"albums:{limit}:{offset}",
+            _catalog_cache_ttl(),
+            lambda: self._build_albums(limit=limit, offset=offset),
+        )
+
+    async def _build_albums(self, *, limit: int, offset: int) -> dict[str, Any]:
         albums = await self._repo.list_published_albums(limit=limit, offset=offset)
         total = await self._repo.count_published_albums()
         for album in albums:
@@ -179,6 +223,11 @@ class StreamingCatalogService:
         return album
 
     async def list_genres(self) -> list[dict[str, Any]]:
+        return await _catalog_cache.get_or_create(
+            "genres", _catalog_cache_ttl(), self._build_genres
+        )
+
+    async def _build_genres(self) -> list[dict[str, Any]]:
         rows = await self._repo.list_genres()
         items: list[dict[str, Any]] = []
         for row in rows:
