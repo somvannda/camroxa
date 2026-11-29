@@ -356,3 +356,23 @@ class TestHealthResponseTime:
 
         assert resp.status_code == 200
         assert elapsed < 0.5  # 500ms
+
+
+# ---------------------------------------------------------------------------
+# Tests: cheap liveness
+# ---------------------------------------------------------------------------
+
+
+class TestLiveness:
+    """`/livez` is a cheap probe that must not touch providers or the database."""
+
+    async def test_livez_answers_with_a_broken_database(self, app_slow_db) -> None:
+        transport = ASGITransport(app=app_slow_db)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            started = time.perf_counter()
+            resp = await client.get("/livez")
+            elapsed = time.perf_counter() - started
+
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ok"}
+        assert elapsed < 0.5

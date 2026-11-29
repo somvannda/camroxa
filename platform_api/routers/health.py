@@ -30,6 +30,17 @@ _HEALTH_CHECK_TIMEOUT = 3.0
 router = APIRouter(tags=["health"])
 
 
+@router.get("/livez")
+async def liveness_check() -> dict[str, str]:
+    """Cheap liveness probe for uptime monitors.
+
+    ``/health`` fans out to every external provider with 3 s timeouts, so it can
+    take tens of seconds under load while the process is perfectly healthy. A
+    monitor that only needs "is the API answering" should poll this instead.
+    """
+    return {"status": "ok"}
+
+
 # ---------------------------------------------------------------------------
 # Protocols for injectable dependencies (database pool, external clients)
 # ---------------------------------------------------------------------------

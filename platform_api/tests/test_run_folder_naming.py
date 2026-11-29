@@ -138,3 +138,18 @@ def test_distinct_fallback_never_repeats_a_recent_name() -> None:
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_fallback_name_drops_json_tokens() -> None:
+    service = BatchService.__new__(BatchService)
+    assert service._fallback_simple_album("Neon Pulse JSON") == "Neon Pulse"
+    assert service._fallback_simple_album("Neon Pulse null true") == "Neon Pulse"
+
+
+async def test_recent_album_names_query_uses_make_interval() -> None:
+    service = BatchService.__new__(BatchService)
+    pool = _Pool([])
+    service._batch_repo = SimpleNamespace(_pool=pool)
+    await service._recent_album_names(str(uuid4()))
+    query = pool.queries[0][0]
+    assert "make_interval(days => $2)" in query

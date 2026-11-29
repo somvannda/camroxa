@@ -1384,6 +1384,10 @@ class BatchService:
         secondary_language: str | None,
     ) -> str:
         """Name the album for a Simple batch; never generate lyrics or a title."""
+        # Re-read recent names here: batch creation can queue several runs in the
+        # same submission, so the avoid list captured by the caller may be stale.
+        recent = await self._recent_album_names(user_id)
+        avoid = list(dict.fromkeys([*avoid, *recent]))
         fallback = self._distinct_fallback_album(
             self._fallback_simple_album(prompt), avoid
         )
@@ -1458,7 +1462,14 @@ class BatchService:
 
     @staticmethod
     def _fallback_simple_album(prompt: str, variant: int = 0) -> str:
-        words = re.findall(r"[A-Za-z0-9']+", str(prompt or ""))[:3]
+        # A description prompt often carries JSON punctuation or literal
+        # booleans; those became album names like "Neon Pulse JSON".
+        stop_words = {"json", "true", "false", "null", "undefined"}
+        words = [
+            word
+            for word in re.findall(r"[A-Za-z0-9']+", str(prompt or ""))
+            if word.lower() not in stop_words
+        ][:3]
         base = " ".join(word.capitalize() for word in words).strip() or "Untitled Album"
         if variant:
             base = f"{base} Vol. {variant + 1}"
@@ -1482,7 +1493,7 @@ class BatchService:
                 SELECT ok_album, alt_album
                 FROM batches
                 WHERE user_id = $1
-                  AND created_at > now() - ($2 || ' days')::interval
+                  AND created_at > now() - make_interval(days => $2)
                 ORDER BY created_at DESC
                 LIMIT $3
                 """,
