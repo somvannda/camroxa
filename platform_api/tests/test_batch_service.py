@@ -560,8 +560,8 @@ async def test_assign_batch_run_directories_after_album(
     )
 
     batch_repo.claim_batch_run_directories.assert_awaited_once()
-    assert updated.ok_run_dir == r"bass-drive\2026-07-13_Neon-Nights"
-    assert updated.alt_run_dir == r"beattok-remixes\2026-07-13_Sunset-Pulse"
+    assert updated.ok_run_dir == r"bass-drive\071326_Neon-Nights"
+    assert updated.alt_run_dir == r"beattok-remixes\071326_Sunset-Pulse"
 
 
 @pytest.mark.asyncio

@@ -59,7 +59,6 @@ from platform_api.services.run_directory_planner import (
     list_run_folder_entries,
     normalize_run_key,
     plan_relative_run_directories,
-    plan_run_directories,
     resolve_channel_run_dir,
 )
 from platform_api.services.suno_status_messages import (
@@ -370,7 +369,6 @@ class BatchService:
 
         from platform_api.services.billing_mode_service import TRACKS_PER_SONG_PACKAGE
         from platform_api.services.credit_units import units_to_credits
-        from platform_api.services.quota_display_service import get_monthly_quota_status
 
         if len(ok_profile_ids) != len(alt_profile_ids):
             return {
@@ -1278,7 +1276,7 @@ class BatchService:
             user_id=user_id,
             profile_id=batch.ok_profile_id,
             prompt=first_prompt,
-            avoid=[],
+            avoid=await self._recent_album_names(user_id),
             language=batch.language,
             secondary_language=batch.secondary_language,
         )
@@ -1286,11 +1284,12 @@ class BatchService:
         if batch.alt_profile_id and (
             not alt_album or self._album_names_equal(alt_album, ok_album)
         ):
+            recent_albums = await self._recent_album_names(user_id)
             alt_album = await self._generate_simple_album(
                 user_id=user_id,
                 profile_id=batch.alt_profile_id,
                 prompt=first_prompt,
-                avoid=[ok_album],
+                avoid=[*recent_albums, ok_album],
                 language=batch.language,
                 secondary_language=batch.secondary_language,
             )
@@ -1385,7 +1384,9 @@ class BatchService:
         secondary_language: str | None,
     ) -> str:
         """Name the album for a Simple batch; never generate lyrics or a title."""
-        fallback = self._fallback_simple_album(prompt, 1 if avoid else 0)
+        fallback = self._distinct_fallback_album(
+            self._fallback_simple_album(prompt), avoid
+        )
         if self._ai_routing_service is None or self._generation_service is None:
             return fallback
         try:
@@ -1462,6 +1463,55 @@ class BatchService:
         if variant:
             base = f"{base} Vol. {variant + 1}"
         return base[:80]
+
+    async def _recent_album_names(
+        self, user_id: str, *, days: int = 60, limit: int = 40
+    ) -> list[str]:
+        """Album names this user already has, so Simple naming can avoid repeats.
+
+        Before this the OK album was generated with an empty avoid list, so the
+        same description kept producing the same name (for example "Neon
+        Afterglow" nine times in two weeks).
+        """
+        try:
+            pool = self._db_pool()
+            if pool is None:
+                raise RuntimeError("batch repository has no pool")
+            rows = await pool.fetch(
+                """
+                SELECT ok_album, alt_album
+                FROM batches
+                WHERE user_id = $1
+                  AND created_at > now() - ($2 || ' days')::interval
+                ORDER BY created_at DESC
+                LIMIT $3
+                """,
+                UUID(user_id),
+                days,
+                limit,
+            )
+        except Exception:
+            logger.debug("Could not read recent album names for %s", user_id, exc_info=True)
+            return []
+        names: list[str] = []
+        for row in rows:
+            for key in ("ok_album", "alt_album"):
+                try:
+                    value = str(row[key] or "").strip()
+                except Exception:
+                    continue
+                if value and not any(self._album_names_equal(value, seen) for seen in names):
+                    names.append(value)
+        return names
+
+    def _distinct_fallback_album(self, base: str, avoid: list[str]) -> str:
+        """Keep the offline fallback distinct instead of repeating the same name."""
+        candidate = base
+        for index in range(2, 51):
+            if not any(self._album_names_equal(candidate, name) for name in avoid):
+                return candidate[:80]
+            candidate = f"{base} Vol. {index}"
+        return f"{base} {uuid4().hex[:4]}"[:80]
 
     # ------------------------------------------------------------------
     # Get Batch Status (Requirement 13.5)
@@ -6902,6 +6952,10 @@ class BatchService:
         batch.alt_run_dir = locked_alt or alt_run_dir
         return batch
 
+    def _db_pool(self) -> Any | None:
+        """The batch repository owns the pool; services reach it through here."""
+        return getattr(self._batch_repo, "_pool", None)
+
     async def _resolve_batch_run_directories(
         self,
         *,
@@ -6937,6 +6991,51 @@ class BatchService:
         if base_dir and Path(base_dir).is_dir():
             existing_ok = list_run_folder_entries(base_dir, ok_folder)
             existing_alt = list_run_folder_entries(base_dir, alt_folder)
+
+        # The API host cannot see the user's Windows folder, so the batches table
+        # is the record of run folders already handed out to these channels.
+        # Without it every same-day rerun reused the same folder.
+        try:
+            pool = self._db_pool()
+            if pool is None:
+                raise RuntimeError("batch repository has no pool")
+            rows = await pool.fetch(
+                """
+                SELECT ok_profile_id, ok_run_dir, alt_profile_id, alt_run_dir
+                FROM batches
+                WHERE ok_profile_id = $1 OR alt_profile_id = $1
+                   OR ok_profile_id = $2 OR alt_profile_id = $2
+                """,
+                ok_profile_id,
+                alt_profile_id,
+            )
+        except Exception:
+            logger.warning(
+                "Could not read previous run folders for %s/%s; planning without them",
+                ok_profile_id,
+                alt_profile_id,
+                exc_info=True,
+            )
+            rows = []
+        for row in rows:
+            for profile_key, run_key, bucket_ok, bucket_alt in (
+                ("ok_profile_id", "ok_run_dir", existing_ok, existing_alt),
+                ("alt_profile_id", "alt_run_dir", existing_alt, existing_ok),
+            ):
+                try:
+                    profile_value = str(row[profile_key] or "")
+                    key = str(row[run_key] or "")
+                except Exception:
+                    continue
+                name = ntpath.basename(key.replace("/", "\\"))
+                if not name:
+                    continue
+                if profile_value == str(ok_profile_id):
+                    bucket_ok.append(name)
+                if profile_value == str(alt_profile_id):
+                    bucket_alt.append(name)
+        existing_ok = sorted(set(existing_ok))
+        existing_alt = sorted(set(existing_alt))
 
         planned = plan_relative_run_directories(
             ok_profile_folder=ok_folder,

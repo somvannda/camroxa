@@ -30,14 +30,18 @@ def sanitize_run_label(value: str) -> str:
 
 
 def build_run_folder_label(*, run_date: date | str, album: str | None = None) -> str:
-    """Build a run folder name with date first, then optional album slug.
+    """Build a run folder name with MMDDYY first, then optional album slug.
 
-    Example: ``2026-07-12_Midnight-Drive`` or ``2026-07-12`` when album is empty.
+    Example: ``112826_Midnight-Drive`` or ``112826`` when album is empty.
     """
     if isinstance(run_date, date):
-        date_part = run_date.isoformat()
+        date_part = run_date.strftime("%m%d%y")
     else:
-        date_part = sanitize_run_label(str(run_date or "").strip())[:10] or "run"
+        text = sanitize_run_label(str(run_date or "").strip())
+        try:
+            date_part = date.fromisoformat(text[:10]).strftime("%m%d%y")
+        except ValueError:
+            date_part = text[:6] or "run"
     album_slug = sanitize_run_label(str(album or "").strip())
     if album_slug and album_slug.lower() not in {"run", "item"}:
         combined = f"{date_part}_{album_slug}"
