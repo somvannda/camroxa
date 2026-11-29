@@ -18,6 +18,7 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { BrowserWindow, shell, type WebContents } from "electron";
 import type { VizzyExportOutcome, VizzyExportProgress, VizzyExportSettingsInput } from "../shared/types";
@@ -146,6 +147,9 @@ export class OffscreenVizzyRenderer {
     if (request.shouldAbort?.()) return { status: "cancelled" };
     const previous = this.progressListener;
     this.progressListener = request.onProgress ?? null;
+    // The offscreen encoder is CPU/GPU heavy and competes with the visible
+    // window; run it below normal priority so dragging the app stays smooth.
+    this.setRenderPriority(true);
     try {
       return await this.session.start(request.settings, {
         outputName: request.outputName,
@@ -154,6 +158,7 @@ export class OffscreenVizzyRenderer {
         onStarted: request.onStarted,
       });
     } finally {
+      this.setRenderPriority(false);
       this.progressListener = previous;
     }
   }
@@ -197,6 +202,24 @@ export class OffscreenVizzyRenderer {
   private emitProgress(progress: VizzyExportProgress): void {
     this.deps.onExportProgress?.(progress);
     this.progressListener?.(progress);
+  }
+
+  /** Lower/restore the render window's OS priority (Windows + Linux). */
+  private setRenderPriority(low: boolean): void {
+    const contents = this.contents();
+    if (!contents) return;
+    const pid = contents.getOSProcessId();
+    if (!pid) return;
+    try {
+      os.setPriority(
+        pid,
+        low ? os.constants.priority.PRIORITY_BELOW_NORMAL : os.constants.priority.PRIORITY_NORMAL,
+      );
+    } catch (error) {
+      logger.warn("vizzy render priority change failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private contents(): WebContents | null {

@@ -4,8 +4,8 @@ import type { VizzyExportSettingsInput } from "../../../electron/shared/types";
 export function defaultExportBitrate(height: number): number {
   if (height <= 360) return 5;
   if (height <= 480) return 5;
-  if (height <= 720) return 15;
-  if (height <= 1080) return 25;
+  if (height <= 720) return 8;
+  if (height <= 1080) return 12;
   if (height <= 1440) return 50;
   if (height <= 2160) return 75;
   return 16;

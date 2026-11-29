@@ -33,6 +33,19 @@ export interface VideoTemplateDetail extends VideoTemplateSummary {
 const PIPELINE_FILE = "pipeline.json";
 const PROJECT_FILE = "template.json";
 const THUMBNAIL_FILE = "thumbnail.png";
+/** One-time cap applied to templates saved with the old 25 Mbps 1080p default. */
+const EXPORT_BITRATE_MIGRATION_MARKER = ".export-bitrate-cap-v2";
+
+/** Mirrors `defaultExportBitrate` in `src/features/vizzy/export-settings.ts`. */
+function defaultBitrateForHeight(height: number): number {
+  if (height <= 360) return 5;
+  if (height <= 480) return 5;
+  if (height <= 720) return 8;
+  if (height <= 1080) return 12;
+  if (height <= 1440) return 50;
+  if (height <= 2160) return 75;
+  return 75;
+}
 /**
  * Thumbnails that can sit next to a template. Marketplace bundles ship a
  * `preview.png`, saved templates use `thumbnail.png`, so the picker accepts
@@ -125,6 +138,51 @@ export function writeTemplatePipeline(
   });
   atomicWriteText(path.join(dir, PIPELINE_FILE), JSON.stringify(pipeline, null, 2) + "\n");
   return pipeline;
+}
+
+/**
+ * Cap stored export bitrates at the new default, once per machine.
+ *
+ * Templates saved before 2.0.2 carry the old 25 Mbps 1080p default in their
+ * pipeline, so lowering the default alone would not make existing renders any
+ * faster. Runs once; a marker keeps user-chosen values after that.
+ */
+export function migrateTemplateExportBitrates(root: string): number {
+  const marker = path.join(root, EXPORT_BITRATE_MIGRATION_MARKER);
+  if (fs.existsSync(marker)) return 0;
+  let changed = 0;
+  if (fs.existsSync(root)) {
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const file = path.join(root, entry.name, PIPELINE_FILE);
+      try {
+        const pipeline = JSON.parse(fs.readFileSync(file, "utf8")) as {
+          output?: { height?: unknown };
+          export?: Record<string, unknown>;
+        };
+        const output = pipeline?.output;
+        const exported = pipeline?.export;
+        // Only rewrite a complete export block; a partial one fails validation.
+        if (!output || !exported || typeof exported !== "object") continue;
+        const height = Number(output.height ?? 1080);
+        const cap = defaultBitrateForHeight(Number.isFinite(height) ? height : 1080);
+        const current = Number(exported.bitrate ?? 0);
+        if (Number.isFinite(current) && current > cap) {
+          exported.bitrate = cap;
+          atomicWriteText(file, JSON.stringify(pipeline, null, 2) + "\n");
+          changed += 1;
+        }
+      } catch {
+        // A broken template is ignored; the picker already skips it.
+      }
+    }
+  }
+  try {
+    fs.writeFileSync(marker, `${new Date().toISOString()}\n`, "utf8");
+  } catch {
+    // The cap simply runs again next launch.
+  }
+  return changed;
 }
 
 /** Validate a directory contains a complete, loadable template. */export function readVideoTemplate(root: string, id: string): VideoTemplateDetail {

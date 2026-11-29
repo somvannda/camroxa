@@ -9,6 +9,7 @@ import { ensureAppDirs, getAppPaths } from "./services/paths";
 import { resolveLibraryRoot } from "./services/vizzy-library";
 import { closeStore, initStore } from "./services/store";
 import { seedStarterTemplates } from "./services/starter-templates";
+import { migrateTemplateExportBitrates } from "./services/video-templates";
 import { APP_NAME, APP_VERSION, USER_DATA_FOLDER } from "./shared/version";
 import { VizzyHost } from "./vizzy-host/host";
 import { installVizzyProtocol, installVizzyProtocolForSession, registerHostSchemes } from "./vizzy-host/protocol";
@@ -119,6 +120,11 @@ app.whenReady().then(() => {
   initStore();
   // Bundle-side onboarding: a fresh install already has templates to open.
   seedStarterTemplates(getAppPaths().templates);
+  // Templates saved with the old 25 Mbps default would keep rendering slowly.
+  const cappedTemplates = migrateTemplateExportBitrates(getAppPaths().templates);
+  if (cappedTemplates > 0) {
+    logger.info("capped template export bitrates", { templates: cappedTemplates });
+  }
   protocol.handle("camxora-media", handleMediaRequest);
 
   const vizzyRoot = vizzyBundleRoot();
