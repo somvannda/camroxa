@@ -406,3 +406,12 @@ shell chunk is ~333 kB (103 kB gzip).
   The offline fallback also drops JSON literals, so a description can no longer become
   "Neon Pulse JSON". `GET /livez` was added as a cheap probe (no providers, no DB) for uptime
   monitors that were timing out on the deep `/health`.
+
+- "Unable to load progress rows ... stale" (2026-11-29): `GET /api/v1/progress` had no index on
+  `(user_id, batch_id)` for `songs`, `suno_tasks`, `image_jobs` or `batches`, so every poll ran
+  sequential scans (songs alone: 141 ms over 12k rows). With the desktop polling every few seconds
+  the endpoint measured p50 1.3 s, p90 6 s, 13 requests over 20 s (max 400 s in the pre-fix spike),
+  and slow polls tripped the client's timeout and showed the retained-rows banner. Migration 212
+  adds `idx_songs_user_batch`, `idx_suno_tasks_user_batch`, `idx_image_jobs_user_batch` and
+  `idx_batches_user_created`; the songs lookup now runs as an index-only scan in ~4 ms (17 ms with
+  the batch subquery), suno tasks 6 ms, image jobs 3 ms. Alembic is at 212 on production.
