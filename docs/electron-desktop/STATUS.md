@@ -397,3 +397,12 @@ shell chunk is ~333 kB (103 kB gzip).
   after a restart. A background task now builds home/albums/genres ~5 s after startup, and cover
   decoration runs with `asyncio.gather` instead of one presign at a time. Live timings after the
   deploy: `home` 12-21 ms, `albums` 9-24 ms; all four workers log "Public catalog cache warmed".
+
+- Album names kept repeating because the avoid list was always empty: `_recent_album_names` used
+  `($2 || ' days')::interval`, asyncpg passed an int, PostgreSQL answered `DataError`, and the
+  helper swallowed it and returned `[]` (verified live: 0 names for a real user). The query now uses
+  `make_interval(days => $2)` and the generator re-reads recent names itself, so back-to-back
+  batches in one submission see each other. Live check after the deploy: 42 recent names returned.
+  The offline fallback also drops JSON literals, so a description can no longer become
+  "Neon Pulse JSON". `GET /livez` was added as a cheap probe (no providers, no DB) for uptime
+  monitors that were timing out on the deep `/health`.
