@@ -426,3 +426,12 @@ shell chunk is ~333 kB (103 kB gzip).
   already had `COOKIE_ENCRYPTION_KEY`, `JWT_SECRET` and a working `DATABASE_URL`, and its DB role
   was fine. Sandbox platform_api still runs an older build (no `/livez`, no catalog cache, no
   album-avoid fix), so a sandbox platform deploy is the next fidelity step if needed.
+
+- Sandbox platform_api now matches production (2026-11-29, f7ef8d9): `/livez` 200 in 29 ms, four
+  workers log "Public catalog cache warmed", `_recent_album_names` returns the sandbox history (5
+  names), alembic is at 212 with all four progress indexes, and the effective Suno base is
+  `https://musicapi.sandbox.camxora.com`. The sandbox deploy template
+  (`scripts/deploy/camxora-sandbox-remote.sh`) hardcoded `PLATFORM_SUNO_API_BASE_URL=
+  https://musicapi.camxora.com`, which is how the sandbox silently spent production musicapi in the
+  first place; it now writes the sandbox host. A future full sandbox deploy no longer re-introduces
+  the leak.
