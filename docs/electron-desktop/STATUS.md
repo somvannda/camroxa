@@ -461,3 +461,12 @@ shell chunk is ~333 kB (103 kB gzip).
   `(song_id, updated_at DESC, created_at DESC)` index (migration 213). Measured after both: 185-218 ms
   (first call 1.1 s). Progress and the public catalog were already fixed the same day; the desktop
   render defaults and process priority shipped in 2.0.2.
+
+- Desktop 2.0.3 (2026-11-29, ca27f9a): Progress date pickers accept future dates (From/To drag each
+  other instead of the From calendar disabling every future day), Marketplace cards show "Update"
+  when the catalog version is newer than the installed template (desktop schema migration 6 stores
+  `templates.marketplace_version`; nothing is replaced without confirmation), and the build id is
+  `version+commit`, marked `-dirty` when built from uncommitted code (2.0.2 had baked
+  `2.0.2+97b3dd5` while containing f730e3b's changes). Installer hashes: production
+  `bedad78e12a9ac1021b3689cca69433849d5ea95de7837786dec9b93272eeb5a`, sandbox
+  `3dd22f9efaf3cea08ebce04d08119276f8c37e9f372301de09030e11987d90a9`.
