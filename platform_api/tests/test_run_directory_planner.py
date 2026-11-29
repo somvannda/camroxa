@@ -8,9 +8,9 @@ from platform_api.services.run_directory_planner import (
 )
 
 
-def test_build_run_folder_label_prefers_date_first() -> None:
-    assert build_run_folder_label(run_date="2026-07-12", album="Midnight Drive") == "2026-07-12_Midnight-Drive"
-    assert build_run_folder_label(run_date="2026-07-12", album="") == "2026-07-12"
+def test_build_run_folder_label_uses_mmddyy() -> None:
+    assert build_run_folder_label(run_date="2026-07-12", album="Midnight Drive") == "071226_Midnight-Drive"
+    assert build_run_folder_label(run_date="2026-07-12", album="") == "071226"
 
 
 def test_normalize_run_key_strips_machine_absolute_paths() -> None:
@@ -29,8 +29,8 @@ def test_plan_run_directories_uses_profile_folders() -> None:
         alt_profile_folder="beattok-remixes",
         run_label=build_run_folder_label(run_date="2026-07-12", album="Midnight Drive"),
     )
-    assert planned.ok_run_dir == r"bass-drive\2026-07-12_Midnight-Drive"
-    assert planned.alt_run_dir == r"beattok-remixes\2026-07-12_Midnight-Drive"
+    assert planned.ok_run_dir == r"bass-drive\071226_Midnight-Drive"
+    assert planned.alt_run_dir == r"beattok-remixes\071226_Midnight-Drive"
 
 
 def test_plan_relative_run_directories_needs_no_machine_base() -> None:
@@ -39,8 +39,8 @@ def test_plan_relative_run_directories_needs_no_machine_base() -> None:
         alt_profile_folder="beattok-remixes",
         run_label=build_run_folder_label(run_date="2026-07-12", album="Midnight Drive"),
     )
-    assert planned.ok_run_dir == r"bass-drive\2026-07-12_Midnight-Drive"
-    assert planned.alt_run_dir == r"beattok-remixes\2026-07-12_Midnight-Drive"
+    assert planned.ok_run_dir == r"bass-drive\071226_Midnight-Drive"
+    assert planned.alt_run_dir == r"beattok-remixes\071226_Midnight-Drive"
 
 
 def test_plan_run_directories_allows_distinct_channel_labels() -> None:
@@ -52,8 +52,8 @@ def test_plan_run_directories_allows_distinct_channel_labels() -> None:
         ok_run_label=build_run_folder_label(run_date="2026-07-12", album="Midnight Drive"),
         alt_run_label=build_run_folder_label(run_date="2026-07-12", album="Sunset Pulse"),
     )
-    assert planned.ok_run_dir == r"bass-drive\2026-07-12_Midnight-Drive"
-    assert planned.alt_run_dir == r"beattok-remixes\2026-07-12_Sunset-Pulse"
+    assert planned.ok_run_dir == r"bass-drive\071226_Midnight-Drive"
+    assert planned.alt_run_dir == r"beattok-remixes\071226_Sunset-Pulse"
     assert planned.ok_run_dir != planned.alt_run_dir
 
 
