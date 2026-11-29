@@ -391,3 +391,9 @@ shell chunk is ~333 kB (103 kB gzip).
   `47feba8580675d255a27d34199243b82e9d3972a6e481c692517e2c82064bbb6` (sandbox), superseding the
   earlier 2.0.0 hashes. Still an optional update and the same URL; installed 2.0.0 builds are not
   offered a rebuild, so this only reaches new downloads.
+
+- Public catalog cold build (2026-11-29, 52fae2a): the cached payload still cost ~0.43 s to build per
+  worker (queries 215 ms, cover decoration 298 ms) and every worker paid it on the first request
+  after a restart. A background task now builds home/albums/genres ~5 s after startup, and cover
+  decoration runs with `asyncio.gather` instead of one presign at a time. Live timings after the
+  deploy: `home` 12-21 ms, `albums` 9-24 ms; all four workers log "Public catalog cache warmed".
