@@ -129,6 +129,7 @@ function toInstalled(record: TemplateRecord): InstalledTemplate {
     path: record.path,
     thumbnailPath: record.thumbnailPath,
     marketplaceItemId: record.marketplaceItemId ?? null,
+    marketplaceVersion: record.marketplaceVersion ?? null,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -241,6 +242,7 @@ export async function installTemplate(request: InstallTemplateRequest): Promise<
     path: path.join(destination, "template.json"),
     thumbnailPath,
     marketplaceItemId: request.itemId,
+    marketplaceVersion: String(archive.manifest.version ?? "").trim() || null,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   });

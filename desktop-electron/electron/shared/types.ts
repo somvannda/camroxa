@@ -126,6 +126,8 @@ export interface InstalledTemplate {
   path: string;
   thumbnailPath: string | null;
   marketplaceItemId: string | null;
+  /** Catalog version recorded at install; null for local templates. */
+  marketplaceVersion: string | null;
   createdAt: number;
   updatedAt: number;
 }

@@ -8,6 +8,8 @@ export interface TemplateRecord {
   path: string;
   thumbnailPath: string | null;
   marketplaceItemId?: string | null;
+  /** Catalog version recorded at install time, for "update available". */
+  marketplaceVersion?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -177,6 +179,18 @@ const MIGRATIONS: Array<{ version: number; sql?: string; run?: (db: DatabaseSync
       add("frames", "INTEGER");
     },
   },
+  {
+    version: 6,
+    run: (db) => {
+      // Marketplace catalog version captured at install, for "update available".
+      const columns = db.prepare("PRAGMA table_info(templates)").all() as Array<{
+        name: string;
+      }>;
+      if (!columns.some((column) => column.name === "marketplace_version")) {
+        db.exec("ALTER TABLE templates ADD COLUMN marketplace_version TEXT");
+      }
+    },
+  },
 ];
 
 export class Store {
@@ -233,6 +247,7 @@ export class Store {
       path: String(row.path),
       thumbnailPath: row.thumbnail_path ? String(row.thumbnail_path) : null,
       marketplaceItemId: row.marketplace_item_id ? String(row.marketplace_item_id) : null,
+      marketplaceVersion: row.marketplace_version ? String(row.marketplace_version) : null,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     }));
@@ -251,6 +266,7 @@ export class Store {
       path: String(row.path),
       thumbnailPath: row.thumbnail_path ? String(row.thumbnail_path) : null,
       marketplaceItemId: row.marketplace_item_id ? String(row.marketplace_item_id) : null,
+      marketplaceVersion: row.marketplace_version ? String(row.marketplace_version) : null,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
@@ -259,8 +275,8 @@ export class Store {
   upsertTemplate(record: TemplateRecord): void {
     this.db
       .prepare(
-        `INSERT INTO templates (id, name, kind, schema_version, path, thumbnail_path, marketplace_item_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO templates (id, name, kind, schema_version, path, thumbnail_path, marketplace_item_id, marketplace_version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            kind = excluded.kind,
@@ -268,6 +284,7 @@ export class Store {
            path = excluded.path,
            thumbnail_path = excluded.thumbnail_path,
            marketplace_item_id = excluded.marketplace_item_id,
+           marketplace_version = excluded.marketplace_version,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -278,6 +295,7 @@ export class Store {
         record.path,
         record.thumbnailPath,
         record.marketplaceItemId ?? null,
+        record.marketplaceVersion ?? null,
         record.createdAt,
         record.updatedAt,
       );

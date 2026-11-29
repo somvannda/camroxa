@@ -87,7 +87,18 @@ export function kindParam(kind: MarketplaceKind): string | undefined {
   return kind === "all" ? undefined : kind;
 }
 
-export function installLabel(installed: boolean, installing: boolean): string {
+export function installLabel(installed: boolean, installing: boolean, update = false): string {
   if (installing) return "Installing…";
+  if (update) return "Update";
   return installed ? "Reinstall" : "Install";
+}
+
+/** True when the catalog advertises a newer version than the installed one. */
+export function hasUpdate(
+  installed: { marketplaceVersion?: string | null } | undefined,
+  catalogVersion: string | undefined,
+): boolean {
+  const local = String(installed?.marketplaceVersion ?? "").trim();
+  const remote = String(catalogVersion ?? "").trim();
+  return Boolean(installed && local && remote && local !== remote);
 }

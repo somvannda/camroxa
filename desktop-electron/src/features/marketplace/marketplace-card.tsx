@@ -81,6 +81,7 @@ export function MarketplaceCard({
   installed,
   installing,
   disabled,
+  updateAvailable,
   onInstall,
   onOpen,
 }: {
@@ -88,6 +89,7 @@ export function MarketplaceCard({
   installed: boolean;
   installing: boolean;
   disabled: boolean;
+  updateAvailable?: boolean;
   onInstall: () => void;
   onOpen: () => void;
 }) {
@@ -185,7 +187,7 @@ export function MarketplaceCard({
             ) : (
               <Icon name="fa-ban" size={14} />
             )}
-            {!supported ? "Not supported" : installLabel(installed, installing)}
+            {!supported ? "Not supported" : installLabel(installed, installing, updateAvailable)}
           </Button>
         </div>
       </div>

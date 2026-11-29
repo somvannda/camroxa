@@ -13,6 +13,7 @@ import { MarketplaceCard, MarketplacePreview } from "../marketplace-card";
 import {
   catalogSchema,
   formatPrice,
+  hasUpdate,
   kindLabel,
   licenseLabel,
   normalizeSearch,
@@ -87,13 +88,20 @@ export function MarketplacePage() {
     });
   }, [queryClient]);
 
-  const installedIds = useMemo(() => {
-    const ids = new Set<string>();
+  const installedVersions = useMemo(() => {
+    const versions = new Map<string, string | null>();
     for (const template of installed.data ?? []) {
-      if (template.marketplaceItemId) ids.add(template.marketplaceItemId);
+      if (template.marketplaceItemId) {
+        versions.set(template.marketplaceItemId, template.marketplaceVersion ?? null);
+      }
     }
-    return ids;
+    return versions;
   }, [installed.data]);
+
+  const installedIds = useMemo(
+    () => new Set(installedVersions.keys()),
+    [installedVersions],
+  );
 
   const items = catalog.data?.items ?? [];
   const total = catalog.data?.total ?? 0;
@@ -305,6 +313,12 @@ export function MarketplacePage() {
                   installed={installedIds.has(item.id)}
                   installing={installingId === item.id}
                   disabled={Boolean(installingId)}
+                  updateAvailable={hasUpdate(
+                    installedIds.has(item.id)
+                      ? { marketplaceVersion: installedVersions.get(item.id) }
+                      : undefined,
+                    item.version,
+                  )}
                   onInstall={() => requestInstall(item)}
                   onOpen={() => setDetailItem(item)}
                 />
