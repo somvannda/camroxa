@@ -58,7 +58,7 @@ def main() -> int:
         return 2
     source = Path(sys.argv[1])
     target = Path(sys.argv[2])
-    document = json.loads(source.read_text(encoding="utf-8"))
+    document = json.loads(source.read_text(encoding="utf-8-sig"))
     results = document.get("results", [])
 
     summary_rows: list[dict] = []

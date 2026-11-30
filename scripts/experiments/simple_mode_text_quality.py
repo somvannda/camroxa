@@ -58,7 +58,7 @@ Production brief: {brief}
 
 Rules:
 - Language: English.
-- 24 to 40 lines, with [Verse], [Chorus] and [Bridge] section tags.
+- {line_count} lines, with [Verse], [Chorus] and [Bridge] section tags.
 - Make this song clearly different from the other tracks on the album: give it its
   own angle, imagery and chorus hook.
 - Do not reuse these titles as lines: {avoid}.
@@ -102,18 +102,20 @@ class TextClient:
 
     async def base(self, provider: str) -> str:
         if provider not in self._bases:
-            base = await self._service.active_base_url(provider) or (
-                self._settings.slai_api_base_url
-                if provider == "slai"
-                else self._settings.deepseek_api_base_url
-            )
+            if provider == "openai":
+                base = "https://api.openai.com"
+            else:
+                base = await self._service.active_base_url(provider) or (
+                    self._settings.slai_api_base_url
+                    if provider == "slai"
+                    else self._settings.deepseek_api_base_url
+                )
             self._bases[provider] = str(base or "")
         return self._bases[provider]
 
     async def key(self, provider: str) -> str:
-        if provider not in self._keys:
-            self._keys[provider] = await self._service.get_key(provider)
-        return self._keys[provider]
+        # Always ask the pool so concurrent calls rotate across keys.
+        return await self._service.get_key(provider)
 
     async def chat(
         self,
@@ -127,7 +129,7 @@ class TextClient:
     ) -> tuple[str, float]:
         started = time.perf_counter()
         last_error = ""
-        for attempt in range(4):
+        for attempt in range(6):
             try:
                 response = await self._http.post(
                     (await self.base(provider)).rstrip("/") + "/chat/completions",
@@ -208,6 +210,10 @@ async def run_model(
     client: TextClient,
     album_avoid: list[str],
     album_lock: asyncio.Lock,
+    lyric_max_tokens: int = 1200,
+    lyric_lines: int = 32,
+    concurrency: int = 2,
+    skip_lyrics: bool = False,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     rows: list[dict[str, Any]] = []
@@ -289,6 +295,8 @@ async def run_model(
                 )
                 continue
 
+            if skip_lyrics:
+                continue
             try:
                 lyrics, seconds = await client.chat(
                     provider=provider,
@@ -299,8 +307,9 @@ async def run_model(
                         album=album,
                         brief=brief,
                         avoid=", ".join(titles[:-1]) or "none",
+                        line_count=lyric_lines,
                     ),
-                    max_tokens=4096,
+                    max_tokens=lyric_max_tokens,
                 )
                 rows.append(
                     {
@@ -322,7 +331,7 @@ async def run_model(
                      "profile": profile["profile"], "song_number": index, "error": str(exc)[:300]}
                 )
 
-    gate = asyncio.Semaphore(4)
+    gate = asyncio.Semaphore(concurrency)
 
     async def limited(profile: dict[str, Any]) -> None:
         async with gate:
@@ -342,6 +351,10 @@ async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", default=",".join(DEFAULT_MODELS))
     parser.add_argument("--songs", type=int, default=10)
+    parser.add_argument("--concurrency", type=int, default=2)
+    parser.add_argument("--lyric-max-tokens", type=int, default=1200)
+    parser.add_argument("--lyric-lines", type=int, default=32)
+    parser.add_argument("--skip-lyrics", action="store_true")
     parser.add_argument("--out", default="/tmp/simple-mode-text-quality.json")
     args = parser.parse_args()
 
@@ -358,8 +371,24 @@ async def main() -> int:
         print(f"profiles: {len(profiles)}; songs/profile: {args.songs}")
 
         models = [tuple(item.split(":", 1)) for item in args.models.split(",") if ":" in item]
-        results = []
-        for provider, model in models:
+        results: list[dict] = []
+        result_lock = asyncio.Lock()
+        profiles_payload = [
+            {k: v for k, v in p.items() if k != "brief"} | {"brief": p["brief"]}
+            for p in profiles
+        ]
+
+        def write_partial() -> None:
+            document = {
+                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "songs_per_profile": args.songs,
+                "profiles": profiles_payload,
+                "results": list(results),
+                "running": True,
+            }
+            Path(args.out).write_text(json.dumps(document, indent=2), encoding="utf-8")
+
+        async def one(provider: str, model: str) -> None:
             print(f"=== {provider}:{model} ===", flush=True)
             result = await run_model(
                 provider=provider,
@@ -369,21 +398,26 @@ async def main() -> int:
                 client=client,
                 album_avoid=[],
                 album_lock=asyncio.Lock(),
+                lyric_max_tokens=args.lyric_max_tokens,
+                lyric_lines=args.lyric_lines,
+                concurrency=args.concurrency,
+                skip_lyrics=args.skip_lyrics,
             )
+            async with result_lock:
+                results.append(result)
+                write_partial()
             print(
                 f"    rows={len(result['rows'])} failures={len(result['failures'])} "
                 f"in {result['seconds']}s",
                 flush=True,
             )
-            results.append(result)
+
+        await asyncio.gather(*(one(provider, model) for provider, model in models))
 
         document = {
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "songs_per_profile": args.songs,
-            "profiles": [
-                {k: v for k, v in p.items() if k != "brief"} | {"brief": p["brief"]}
-                for p in profiles
-            ],
+            "profiles": profiles_payload,
             "results": results,
         }
         Path(args.out).write_text(json.dumps(document, indent=2), encoding="utf-8")
