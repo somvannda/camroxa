@@ -510,7 +510,8 @@ shell chunk is ~333 kB (103 kB gzip).
   memoised, exporter progress is throttled to 10 Hz, and the remote `/progress` poll drops to the
   idle cadence while rendering. Local Windows installer built and smoke-tested (`packaged-smoke`:
   version 2.0.6, production env, sign-in screen); **not published**. sha256
-  `64085b24155f825933ef472ee03077a03d8165a7bc392a3a2169f18d6e4d970f`.
+  `dff9114627d32725b0498ed2bcd880ef74d913e00695af86c5d12c0a7bf55dc4`.
+  Re-cut from `release/2.0.6`: background updater, interrupted-render resume with a complete-batch merge, and page errors in the notification corner.
 
 - SLAI streaming (2026-11-30, ca9ccd0): SLAI's bridge aborts non-streaming responses after ~5 s
   (504 api_bridge_timeout, detail "after undefinedm"), which is why lyric slots could never complete
