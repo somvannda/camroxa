@@ -33,6 +33,7 @@ def build_openai_image_payload(
     model: str,
     width: int,
     height: int,
+    background: str | None = None,
 ) -> dict[str, Any]:
     canonical = resolve_image_model_id("openai", model, default="gpt-image-1")
     payload: dict[str, Any] = {
@@ -43,6 +44,8 @@ def build_openai_image_payload(
     }
     if canonical.startswith("gpt-image"):
         payload["quality"] = "low"
+        if background:
+            payload["background"] = background
     else:
         payload["response_format"] = "b64_json"
     return payload
@@ -55,6 +58,7 @@ async def request_openai_image(
     width: int,
     height: int,
     api_key: str,
+    background: str | None = None,
 ) -> dict[str, Any]:
     """Call OpenAI /v1/images/generations and return the JSON response."""
     payload = build_openai_image_payload(
@@ -62,6 +66,7 @@ async def request_openai_image(
         model=model,
         width=width,
         height=height,
+        background=background,
     )
     canonical = str(payload["model"])
 

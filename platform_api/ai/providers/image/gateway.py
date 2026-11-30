@@ -162,6 +162,7 @@ class ImageProviderGateway:
         model_id: str | None,
         width: int,
         height: int,
+        background: str | None = None,
     ) -> dict[str, Any]:
         wrapper = self._require_pool(self._openai_pool, "openai")
         return await wrapper.execute(
@@ -171,6 +172,7 @@ class ImageProviderGateway:
                 width=width,
                 height=height,
                 api_key=api_key,
+                background=background,
             )
         )
 
@@ -225,11 +227,17 @@ class ImageProviderGateway:
     ) -> dict[str, Any]:
         """Dispatch by provider name (used by image_dispatch and routers)."""
         if provider == "openai":
+            background = None
+            if isinstance(extra_params, dict):
+                value = extra_params.get("background")
+                if isinstance(value, str) and value:
+                    background = value
             return await self.generate_openai(
                 prompt=prompt,
                 model_id=sub_model,
                 width=width,
                 height=height,
+                background=background,
             )
         if provider == "fal":
             return await self.generate_fal(

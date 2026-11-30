@@ -129,17 +129,27 @@ export function resolveVizzyAsset(root: string, pathname: string): VizzyAssetLoo
 }
 
 /**
- * Resolve a hosted request. `/creations/*` comes from the staged template
- * library (when present); everything else comes from the built editor bundle.
+ * Resolve a hosted request.
+ *
+ * - `/creations/*` comes from the staged template library (when present).
+ * - `/ai-assets/*` comes from the stable AI asset store under userData.
+ * - everything else comes from the built editor bundle.
  */
 export function resolveVizzyRequest(
   root: string,
   libraryRoot: string | null,
+  aiAssetsRoot: string | null,
   pathname: string,
 ): VizzyAssetLookup {
   if (libraryRoot && (pathname === "/creations" || pathname.startsWith("/creations/"))) {
     const creationsRoot = path.join(path.resolve(libraryRoot), "creations");
     return resolveVizzyAsset(creationsRoot, pathname.slice("/creations".length) || "/");
+  }
+  if (aiAssetsRoot && (pathname === "/ai-assets" || pathname.startsWith("/ai-assets/"))) {
+    return resolveVizzyAsset(
+      path.resolve(aiAssetsRoot),
+      pathname.slice("/ai-assets".length) || "/",
+    );
   }
   return resolveVizzyAsset(root, pathname);
 }

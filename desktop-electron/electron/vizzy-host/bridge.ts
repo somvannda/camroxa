@@ -23,6 +23,36 @@ export const VIZZY_BRIDGE_CHANNEL = "vizzy:bridge";
 
 export type VizzyMediaKind = "image" | "video" | "audio";
 
+export type VizzyAiCommandKind =
+  | "capabilities"
+  | "snapshot"
+  | "apply"
+  | "validate"
+  | "audio.status"
+  | "render.probe";
+
+export interface VizzyAiError {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface VizzyAiCommand {
+  v: 1;
+  /** Wire type; the preload maps it to the view's internal `ai-command`. */
+  type: "vizzy:ai-command";
+  requestId: string;
+  command: VizzyAiCommandKind;
+  payload?: unknown;
+}
+
+export interface VizzyAiReply {
+  requestId: string;
+  ok: boolean;
+  data?: unknown;
+  error?: VizzyAiError;
+}
+
 /** Mirrors the module-map `ProjectSummary` without committing to SQLite yet. */
 export interface VizzyProjectSummary {
   id: string;
@@ -91,6 +121,14 @@ export type VizzyViewMessage =
       frames: number;
       error?: string;
     }
+  | {
+      v: 1;
+      type: "vizzy:ai-reply";
+      requestId: string;
+      ok: boolean;
+      data?: unknown;
+      error?: VizzyAiError;
+    }
   | { v: 1; type: "vizzy:log"; level: VizzyLogLevel; message: string; detail?: unknown }
   | { v: 1; type: "vizzy:error"; message: string; stack?: string };
 
@@ -146,6 +184,7 @@ export type VizzyHostMessage =
       };
     }
   | { v: 1; type: "vizzy:export-cancel"; jobId: string }
+  | VizzyAiCommand
   | { v: 1; type: "vizzy:error"; message: string };
 
 export type VizzyLogLevel = "debug" | "info" | "warn" | "error";
@@ -206,6 +245,8 @@ export interface VizzyBridgeOptions {
     frames: number;
     error?: string;
   }) => void;
+  /** The editor answered an AI command request. */
+  onAiReply?: (payload: VizzyAiReply) => void;
 }
 
 export interface VizzyBridge {
@@ -357,6 +398,29 @@ export function createVizzyBridge(options: VizzyBridgeOptions): VizzyBridge {
             cancelled: raw.cancelled === true,
             frames: Number(raw.frames) || 0,
             error: typeof raw.error === "string" ? raw.error : undefined,
+          });
+          return;
+        }
+        case "vizzy:ai-reply": {
+          if (typeof raw.requestId !== "string") {
+            fail("Invalid AI reply");
+            return;
+          }
+          const error =
+            isRecord(raw.error) &&
+            typeof raw.error.code === "string" &&
+            typeof raw.error.message === "string"
+              ? {
+                  code: raw.error.code,
+                  message: raw.error.message,
+                  details: raw.error.details,
+                }
+              : undefined;
+          options.onAiReply?.({
+            requestId: raw.requestId,
+            ok: raw.ok === true,
+            data: raw.data,
+            error,
           });
           return;
         }

@@ -11,3 +11,6 @@
  */
 import "../main";
 import "./host-adapter";
+import "../ai/bridge";
+import "../ai/ui/panel";
+import "../ai/client";

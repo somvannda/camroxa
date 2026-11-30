@@ -1,0 +1,54 @@
+{
+  "registryVersion": "editor:1:conversation",
+  "stages": [
+    {
+      "id": "project",
+      "commands": []
+    },
+    {
+      "id": "assets",
+      "commands": []
+    },
+    {
+      "id": "background",
+      "commands": []
+    },
+    {
+      "id": "hero",
+      "commands": []
+    },
+    {
+      "id": "spectrum",
+      "commands": [
+        {
+          "id": "spectrum-node:create:update",
+          "op": "node.setProps",
+          "nodeId": "node-spectrum",
+          "props": {
+            "channel.circleColor": "#F72585"
+          },
+          "mapping": {
+            "behaviour.scale": 60.0,
+            "channel.circleSize": 60.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "analysers",
+      "commands": []
+    },
+    {
+      "id": "effects",
+      "commands": []
+    },
+    {
+      "id": "automations",
+      "commands": []
+    },
+    {
+      "id": "validate",
+      "commands": []
+    }
+  ]
+}

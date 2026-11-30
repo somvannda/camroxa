@@ -25,6 +25,8 @@ export interface VizzyProtocolOptions {
   root: string;
   /** Optional staged template library; `/creations/*` is served from here. */
   libraryRoot?: string | null;
+  /** Optional stable AI asset store; `/ai-assets/*` is served from here. */
+  aiAssetsRoot?: string | null;
   /** Optional hook for diagnostics; never used for auth. */
   onRequest?: (info: { pathname: string; status: number }) => void;
   /** Optional error sink (missing root, handler failure). */
@@ -75,6 +77,9 @@ export function createVizzyProtocolHandler(
 ): (request: Request) => Promise<Response> {
   const root = path.resolve(options.root);
   const libraryRoot = options.libraryRoot ? path.resolve(options.libraryRoot) : null;
+  const aiAssetsRoot = options.aiAssetsRoot
+    ? path.resolve(options.aiAssetsRoot)
+    : null;
 
   return async (request: Request): Promise<Response> => {
     try {
@@ -96,7 +101,12 @@ export function createVizzyProtocolHandler(
         return vizzyErrorResponse(405, "Method not allowed");
       }
 
-      const lookup = resolveVizzyRequest(root, libraryRoot, url.pathname);
+      const lookup = resolveVizzyRequest(
+        root,
+        libraryRoot,
+        aiAssetsRoot,
+        url.pathname,
+      );
       if (!lookup.ok) {
         options.onRequest?.({ pathname: url.pathname, status: lookup.status });
         return vizzyErrorResponse(lookup.status, lookup.message);

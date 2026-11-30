@@ -55,6 +55,48 @@ export interface VizzyExportSettings {
   end: number;
 }
 
+export type VizzyAiCommandKind =
+  | "capabilities"
+  | "snapshot"
+  | "apply"
+  | "validate"
+  | "audio.status"
+  | "render.probe";
+
+export interface VizzyAiError {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+/** host -> view AI request. The view replies with `aiReply`. */
+export interface VizzyAiCommand {
+  v: 1;
+  type: "ai-command";
+  requestId: string;
+  command: VizzyAiCommandKind;
+  payload?: unknown;
+}
+
+/** view -> host AI response. */
+export interface VizzyAiReply {
+  requestId: string;
+  ok: boolean;
+  data?: unknown;
+  error?: VizzyAiError;
+}
+
+export interface VizzyAiStudioStartResult {
+  sessionId: string;
+  taskId: string;
+}
+
+export interface VizzyAiStudioEventPayload {
+  taskId: string;
+  sessionId: string;
+  event: { event: string; data: unknown; id?: string };
+}
+
 /** host -> view commands. */
 export type VizzyHostCommand =
   | {
@@ -75,7 +117,8 @@ export type VizzyHostCommand =
     }
   | { v: 1; type: "request-reload" }
   | { v: 1; type: "export-run"; jobId: string; settings: VizzyExportSettings }
-  | { v: 1; type: "export-cancel"; jobId: string };
+  | { v: 1; type: "export-cancel"; jobId: string }
+  | VizzyAiCommand;
 
 export interface VizzyHostBridge {
   readonly version: 1;
@@ -105,5 +148,13 @@ export interface VizzyHostBridge {
     frames: number;
     error?: string;
   }): void;
+  /** Reply to a host `ai-command` request. */
+  aiReply(payload: VizzyAiReply): void;
+  /** Start a backend AI Studio task through the host. */
+  aiStart(request: unknown): Promise<VizzyAiStudioStartResult>;
+  /** Cancel a running backend AI Studio task. */
+  aiCancel(taskId: string): Promise<{ cancelled: boolean }>;
+  /** Host-forwarded task events (stage/progress/result). */
+  onAiEvent(handler: (payload: VizzyAiStudioEventPayload) => void): () => void;
   onCommand(handler: (command: VizzyHostCommand) => void): () => void;
 }

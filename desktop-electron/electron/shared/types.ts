@@ -358,6 +358,71 @@ export interface VizzyRenderSummary {
 }
 
 /* ------------------------------------------------------------------ */
+/* AI Visualizer Studio (shell surface)                                */
+/* ------------------------------------------------------------------ */
+
+export interface VizzyAiValidationIssue {
+  code: string;
+  severity: "error" | "warning" | "info";
+  message: string;
+  commandId?: string;
+  path?: string;
+  nodeId?: string;
+  layerId?: string;
+  effectId?: string;
+  analyzerId?: string;
+  automationId?: string;
+  assetId?: string;
+}
+
+export interface VizzyAiValidationReport {
+  ok: boolean;
+  issues: VizzyAiValidationIssue[];
+  checked: string[];
+  stats?: {
+    nodes: number;
+    layers: number;
+    effects: number;
+    analyzers: number;
+    automations: number;
+    assets: number;
+  };
+}
+
+/** `vizzy:ai:capabilities` — full registry + compact prompt digest. */
+export interface VizzyAiCapabilitiesData {
+  registry: unknown;
+  digest: unknown;
+}
+
+/** `vizzy:ai:snapshot` — native snapshot and the revision a plan targets. */
+export interface VizzyAiSnapshotData {
+  snapshot: unknown;
+  revision: string;
+}
+
+/** `vizzy:ai:apply` — transactional command result. */
+export interface VizzyAiApplyData {
+  ok: boolean;
+  transactionId: string;
+  applied: string[];
+  idMap: Record<string, string>;
+  affectedIds: string[];
+  warnings: VizzyAiValidationIssue[];
+  validation?: VizzyAiValidationReport;
+  error?: {
+    code: string;
+    message: string;
+    commandId?: string;
+    path?: string;
+    details?: Record<string, unknown>;
+  };
+}
+
+/** `vizzy:ai:validate` — live composition report. */
+export type VizzyAiValidateData = VizzyAiValidationReport;
+
+/* ------------------------------------------------------------------ */
 /* Video pipeline (P7 batch orchestration)                             */
 /* ------------------------------------------------------------------ */
 

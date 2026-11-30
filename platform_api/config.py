@@ -202,6 +202,11 @@ class Settings(BaseSettings):
     sample_pack_url_import_max_mb: int = 1024
     image_output_cache_dir: str = "./image_output_cache"
 
+    # --- AI Visualizer Studio generated assets ---
+    # Stable files served to the desktop host, which copies them into the
+    # editor's per-user `ai-assets/` directory.
+    ai_studio_asset_storage_path: str = "./ai_studio_assets"
+
     # --- Desktop release installer uploads (admin portal) ---
     # videos.insert costs 1,600 of YouTube's 10,000 daily units, so a fresh
     # project allows six uploads per day. Raise after a quota extension.

@@ -86,8 +86,9 @@ describe("asset resolution", () => {
   });
 });
 
-describe("staged template library routing", () => {
+describe("staged template library and AI asset routing", () => {
   let libraryRoot: string;
+  let aiAssetsRoot: string;
 
   beforeAll(() => {
     libraryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "camxora-vizzy-lib-"));
@@ -96,36 +97,53 @@ describe("staged template library routing", () => {
     fs.writeFileSync(path.join(libraryRoot, "creations", "manifest.json"), '{"creations":[]}');
     fs.writeFileSync(path.join(libraryRoot, "creations", "templates", "a.json"), "{}");
     fs.writeFileSync(path.join(libraryRoot, "creations", "thumbs", "a.jpg"), "jpg");
+
+    aiAssetsRoot = fs.mkdtempSync(path.join(os.tmpdir(), "camxora-vizzy-ai-"));
+    fs.mkdirSync(path.join(aiAssetsRoot, "session"), { recursive: true });
+    fs.writeFileSync(path.join(aiAssetsRoot, "session", "a.png"), "png");
   });
 
   afterAll(() => {
     fs.rmSync(libraryRoot, { recursive: true, force: true });
+    fs.rmSync(aiAssetsRoot, { recursive: true, force: true });
   });
 
   it("serves /creations from the library when one is staged", () => {
-    expect(resolveVizzyRequest(root, libraryRoot, "/creations/manifest.json")).toMatchObject({
-      ok: true,
-    });
-    expect(resolveVizzyRequest(root, libraryRoot, "/creations/templates/a.json")).toMatchObject({
-      ok: true,
-    });
-    expect(resolveVizzyRequest(root, libraryRoot, "/creations/thumbs/a.jpg")).toMatchObject({
-      ok: true,
-    });
+    expect(
+      resolveVizzyRequest(root, libraryRoot, null, "/creations/manifest.json"),
+    ).toMatchObject({ ok: true });
+    expect(
+      resolveVizzyRequest(root, libraryRoot, null, "/creations/templates/a.json"),
+    ).toMatchObject({ ok: true });
+    expect(
+      resolveVizzyRequest(root, libraryRoot, null, "/creations/thumbs/a.jpg"),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("serves /ai-assets from the stable AI asset store", () => {
+    expect(
+      resolveVizzyRequest(root, libraryRoot, aiAssetsRoot, "/ai-assets/session/a.png"),
+    ).toMatchObject({ ok: true });
+    expect(
+      resolveVizzyRequest(root, libraryRoot, null, "/ai-assets/session/a.png"),
+    ).toMatchObject({ ok: false, status: 404 });
   });
 
   it("keeps the editor bundle for non-library paths", () => {
-    expect(resolveVizzyRequest(root, libraryRoot, "/asset.bin")).toMatchObject({ ok: true });
+    expect(
+      resolveVizzyRequest(root, libraryRoot, aiAssetsRoot, "/asset.bin"),
+    ).toMatchObject({ ok: true });
   });
 
   it("rejects traversal out of the library and falls back without one", () => {
-    expect(resolveVizzyRequest(root, libraryRoot, "/creations/../asset.bin")).toMatchObject({
-      ok: false,
-      status: 403,
-    });
-    expect(resolveVizzyRequest(root, null, "/creations/manifest.json")).toMatchObject({
-      ok: false,
-      status: 404,
-    });
+    expect(
+      resolveVizzyRequest(root, libraryRoot, aiAssetsRoot, "/creations/../asset.bin"),
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      resolveVizzyRequest(root, libraryRoot, aiAssetsRoot, "/ai-assets/../asset.bin"),
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      resolveVizzyRequest(root, null, null, "/creations/manifest.json"),
+    ).toMatchObject({ ok: false, status: 404 });
   });
 });

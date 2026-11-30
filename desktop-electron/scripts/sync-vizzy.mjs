@@ -22,6 +22,7 @@
  *     tsconfig.json        copied
  *     vite.config.ts       generated: base "./", outDir ../vizzy-dist
  *     src/**               copied; src/host/* comes from vizzy/patches
+ *     src/ai/**            Camxora-owned; preserved across syncs
  *     public/**            pruned copy (no 265 MB reference corpus)
  *     patches/             the patch set, source of truth (never overwritten)
  */
@@ -56,6 +57,15 @@ const PUBLIC_DIRS = [
   "vendor",
 ];
 const PUBLIC_FILES = ["favicon.svg"];
+
+/**
+ * Camxora-owned paths inside `vizzy/src`. The sync preserves these across a
+ * Rea refresh; upstream folders with the same name never overwrite them.
+ */
+const PRESERVED_SRC = ["ai"];
+
+/** Owned stylesheet linked from index.html after the base stylesheet. */
+const AI_STYLE_LINK = "/src/ai/ai.css";
 
 /** Files the sync script owns; `patches/` is authored here and never wiped. */
 
@@ -132,6 +142,44 @@ function copyTree(source, target) {
 }
 
 /**
+ * Move Camxora-owned source folders out of `vizzy/src` before the wipe.
+ *
+ * The temporary directory sits inside `vizzy/` so the move is a same-volume
+ * rename. The caller must restore it even when a later step throws.
+ */
+function preserveOwnedSource(target) {
+  const preservedRoot = path.join(
+    target,
+    `.sync-preserve-${process.pid}-${Date.now().toString(36)}`,
+  );
+  const entries = [];
+  for (const relative of PRESERVED_SRC) {
+    const source = path.join(target, "src", relative);
+    if (!fs.existsSync(source)) continue;
+    const destination = path.join(preservedRoot, relative);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.renameSync(source, destination);
+    entries.push(relative);
+  }
+  return { preservedRoot, entries };
+}
+
+/** Put the preserved folders back and remove the temporary directory. */
+function restoreOwnedSource(target, preserved) {
+  if (!preserved) return;
+  const { preservedRoot, entries } = preserved;
+  for (const relative of entries) {
+    const from = path.join(preservedRoot, relative);
+    if (!fs.existsSync(from)) continue;
+    const to = path.join(target, "src", relative);
+    fs.rmSync(to, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.renameSync(from, to);
+  }
+  fs.rmSync(preservedRoot, { recursive: true, force: true });
+}
+
+/**
  * Text stays LF in the vendored tree.
  *
  * The repository sets `core.autocrlf=true`, which would otherwise rewrite the
@@ -183,15 +231,27 @@ function walk(directory, base = directory) {
   return entries;
 }
 
-/** Files that never belong to the vendored hash (generated or installed). */
-const HASH_EXCLUDE = new Set(["UPSTREAM.md"]);
+/**
+ * Files that never belong to the vendored hash.
+ *
+ * `src/ai/**` is Camxora-owned, so editing AI code must not make the upstream
+ * parity check fail. `--check` verifies the upstream tree plus the base patches
+ * only.
+ */
+const HASH_EXCLUDE = new Set(["UPSTREAM.md", "patches/main-ai-host.ts"]);
+const HASH_EXCLUDE_PREFIXES = ["node_modules/", "src/ai/"];
 
 /** Stable content hash of a directory (sorted relative paths + bytes). */
 function hashTree(directory) {
   const hash = crypto.createHash("sha256");
   for (const relative of walk(directory).sort()) {
     const posix = relative.split(path.sep).join("/");
-    if (HASH_EXCLUDE.has(posix) || posix.startsWith("node_modules/")) continue;
+    if (
+      HASH_EXCLUDE.has(posix) ||
+      HASH_EXCLUDE_PREFIXES.some((prefix) => posix.startsWith(prefix))
+    ) {
+      continue;
+    }
     hash.update(posix);
     hash.update("\0");
     hash.update(fs.readFileSync(path.join(directory, relative)));
@@ -267,18 +327,31 @@ function sync(sourceRoot) {
   assertTarget(target);
   fs.mkdirSync(target, { recursive: true });
 
-  // Wipe only the generated parts; patches/ stays.
-  for (const relative of ["src", "public"]) {
-    const full = path.join(target, relative);
-    if (fs.existsSync(full)) fs.rmSync(full, { recursive: true, force: true });
-  }
+  // Wipe only the generated parts; patches/ and src/ai stay.
+  let preserved = null;
+  try {
+    preserved = preserveOwnedSource(target);
+    for (const relative of ["src", "public"]) {
+      const full = path.join(target, relative);
+      if (fs.existsSync(full)) fs.rmSync(full, { recursive: true, force: true });
+    }
 
-  for (const file of ROOT_FILES) {
-    const source = path.join(sourceRoot, file);
-    if (!fs.existsSync(source)) throw new Error(`Missing upstream file: ${source}`);
-    fs.copyFileSync(source, path.join(target, file));
+    for (const file of ROOT_FILES) {
+      const source = path.join(sourceRoot, file);
+      if (!fs.existsSync(source)) throw new Error(`Missing upstream file: ${source}`);
+      fs.copyFileSync(source, path.join(target, file));
+    }
+    copyTree(path.join(sourceRoot, "src"), path.join(target, "src"));
+
+    // An upstream folder with the same name must never shadow Camxora code.
+    for (const relative of PRESERVED_SRC) {
+      fs.rmSync(path.join(target, "src", relative), { recursive: true, force: true });
+    }
+    restoreOwnedSource(target, preserved);
+  } finally {
+    // If a copy failed before the normal restore, put the owned code back.
+    restoreOwnedSource(target, preserved);
   }
-  copyTree(path.join(sourceRoot, "src"), path.join(target, "src"));
 
   const publicTarget = path.join(target, "public");
   fs.mkdirSync(publicTarget, { recursive: true });
@@ -590,6 +663,59 @@ function sync(sourceRoot) {
       "// This module owns the WebGL renderer, the editor DOM and the rAF loop. Vite's",
     ].join("\n"),
     "main.ts host export",
+  );
+
+  // AI command host: the editor closures are exposed to src/ai/commands.ts.
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    'import { hydrateIcons, icon, type IconName } from "./ui/icons";',
+    [
+      'import { hydrateIcons, icon, type IconName } from "./ui/icons";',
+      'import { installCommandHost } from "./ai/commands";',
+    ].join("\n"),
+    "main.ts AI command import",
+  );
+
+  // Let the AI command path delete a layer without a blocking window.confirm.
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "function deleteLayer(layer: { id: string; name: string; nodeIds: string[] }): void {",
+      "  const target = project.layers.find((entry) => entry.id === layer.id);",
+      "  if (!target) return;",
+      '  if (!window.confirm(`Delete "${target.name}" and its ${target.nodeIds.length} item(s)?`)) return;',
+    ].join("\n"),
+    [
+      "function deleteLayer(",
+      "  layer: { id: string; name: string; nodeIds: string[] },",
+      "  options: { confirm?: boolean } = {},",
+      "): void {",
+      "  const target = project.layers.find((entry) => entry.id === layer.id);",
+      "  if (!target) return;",
+      "  if (",
+      "    options.confirm !== false &&",
+      '    !window.confirm(`Delete "${target.name}" and its ${target.nodeIds.length} item(s)?`)',
+      "  ) {",
+      "    return;",
+      "  }",
+    ].join("\n"),
+    "main.ts AI layer delete",
+  );
+
+  const aiHostPatch = path.join(target, "patches", "main-ai-host.ts");
+  if (!fs.existsSync(aiHostPatch)) {
+    throw new Error(`Missing patch file: ${aiHostPatch}`);
+  }
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    ["  editorLogText: logTextFor,", "});"].join("\n"),
+    [
+      "  editorLogText: logTextFor,",
+      "});",
+      "",
+      readText(aiHostPatch).replace(/\r\n/g, "\n").trimEnd(),
+    ].join("\n"),
+    "main.ts AI command host",
   );
 
   // Patch set for Camxora's parity and performance fixes. Each anchor is
@@ -975,6 +1101,50 @@ function sync(sourceRoot) {
     );
   }
 
+  // The AI stylesheet is Camxora-owned. Keep it out of src/styles.css so AI
+  // style edits never change the upstream tree hash.
+  replaceOnce(
+    path.join(target, "index.html"),
+    '<link rel="stylesheet" href="/src/styles.css" />',
+    [
+      '<link rel="stylesheet" href="/src/styles.css" />',
+      `    <link rel="stylesheet" href="${AI_STYLE_LINK}" />`,
+    ].join("\n"),
+    "index.html AI styles",
+  );
+
+  // Layout 1 owns the full-height left column. The wrapper keeps rail,
+  // composition and AI chat in one flex column; other presets use
+  // `display: contents` and keep their original grid placement.
+  replaceOnce(
+    path.join(target, "index.html"),
+    '      <nav id="rail">',
+    ['      <div id="left-column">', '      <nav id="rail">'].join("\n"),
+    "index.html AI left column",
+  );
+  replaceOnce(
+    path.join(target, "index.html"),
+    '      <div id="split-left" class="splitter" title="Resize composition panel"></div>',
+    [
+      '      <aside id="ai-panel" aria-label="AI Studio">',
+      '        <div class="panel-head">',
+      '          <span class="panel-title">AI Studio</span>',
+      "        </div>",
+      '        <div class="ai-panel-body">',
+      '          <p class="ai-panel-hint">',
+      "            Describe the visualizer you want. The AI builds it in the preview while you watch.",
+      "          </p>",
+      "        </div>",
+      "      </aside>",
+      "",
+      '      <div id="ai-split" class="splitter" title="Resize AI Studio"></div>',
+      "      </div>",
+      "",
+      '      <div id="split-left" class="splitter" title="Resize composition panel"></div>',
+    ].join("\n"),
+    "index.html AI panel",
+  );
+
   writeGeneratedPackageJson(path.join(target, "package.json"), path.join(target, "package.json"));
   fs.writeFileSync(path.join(target, "vite.config.ts"), VITE_CONFIG);
 
@@ -990,15 +1160,20 @@ function sync(sourceRoot) {
     "> Generated by `scripts/sync-vizzy.mjs`. Do not edit `src/`, `public/`, `index.html`,",
     "> `package.json`, `package-lock.json`, `tsconfig.json` or `vite.config.ts` by hand:",
     "> the next sync overwrites them. Host changes belong in `patches/`.",
+    "> **Exception:** `src/ai/**` is Camxora-owned and preserved across syncs.",
     "",
     "| Field | Value |",
     "|---|---|",
     `| Source | \`${sourceRoot.replaceAll("\\", "/")}\` |`,
     `| Synced at | ${new Date().toISOString()} |`,
-    `| Files vendored | ${files.length} |`,
+    `| Files in tree | ${files.length} |`,
     `| Public dirs | ${PUBLIC_DIRS.map((entry) => `\`${entry}/\``).join(", ")} (no \`creations/\`) |`,
+    `| Camxora-owned | \`src/ai/**\` (preserved), \`patches/**\` |`,
     "",
     `Vendored tree sha256: \`${hash}\``,
+    "",
+    "The hash excludes `src/ai/**`, `patches/ai.css` and `UPSTREAM.md`; it verifies",
+    "the upstream tree plus the base patches, so editing AI code does not break `--check`.",
     "",
     "## Patch set",
     "",
@@ -1007,11 +1182,16 @@ function sync(sourceRoot) {
     "| Patch | Where | What |",
     "|---|---|---|",
     "| Boot entry | `index.html` | `/src/main.ts` → `/src/host/boot.ts` (editor first, adapter second) |",
+    "| AI panel boot | `src/host/boot.ts` | imports the AI bridge, panel shell and host-client wiring |",
     "| Host adapter | `src/host/host-adapter.ts` | `window.__vizzyTest`, dirty tracking, native open/save state |",
     "| Bridge contract | `src/host/bridge.ts` | `window.camxoraVizzy` types injected by `electron/vizzy-preload.ts` |",
     "| Native save | `src/main.ts` | `saveProjectLocally()` routes to the host when the bridge exists |",
     "| Native export hooks | `src/main.ts` | `runExport()` reports progress and honours the host's cancel flag |",
     "| Native export runner | `src/main.ts` | host `export-run` drives `runExport()` with a chunk-streaming save handle |",
+    "| AI Studio source | `src/ai/**` | Camxora-owned registry, commands and AI panel; **preserved**, never overwritten |",
+    "| AI Studio styles | `index.html` | links `/src/ai/ai.css` after the base stylesheet |",
+    "| AI Studio layout | `index.html` + `src/ai/ai.css` | full-height left column and timeline spanning preview + inspector |",
+    "| AI command host | `src/main.ts` | inserts `patches/main-ai-host.ts` and the `installCommandHost` import |",
     "",
     "## Rebuild",
     "",

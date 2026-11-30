@@ -133,6 +133,7 @@ app.whenReady().then(() => {
     installVizzyProtocol({
       root: vizzyRoot,
       libraryRoot: vizzyLibrary,
+      aiAssetsRoot: getAppPaths().aiAssets,
       onError: (error) => logger.error("vizzy protocol", { error: String(error) }),
     });
   } catch (error) {
@@ -147,6 +148,7 @@ app.whenReady().then(() => {
     installVizzyProtocolForSession(renderSession, {
       root: vizzyRoot,
       libraryRoot: vizzyLibrary,
+      aiAssetsRoot: getAppPaths().aiAssets,
       onError: (error) => logger.error("vizzy render protocol", { error: String(error) }),
     });
   } catch (error) {
@@ -159,6 +161,7 @@ app.whenReady().then(() => {
     root: vizzyRoot,
     projectsDir: getAppPaths().projects,
     rendersDir: getAppPaths().renders,
+    aiAssetsDir: getAppPaths().aiAssets,
     onState: (state) => {
       if (mainWindow && !mainWindow.webContents.isDestroyed()) {
         mainWindow.webContents.send("vizzy:state", state);
