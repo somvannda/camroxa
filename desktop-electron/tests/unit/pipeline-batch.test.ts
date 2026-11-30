@@ -82,7 +82,9 @@ describe("pipeline batch runner", () => {
     store.close();
   });
 
-  it("does not merge a single output", async () => {
+  it("asks the merge implementation about every touched batch", async () => {
+    // The caller now decides from the durable queue whether a batch is complete;
+    // deciding here from this pass's output count skipped merges after a retry.
     const store = createDatabase(":memory:");
     enqueuePipelineJobs(store, [item(1)]);
     let calls = 0;
@@ -94,7 +96,7 @@ describe("pipeline batch runner", () => {
         return { output: "C:/runs/out/merged.mp4" };
       },
     });
-    expect(calls).toBe(0);
+    expect(calls).toBe(1);
     store.close();
   });
 });

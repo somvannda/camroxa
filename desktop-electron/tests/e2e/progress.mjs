@@ -511,6 +511,7 @@ async function successWithManualRecovery() {
       "Cancel video render",
       "Continue video render",
       "Retry failed render",
+      "Merge videos",
       "Force regenerate MP4s",
       "Repair missing/broken MP4s",
       "Change run folder & resume",
@@ -700,17 +701,36 @@ async function successWithManualRecovery() {
     assert((await rowsLocator.count()) === 7, "Limit 25 must keep all seven rows");
     await chooseOption(page, '[data-testid="progress-limit"]', "50");
 
-    // PG-T1/PG-07: an invalid range blocks the request.
+    // PG-T1/PG-07: an incomplete range blocks the request.
     const beforeInvalid = progressRequests;
-    await page.locator('[data-testid="progress-to"]').fill("2026-11-18");
-    await page.locator('[data-testid="progress-from"]').fill("2026-11-20");
+    await page.locator('[data-testid="progress-from"]').fill("");
     await page.locator('[data-testid="progress-range-error"]').waitFor();
     await page.waitForTimeout(700);
-    assert(progressRequests === beforeInvalid, "Invalid range must not fetch");
+    assert(progressRequests === beforeInvalid, "Incomplete range must not fetch");
     assert(
       await page.locator('[data-testid="progress-refresh"]').isDisabled(),
-      "Refresh must be disabled for an invalid range",
+      "Refresh must be disabled for an incomplete range",
     );
+
+    // PG-07: an inverted range pulls the other endpoint along instead of
+    // dead-ending (From was previously capped at To, which disabled every
+    // future day in the calendar).
+    await page.locator('[data-testid="progress-to"]').fill("2026-11-18");
+    await page.locator('[data-testid="progress-from"]').fill("2026-11-20");
+    await page.waitForTimeout(400);
+    assert(
+      (await page.locator('[data-testid="progress-to"]').inputValue()) === "2026-11-20",
+      "From past To must drag To along",
+    );
+    assert(
+      (await page.locator('[data-testid="progress-range-error"]').count()) === 0,
+      "An inverted range must be corrected, not reported",
+    );
+    assert(
+      !(await page.locator('[data-testid="progress-refresh"]').isDisabled()),
+      "Refresh must stay enabled for a corrected range",
+    );
+
     await page.locator('[data-testid="progress-from"]').fill("2026-11-18");
     await page.locator('[data-testid="progress-to"]').fill("2026-11-19");
     await page.waitForTimeout(400);
@@ -760,10 +780,24 @@ async function staleAfterError() {
   try {
     await page.locator('[data-testid="progress-row"]').first().waitFor({ timeout: 10000 });
     await page.locator('[data-testid="progress-refresh"]').click();
-    await page.locator('[data-testid="progress-error-banner"]').waitFor({ timeout: 10000 });
-    const banner = await page.locator('[data-testid="progress-error-banner"]').innerText();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="toast-viewport"]')
+          ?.textContent?.includes("last loaded rows are still shown") ?? false,
+      undefined,
+      { timeout: 10000 },
+    );
+    const banner = await page.locator('[data-testid="toast-viewport"]').innerText();
     assert(banner.includes("last loaded rows are still shown"), "Stale retention copy missing");
-    assert(banner.includes("Stale · last updated"), "Stale timestamp missing");
+    assert(banner.includes("Stale"), "Stale timestamp missing");
+    assert(
+      (await page
+        .locator('[data-testid="toast-viewport"]')
+        .getByRole("button", { name: "Retry" })
+        .count()) === 1,
+      "The progress error toast must offer Retry",
+    );
     assert((await page.locator('[data-testid="progress-row"]').count()) === 7, "Rows must remain after a poll failure");
     await capture(app, page, "progress-stale");
   } finally {
@@ -780,9 +814,20 @@ async function hardError() {
   });
   const { app, page } = await openApp("error", port);
   try {
-    await page.locator('[data-testid="progress-error-banner"]').waitFor({ timeout: 10000 });
-    const banner = await page.locator('[data-testid="progress-error-banner"]').innerText();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="toast-viewport"]')
+          ?.textContent?.includes("No rows are available yet") ?? false,
+      undefined,
+      { timeout: 10000 },
+    );
+    const banner = await page.locator('[data-testid="toast-viewport"]').innerText();
     assert(banner.includes("No rows are available yet"), "Hard error copy missing");
+    assert(
+      (await page.locator('[data-testid="progress-error-banner"]').count()) === 0,
+      "The progress error must not be an inline banner",
+    );
     assert((await page.locator('[data-testid="progress-row"]').count()) === 0, "Hard error must not invent rows");
     assert(await page.getByRole("button", { name: "Clear filters" }).isVisible(), "Empty action missing");
     await capture(app, page, "progress-error");

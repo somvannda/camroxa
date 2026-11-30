@@ -1,0 +1,10 @@
+[Unit]
+Description=CamXora host maintenance (audit retention, journal, db dumps)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+ExecStart=/bin/bash /opt/camxora/repo/scripts/maintenance/camxora_maintenance.sh

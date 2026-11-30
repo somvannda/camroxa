@@ -1,6 +1,7 @@
-import { ipcMain } from "electron";
+import { ipcMain, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { checkForUpdate, openUpdateDownload } from "../services/updates";
+import type { UpdateManager } from "../services/update-manager";
 import { fail, ok } from "../shared/types";
 import { toError } from "./errors";
 
@@ -11,7 +12,21 @@ const openUpdateSchema = z.object({
   notes: z.string().optional(),
 });
 
-export function registerUpdatesIpc(): void {
+export interface UpdatesIpcOptions {
+  getWindow: () => BrowserWindow | null;
+  /** Absent when the updater is not available (dev checkout, bad feed). */
+  manager: UpdateManager | null;
+}
+
+export function registerUpdatesIpc(options: UpdatesIpcOptions): void {
+  const { getWindow, manager } = options;
+
+  manager?.onChange((state) => {
+    const window = getWindow();
+    if (!window || window.webContents.isDestroyed()) return;
+    window.webContents.send("updates:changed", state);
+  });
+
   ipcMain.handle("updates:check", async () => {
     try {
       return ok(await checkForUpdate());
@@ -19,6 +34,17 @@ export function registerUpdatesIpc(): void {
       return toError(error);
     }
   });
+
+  ipcMain.handle("updates:state", () => ok(manager?.state() ?? null));
+
+  ipcMain.handle("updates:install", () => {
+    if (!manager?.install()) {
+      return fail("UPDATE_NOT_READY", "No downloaded update is waiting to install.");
+    }
+    return ok(true);
+  });
+
+  ipcMain.handle("updates:retry", () => ok(Boolean(manager?.check())));
 
   ipcMain.handle("updates:open", async (_event, payload: unknown) => {
     try {

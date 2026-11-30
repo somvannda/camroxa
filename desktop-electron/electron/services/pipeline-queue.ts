@@ -132,8 +132,11 @@ export function listQueue(store: Store): PipelineQueueItem[] {
 
 /**
  * enqueue adds the items that are not already queued, running or done for the
- * same `(batch, branch, template, audio)` key. Failed/cancelled items may be
- * enqueued again (retry).
+ * same `(batch, branch, template, audio)` key.
+ *
+ * A failed/cancelled row is **re-queued in place** instead of inserting a second
+ * row for the same work. Duplicates made the batch look permanently failed
+ * (the old row stayed `failed` after a successful retry) and blocked the merge.
  */
 export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]): PipelineQueueItem[] {
   const existing = listQueue(store);
@@ -142,13 +145,18 @@ export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]):
       .filter((item) => item.status === "queued" || item.status === "rendering" || item.status === "encoding" || item.status === "merging" || item.status === "done")
       .map((item) => keyOf(item)),
   );
+  const retryable = new Map<string, PipelineQueueItem>();
+  for (const item of existing) {
+    if (item.status !== "failed" && item.status !== "cancelled") continue;
+    const key = keyOf(item);
+    if (!retryable.has(key)) retryable.set(key, item);
+  }
   const created: PipelineQueueItem[] = [];
   const now = Date.now();
   for (const input of inputs) {
     const key = keyOf(input);
     if (blocked.has(key)) continue;
     blocked.add(key);
-    const id = crypto.randomUUID();
     const normalized: PipelineQueueInput = {
       ...input,
       backgroundPath: input.backgroundPath ?? "",
@@ -158,6 +166,11 @@ export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]):
       album: input.album ?? "",
       merge: input.merge === true,
     };
+    const previous = retryable.get(key) ?? null;
+    if (previous) retryable.delete(key);
+    const id = previous?.id ?? crypto.randomUUID();
+    const createdAt = previous?.createdAt ?? now;
+    if (previous) store.deleteJob(previous.id);
     store.createJob({
       id,
       batchId: input.batchId,
@@ -171,7 +184,7 @@ export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]):
       elapsedMs: null,
       durationSec: null,
       frames: null,
-      createdAt: now,
+      createdAt,
       updatedAt: now,
     });
     created.push({
@@ -192,7 +205,7 @@ export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]):
       elapsedMs: null,
       durationSec: null,
       frames: null,
-      createdAt: now,
+      createdAt,
       updatedAt: now,
     });
   }
@@ -276,9 +289,11 @@ export function jobsForBatch(store: Store, batchId: string): PipelineQueueItem[]
 
 /**
  * A row caught in `rendering`/`encoding`/`merging` when the app starts cannot
- * still be running: the process that owned the export is gone. Mark it failed
- * so the row can be retried, and reset its batch, instead of leaving a spinner
- * that never resolves.
+ * still be running: the process that owned the export is gone.
+ *
+ * A track takes 5-20 minutes, so a closed window or a crash used to throw away
+ * the work and leave an incomplete album. Requeue the row instead; the auto
+ * queue resumes it on this launch (or when the user clicks Continue).
  */
 export function reconcileInterruptedJobs(store: Store): number {
   const stale = listQueue(store).filter(
@@ -287,21 +302,81 @@ export function reconcileInterruptedJobs(store: Store): number {
   );
   for (const job of stale) {
     updateQueueJob(store, job.id, {
-      status: "failed",
-      stage: "failed",
-      error: "The app closed before this render finished. Retry it.",
+      status: "queued",
+      stage: "queued",
+      progress: 0,
+      error: "Resumed after the app closed.",
+      startedAt: null,
     });
   }
-  const touchedBatches = new Set(stale.map((job) => job.batchId));
-  for (const batchId of touchedBatches) {
+  resetBatchesForResume(store, stale.map((job) => job.batchId));
+  return stale.length;
+}
+
+/** Failures that mean "the process went away", not "the render is broken". */
+const INTERRUPTED_FAILURE_MARKERS = [
+  "The app closed before this render finished",
+  "The batch renderer was closed",
+  "The batch renderer did not confirm the editor command",
+];
+
+/**
+ * One-time automatic retry for rows that failed only because the app/renderer
+ * was closed mid-export. A real render error keeps its message and stays failed.
+ * The `Auto-retry:` prefix prevents an endless loop across launches.
+ */
+export function requeueInterruptedFailures(store: Store): number {
+  let count = 0;
+  const batches = new Set<string>();
+  const queue = listQueue(store);
+  // A retry/auto-video pass may already have queued the same work under a new
+  // row. Never render it twice; drop the superseded failure instead.
+  const activeKeys = new Set(
+    queue
+      .filter(
+        (job) =>
+          job.status === "queued" ||
+          job.status === "rendering" ||
+          job.status === "encoding" ||
+          job.status === "merging" ||
+          job.status === "done",
+      )
+      .map((job) => keyOf(job)),
+  );
+  for (const job of queue) {
+    if (job.status !== "failed" || job.output) continue;
+    const error = job.error ?? "";
+    if (error.startsWith("Auto-retry:")) continue;
+    if (!INTERRUPTED_FAILURE_MARKERS.some((marker) => error.includes(marker))) continue;
+    const key = keyOf(job);
+    if (activeKeys.has(key)) {
+      store.deleteJob(job.id);
+      continue;
+    }
+    updateQueueJob(store, job.id, {
+      status: "queued",
+      stage: "queued",
+      progress: 0,
+      startedAt: null,
+      error: `Auto-retry: ${error}`,
+    });
+    activeKeys.add(key);
+    batches.add(job.batchId);
+    count += 1;
+  }
+  resetBatchesForResume(store, [...batches]);
+  return count;
+}
+
+function resetBatchesForResume(store: Store, batchIds: string[]): void {
+  for (const batchId of new Set(batchIds)) {
     const batch = store.getBatch(batchId);
     if (!batch) continue;
     store.upsertBatch({
       ...batch,
-      status: "failed",
-      error: batch.error ?? "A render was interrupted by an app restart.",
+      status: "idle",
+      error: null,
       updatedAt: Date.now(),
     });
   }
-  return stale.length;
 }

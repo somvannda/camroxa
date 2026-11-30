@@ -103,6 +103,14 @@ function baseName(filePath: string): string {
 }
 
 /**
+ * Summaries are pure per snapshot+batch+album and the page asks for the same
+ * row several times per render (table, filter, stats, detail). Cache them for
+ * the lifetime of the snapshot instead of re-filtering the whole queue each
+ * time. Each refresh installs a new snapshot object, so the WeakMap self-prunes.
+ */
+const summaryCache = new WeakMap<PipelineSnapshot, Map<string, LocalVideoSummary>>();
+
+/**
  * Fold the local durable render queue into one operational row.
  *
  * The queue is keyed `<batch>:<branch>`; rows are per channel, so the job album
@@ -117,6 +125,25 @@ export function localVideoForRow(
   if (!batchId) return EMPTY;
   const album = String(row.album ?? "").trim().toLowerCase();
 
+  let cached = summaryCache.get(snapshot);
+  if (!cached) {
+    cached = new Map<string, LocalVideoSummary>();
+    summaryCache.set(snapshot, cached);
+  }
+  const cacheKey = `${batchId}\u0000${album}`;
+  const hit = cached.get(cacheKey);
+  if (hit) return hit;
+
+  const summary = computeLocalVideo(snapshot, batchId, album);
+  cached.set(cacheKey, summary);
+  return summary;
+}
+
+function computeLocalVideo(
+  snapshot: PipelineSnapshot,
+  batchId: string,
+  album: string,
+): LocalVideoSummary {
   const jobs = snapshot.jobs.filter((job) => {
     if (!job.batchId.startsWith(`${batchId}:`)) return false;
     if (!album) return true;

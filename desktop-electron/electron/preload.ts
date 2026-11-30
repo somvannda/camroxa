@@ -106,6 +106,7 @@ const bridge = {
     start: () => invoke("pipeline:start"),
     cancel: () => invoke("pipeline:cancel"),
     retry: (batchId?: string) => invoke("pipeline:retry", batchId ? { batchId } : {}),
+    merge: (batchId: string) => invoke("pipeline:merge", { batchId }),
     force: (request: unknown) => invoke("pipeline:force", request),
     deleteExternal: (externalBatchId: string) =>
       invoke("pipeline:delete-external", { externalBatchId }),
@@ -135,6 +136,14 @@ const bridge = {
   updates: {
     check: () => invoke("updates:check"),
     open: (offer: unknown) => invoke("updates:open", offer),
+    state: () => invoke("updates:state"),
+    install: () => invoke("updates:install"),
+    retry: () => invoke("updates:retry"),
+    onChange: (callback: (state: unknown) => void) => {
+      const listener = (_event: unknown, state: unknown) => callback(state);
+      ipcRenderer.on("updates:changed", listener);
+      return () => ipcRenderer.removeListener("updates:changed", listener);
+    },
   },
   vizzy: {
     attach: (bounds: unknown) => invoke("vizzy:attach", bounds),

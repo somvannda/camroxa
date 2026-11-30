@@ -31,20 +31,20 @@ import {
   listQueue,
   updateQueueJob,
   reconcileInterruptedJobs,
+  requeueInterruptedFailures,
   retryableJobs,
 } from "../services/pipeline-queue";
 import { uniqueOutputPath } from "../services/pipeline-sources";
 import { enqueuePipelineRequest } from "../services/pipeline-enqueue";
+import { buildSnapshot } from "../services/pipeline-snapshot";
 import type { Store } from "../services/database";
 import { getStore } from "../services/store";
-import { readVideoTemplate } from "../services/video-templates";
+import { listVideoTemplates, readVideoTemplate } from "../services/video-templates";
 import {
   fail,
   ok,
   type PipelineAutoStatus,
-  type PipelineBatchInfo,
   type PipelineEnqueueResult,
-  type PipelineJobInfo,
   type PipelineSnapshot,
 } from "../shared/types";
 import { toError } from "./errors";
@@ -93,6 +93,7 @@ const deleteExternalSchema = z
   .object({ externalBatchId: z.string().min(1).max(120) })
   .strict();
 const revealSchema = z.object({ path: z.string().min(1).max(4096) }).strict();
+const mergeSchema = z.object({ batchId: z.string().min(1).max(500) }).strict();
 
 function removeQuietly(filePath: string): void {
   try {
@@ -156,37 +157,6 @@ function removeAllMp4(directory: string): void {
   }
 }
 
-function templateNameOf(root: string, id: string): string {
-  try {
-    return readVideoTemplate(root, id).name;
-  } catch {
-    return id;
-  }
-}
-
-function batchInfo(store: Store, batchId: string): PipelineBatchInfo | null {
-  const record = store.getBatch(batchId);
-  if (!record) return null;
-  const jobs = jobsForBatch(store, batchId);
-  return {
-    batchId,
-    outputDir: record.outputDir,
-    merge: record.merge,
-    mergedOutput: record.mergedOutput,
-    status: record.status as PipelineBatchInfo["status"],
-    error: record.error,
-    total: jobs.length,
-    done: jobs.filter((job) => job.status === "done").length,
-    failed: jobs.filter((job) => job.status === "failed").length,
-    cancelled: jobs.filter((job) => job.status === "cancelled").length,
-    running: jobs.some(
-      (job) => job.status === "queued" || job.status === "rendering" || job.status === "encoding",
-    ),
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  };
-}
-
 function snapshotOf(
   store: Store,
   root: string,
@@ -194,37 +164,19 @@ function snapshotOf(
   error: string | null,
   auto?: PipelineAutoStatus,
 ): PipelineSnapshot {
-  const jobs: PipelineJobInfo[] = listQueue(store).map((job) => ({
-    id: job.id,
-    batchId: job.batchId,
-    branch: job.branch,
-    templateId: job.templateId,
-    templateName: templateNameOf(root, job.templateId),
-    audioPath: job.audioPath,
-    audioName: path.basename(job.audioPath),
-    title: job.title,
-    artist: job.artist,
-    album: job.album,
-    outputDir: job.outputDir,
-    backgroundPath: job.backgroundPath,
-    status: job.status,
-    stage: job.stage,
-    progress: job.progress,
-    error: job.error,
-    output: job.output,
-    startedAt: job.startedAt,
-    elapsedMs: job.elapsedMs,
-    durationSec: job.durationSec,
-    frames: job.frames,
-    merge: job.merge,
-    createdAt: job.createdAt,
-    updatedAt: job.updatedAt,
-  }));
-  const batches = store
-    .listBatches()
-    .map((record) => batchInfo(store, record.batchId))
-    .filter((batch): batch is PipelineBatchInfo => batch !== null);
-  return { running, jobs, batches, error, auto };
+  // One queue read and one cheap template-name lookup; `buildSnapshot` then
+  // stays O(jobs) and never reads a template's multi-megabyte `template.json`
+  // per row. This runs on every progress event and poll.
+  return buildSnapshot({
+    queue: listQueue(store),
+    batches: store.listBatches(),
+    templateNames: new Map(
+      listVideoTemplates(root).map((template) => [template.id, template.name]),
+    ),
+    running,
+    error,
+    auto,
+  });
 }
 
 export interface PipelineIpcOptions {
@@ -245,9 +197,12 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
   let lastError: string | null = null;
   let notifyTimer: NodeJS.Timeout | null = null;
 
-  // A restart cannot still be rendering: reconcile before the shell can read.
+  // A restart cannot still be rendering: requeue the in-flight rows and any
+  // render that previously failed only because the app/renderer was closed.
   const reconciled = reconcileInterruptedJobs(store);
-  if (reconciled > 0) logger.warn("pipeline recovered interrupted renders", { rows: reconciled });
+  if (reconciled > 0) logger.warn("pipeline resumed interrupted renders", { rows: reconciled });
+  const autoRetried = requeueInterruptedFailures(store);
+  if (autoRetried > 0) logger.warn("pipeline auto-retried interrupted renders", { rows: autoRetried });
 
   const notify = (): void => {
     if (notifyTimer) return;
@@ -255,7 +210,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       notifyTimer = null;
       const window = getShellWindow();
       if (!window || window.webContents.isDestroyed()) return;
-      const batchId = listQueue(store)[0]?.batchId ?? "";
+      const batchId = store.latestJobBatchId() ?? "";
       window.webContents.send("pipeline:changed", { batchId, reason: "progress" });
     }, 150);
   };
@@ -605,6 +560,33 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     }
     notify();
     return ok({ removed });
+  });
+
+  ipcMain.handle("pipeline:merge", async (event, payload: unknown) => {
+    if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    let input: z.infer<typeof mergeSchema>;
+    try {
+      input = mergeSchema.parse(payload);
+    } catch {
+      return fail("INVALID_REQUEST", "The merge request is not valid.");
+    }
+    if (runner.isRunning()) {
+      return fail("PIPELINE_BUSY", "Wait for the running render to finish before merging.");
+    }
+    try {
+      const result = await runner.mergeCompleted(input.batchId);
+      notify();
+      if (!result.output) {
+        return fail("PIPELINE_MERGE_SKIPPED", result.message ?? "Nothing is ready to merge yet.");
+      }
+      lastError = null;
+      return ok({ output: result.output });
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+      logger.error("pipeline merge failed", { batchId: input.batchId, error: lastError });
+      notify();
+      return toError(error);
+    }
   });
 
   ipcMain.handle("pipeline:reveal", (event, payload: unknown) => {

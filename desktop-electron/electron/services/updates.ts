@@ -8,6 +8,13 @@ import type { UpdateCheckResult, UpdateOffer } from "../shared/types";
 const DEFAULT_TIMEOUT_MS = 10_000;
 const STORED_OFFER_KEY = "updates.mandatory";
 
+/**
+ * Oldest build that may be hard-gated. The legacy 1.7.1 PySide app is never
+ * gated (the API also strips mandatory on /api/v3), and 2.0.0/2.0.1 stay
+ * optional even though the server cannot tell them from 2.0.2.
+ */
+export const MANDATORY_MIN_VERSION = "2.0.2";
+
 export function compareVersions(left: string, right: string): number {
   const parse = (value: string): number[] =>
     value
@@ -54,9 +61,11 @@ export function parseUpdateManifest(
       : undefined;
   const candidateNotes = raw.notes ?? raw.release_notes;
   const candidatePublished = raw.publishedAt ?? raw.published_at;
+  const mandatory =
+    raw.mandatory === true && compareVersions(currentVersion, MANDATORY_MIN_VERSION) >= 0;
   return {
     version: raw.version.trim(),
-    mandatory: raw.mandatory === true,
+    mandatory,
     notes: typeof candidateNotes === "string" ? candidateNotes : undefined,
     url,
     publishedAt: typeof candidatePublished === "string" ? candidatePublished : undefined,
@@ -105,7 +114,11 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
   }
 
   try {
-    const response = await fetch(target, {
+    const url = new URL(target);
+    // Lets the server apply future per-version policy without a client release.
+    url.searchParams.set("client", "electron");
+    url.searchParams.set("current_version", APP_VERSION);
+    const response = await fetch(url, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });

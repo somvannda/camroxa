@@ -77,6 +77,7 @@ class MarketplaceItemResponse(BaseModel):
     status: str
     price: float
     preview_url: str
+    starter: bool = False
     created_at: str
 
 
@@ -116,6 +117,7 @@ def _item_to_response(item, request_path: str = "") -> MarketplaceItemResponse:
         status=item.status,
         price=item.price,
         preview_url=f"{API_V3_PREFIX}/marketplace/items/{item.id}/preview",
+        starter=bool(getattr(item, "is_starter", False)),
         created_at=item.created_at.isoformat(),
     )
 

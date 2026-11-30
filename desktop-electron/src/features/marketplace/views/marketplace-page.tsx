@@ -7,6 +7,7 @@ import { Dialog, DialogClose, DialogContent } from "../../../components/dialog";
 import { PageHeader } from "../../../components/page-header";
 import { Badge, StatusDot } from "../../../components/status";
 import { toast } from "../../../components/toast";
+import { useErrorToast } from "../../../components/use-error-toast";
 import { classNames, formatCount } from "../../../lib/format";
 import { errorMessage } from "../../../lib/api";
 import { MarketplaceCard, MarketplacePreview } from "../marketplace-card";
@@ -103,6 +104,34 @@ export function MarketplacePage() {
     [installedVersions],
   );
 
+  const reinstallRecord = reinstallItem
+    ? (installed.data ?? []).find((template) => template.marketplaceItemId === reinstallItem.id)
+    : undefined;
+
+  const showStarters = page === 1 && !search && kind === "all";
+  const catalogItems = catalog.data?.items ?? [];
+  const starters = showStarters ? catalogItems.filter((item) => item.starter) : [];
+  const gridItems =
+    starters.length > 0 ? catalogItems.filter((item) => !item.starter) : catalogItems;
+
+  const renderCard = (item: MarketplaceItem) => (
+    <MarketplaceCard
+      key={item.id}
+      item={item}
+      installed={installedIds.has(item.id)}
+      installing={installingId === item.id}
+      disabled={Boolean(installingId)}
+      updateAvailable={hasUpdate(
+        installedIds.has(item.id)
+          ? { marketplaceVersion: installedVersions.get(item.id) }
+          : undefined,
+        item.version,
+      )}
+      onInstall={() => requestInstall(item)}
+      onOpen={() => setDetailItem(item)}
+    />
+  );
+
   const items = catalog.data?.items ?? [];
   const total = catalog.data?.total ?? 0;
   const size = catalog.data?.page_size ?? 20;
@@ -110,6 +139,21 @@ export function MarketplacePage() {
   const loading = catalog.isLoading && !catalog.data;
   const stale = catalog.isError && Boolean(catalog.data);
   const failed = catalog.isError && !catalog.data;
+
+  useErrorToast(
+    catalog.isError ? `${LOAD_ERROR} ${errorMessage(catalog.error)}` : null,
+    {
+      key: "marketplace-load",
+      action: { label: "Retry", onClick: () => void catalog.refetch() },
+    },
+  );
+  useEffect(() => {
+    if (!installError) return;
+    toast(installError.message, "danger", 6_000, {
+      key: `marketplace-install:${installError.itemId}`,
+    });
+    setInstallError(null);
+  }, [installError]);
   const filtered = kind !== "all" || Boolean(search);
 
   const invalidate = async () => {
@@ -237,40 +281,6 @@ export function MarketplacePage() {
           </Button>
         </div>
 
-        {failed || installError ? (
-          <Card className="border-danger/30 bg-danger-soft px-4 py-3" role="alert">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                {failed ? (
-                  <>
-                    <p className="text-body font-medium text-danger">{LOAD_ERROR}</p>
-                    <p className="mt-1 text-meta text-text-secondary">
-                      {errorMessage(catalog.error)}
-                    </p>
-                  </>
-                ) : null}
-                {installError ? (
-                  <p className={failed ? "mt-2 text-body text-danger" : "text-body text-danger"}>
-                    {installError.message}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {failed ? (
-                  <Button variant="secondary" onClick={() => void catalog.refetch()}>
-                    Retry
-                  </Button>
-                ) : null}
-                {installError ? (
-                  <Button variant="ghost" onClick={() => setInstallError(null)}>
-                    Dismiss
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          </Card>
-        ) : null}
-
         {loading ? (
           <div
             className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
@@ -280,7 +290,16 @@ export function MarketplacePage() {
               <SkeletonCard key={index} />
             ))}
           </div>
-        ) : items.length === 0 && !failed ? (
+        ) : failed ? (
+          <Card className="p-6">
+            <p className="text-body text-text-secondary" data-testid="marketplace-unavailable">
+              The Marketplace is unavailable right now.
+            </p>
+            <Button className="mt-3" variant="secondary" onClick={() => void catalog.refetch()}>
+              Retry
+            </Button>
+          </Card>
+        ) : items.length === 0 ? (
           <Card className="p-6">
             <p className="text-body text-text-secondary" data-testid="marketplace-empty">
               No templates match this filter.
@@ -299,6 +318,21 @@ export function MarketplacePage() {
           </Card>
         ) : (
           <>
+            {starters.length > 0 ? (
+              <section className="mb-5" data-testid="marketplace-starters">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-display text-lg font-semibold tracking-[-0.02em] text-text-primary">
+                    Start here
+                  </h2>
+                  <span className="text-meta text-text-muted">
+                    Picked templates for your first run
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                  {starters.map(renderCard)}
+                </div>
+              </section>
+            ) : null}
             <div
               className={classNames(
                 "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4",
@@ -306,23 +340,7 @@ export function MarketplacePage() {
               )}
               data-testid="marketplace-grid"
             >
-              {items.map((item) => (
-                <MarketplaceCard
-                  key={item.id}
-                  item={item}
-                  installed={installedIds.has(item.id)}
-                  installing={installingId === item.id}
-                  disabled={Boolean(installingId)}
-                  updateAvailable={hasUpdate(
-                    installedIds.has(item.id)
-                      ? { marketplaceVersion: installedVersions.get(item.id) }
-                      : undefined,
-                    item.version,
-                  )}
-                  onInstall={() => requestInstall(item)}
-                  onOpen={() => setDetailItem(item)}
-                />
-              ))}
+              {gridItems.map(renderCard)}
             </div>
 
             <div className="flex items-center justify-end gap-3">
@@ -413,6 +431,12 @@ export function MarketplacePage() {
             Reinstalling replaces the stored files and keeps the same local template identity. No
             duplicate record is created.
           </p>
+          {reinstallRecord?.edited ? (
+            <p className="mt-3 text-body text-warning">
+              You edited this template locally since installing it. Updating replaces those edits
+              with the catalog version — cancel if you want to keep your copy.
+            </p>
+          ) : null}
           <div className="mt-5 flex justify-end gap-2">
             <DialogClose asChild>
               <Button variant="secondary">Cancel</Button>

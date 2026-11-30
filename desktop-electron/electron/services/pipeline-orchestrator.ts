@@ -147,6 +147,32 @@ function removeQuietly(filePath: string | undefined): void {
   }
 }
 
+/** Track number from `1. Song.mp3`; falls back to enqueue order. */
+function trackOrder(job: PipelineQueueItem): number {
+  const match = /^(\d+)\.\s*/.exec(path.basename(job.audioPath));
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * One row per unit of work. Older failed retries stay in the table as history;
+ * they must not make a successfully retried track look failed or block a merge.
+ */
+function latestPerWork(jobs: PipelineQueueItem[]): PipelineQueueItem[] {
+  const latest = new Map<string, PipelineQueueItem>();
+  for (const job of jobs) {
+    const key = [job.batchId, job.branch, job.templateId, job.audioPath].join("\u0000");
+    const current = latest.get(key);
+    if (
+      !current ||
+      job.createdAt > current.createdAt ||
+      (job.createdAt === current.createdAt && job.updatedAt > current.updatedAt)
+    ) {
+      latest.set(key, job);
+    }
+  }
+  return [...latest.values()];
+}
+
 /** Batch status derived from its rows, so a reload never shows a stale state. */
 export function deriveBatchStatus(
   jobs: Array<Pick<PipelineQueueItem, "status">>,
@@ -344,13 +370,96 @@ export class PipelineRunner {
     return { output: result.output };
   }
 
+  /**
+   * Merge on demand from the Progress context menu.
+   *
+   * The automatic path only merges batches enqueued with `merge: true`. The
+   * explicit action is the user asking for the album, so it does not depend on
+   * that flag (a batch completed under an older build may never have merged).
+   */
+  async mergeCompleted(batchId: string): Promise<{ output: string; message: string | null }> {
+    const store = this.deps.store;
+    const batch = store.getBatch(batchId);
+    if (!batch) return { output: "", message: "This run has no local render queue." };
+    if (!this.deps.merge) return { output: "", message: "Merging is unavailable in this build." };
+    if (this.running) {
+      return { output: "", message: "Wait for the running render to finish before merging." };
+    }
+    const result = await this.mergeBatch([], batchId, { explicit: true });
+    if (result.output) return { output: result.output, message: null };
+    return {
+      output: "",
+      message: store.getBatch(batchId)?.error ?? "Nothing is ready to merge yet.",
+    };
+  }
+
   private async mergeBatch(
-    outputs: string[],
+    _outputs: string[],
     batchId: string,
+    options: { explicit?: boolean } = {},
   ): Promise<{ output: string }> {
     const store = this.deps.store;
     const batch = store.getBatch(batchId);
-    if (!batch?.merge || !this.deps.merge) return { output: "" };
+    if (!batch || (!batch.merge && options.explicit !== true) || !this.deps.merge) {
+      return { output: "" };
+    }
+
+    // Merge the durable batch, not just this pass's outputs. A retry run used
+    // to hand the merge only the retried tracks, producing a partial album.
+    const jobs = latestPerWork(
+      listQueue(store).filter((job) => job.batchId === batchId),
+    );
+    const done = jobs.filter((job) => job.status === "done" && job.output);
+    const failed = jobs.filter((job) => job.status === "failed");
+    const cancelled = jobs.filter((job) => job.status === "cancelled");
+    const pending = jobs.filter(
+      (job) =>
+        job.status === "queued" ||
+        job.status === "rendering" ||
+        job.status === "encoding" ||
+        job.status === "merging",
+    );
+
+    if (pending.length > 0 || cancelled.length > 0) return { output: "" };
+
+    if (failed.length > 0) {
+      store.upsertBatch({
+        ...batch,
+        status: "failed",
+        error: `Merge skipped: ${failed.length} of ${jobs.length} renders failed. Retry them, then merge again.`,
+        updatedAt: this.now(),
+      });
+      this.deps.onEvent?.({ batchId, reason: "failed" });
+      return { output: "" };
+    }
+
+    if (jobs.length < 2 || done.length !== jobs.length) {
+      if (jobs.length >= 2) {
+        store.upsertBatch({
+          ...batch,
+          status: "failed",
+          error: `Merge skipped: only ${done.length} of ${jobs.length} renders are available.`,
+          updatedAt: this.now(),
+        });
+        this.deps.onEvent?.({ batchId, reason: "failed" });
+      }
+      return { output: "" };
+    }
+
+    const ordered = [...done].sort(
+      (left, right) =>
+        trackOrder(left) - trackOrder(right) ||
+        left.createdAt - right.createdAt ||
+        left.title.localeCompare(right.title),
+    );
+    const inputs = [
+      ...new Set(
+        ordered
+          .map((job) => job.output)
+          .filter((output): output is string => Boolean(output)),
+      ),
+    ];
+
     store.upsertBatch({ ...batch, status: "merging", error: null, updatedAt: this.now() });
     this.deps.onEvent?.({ batchId, reason: "merging" });
 
@@ -358,7 +467,7 @@ export class PipelineRunner {
       batch.mergedOutput ??
       uniqueOutputPath(batch.outputDir, batch.mergeName?.trim() || `${batchId}-merged`);
     try {
-      const merged = await this.deps.merge(outputs, output);
+      const merged = await this.deps.merge(inputs, output);
       const media = await this.deps.probeMedia(merged.output);
       if (!media.width || !media.height || !media.durationSec) {
         throw new Error("The merged file is not a valid video.");

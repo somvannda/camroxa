@@ -20,6 +20,11 @@ export interface ProgressFeedOptions {
   to: string;
   activeOnly: boolean;
   limit: number;
+  /**
+   * A local render is in flight. Backend progress rows cannot change because of
+   * it, so the remote poll drops to the idle cadence instead of the active one.
+   */
+  renderRunning?: boolean;
 }
 
 export interface ProgressFeed {
@@ -63,6 +68,8 @@ export function useProgressFeed(options: ProgressFeedOptions): ProgressFeed {
   filtersRef.current = options;
   const activeOnlyRef = useRef(options.activeOnly);
   activeOnlyRef.current = options.activeOnly;
+  const renderRunningRef = useRef(options.renderRunning === true);
+  renderRunningRef.current = options.renderRunning === true;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const progressController = useRef<PollController | null>(null);
@@ -117,7 +124,9 @@ export function useProgressFeed(options: ProgressFeedOptions): ProgressFeed {
     const controller = new PollController({
       poll: loadProgress,
       intervalMs: () =>
-        activeOnlyRef.current ? PROGRESS_ACTIVE_POLL_MS : PROGRESS_POLL_MS,
+        activeOnlyRef.current && !renderRunningRef.current
+          ? PROGRESS_ACTIVE_POLL_MS
+          : PROGRESS_POLL_MS,
     });
     progressController.current = controller;
     if (!document.hidden) controller.start();
@@ -125,7 +134,14 @@ export function useProgressFeed(options: ProgressFeedOptions): ProgressFeed {
       controller.stop();
       if (progressController.current === controller) progressController.current = null;
     };
-  }, [loadProgress, options.from, options.to, options.activeOnly, options.limit]);
+  }, [
+    loadProgress,
+    options.from,
+    options.to,
+    options.activeOnly,
+    options.limit,
+    options.renderRunning,
+  ]);
 
   useEffect(() => {
     const onVisibilityChange = () => {

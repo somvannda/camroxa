@@ -470,3 +470,65 @@ shell chunk is ~333 kB (103 kB gzip).
   `2.0.2+97b3dd5` while containing f730e3b's changes). Installer hashes: production
   `bedad78e12a9ac1021b3689cca69433849d5ea95de7837786dec9b93272eeb5a`, sandbox
   `3dd22f9efaf3cea08ebce04d08119276f8c37e9f372301de09030e11987d90a9`.
+
+- Desktop 2.0.4 (2026-11-30, 4e3c2e1): Marketplace updates now warn when the installed template was
+  edited locally. Installs record the catalog version plus a project sha256/mtime (desktop schema
+  migration 7); the mtime check avoids reading multi-MB project files on every list, and the hash is
+  only recomputed when the mtime moved. Nothing is replaced without confirmation. Installer hashes:
+  production `b194f1f6b41f7c3daa5fcd14a5988062466eeb31f6f532dbab6f51b678226833`, sandbox
+  `40d08b39584f96a9824be2bf4dce870c88ad7c91c76ed172e31891ad58ff113a`. Sandbox platform_api was also
+  redeployed to e350134 (alembic 213, history 0.8-1.0 s) so both environments match.
+
+- Desktop 2.0.5 (2026-11-30, 3fbd5ca): Marketplace opens with a pinned "Start here" row. The pin is
+  server-side (`marketplace_items.is_starter`, migration 214, exposed as `starter` in the catalog
+  response) and currently marks Bass Drive, Night Drive and Beattok, so the curation can change
+  without a new installer. The row only appears on the unfiltered first page; the rest of the
+  catalog stays in the normal grid. Installer hashes: production
+  `db25c6a545edc2b374e0e6d50334d93c9e526ad6a0a3698c07d1ac30b06b57b5`, sandbox
+  `aad860c8c48f949b63fba82e335f9e5fd37bde6253b7a89f35b02876c4aa807f`.
+
+- Production disk cleanup (2026-11-30): 28 GB -> 149 GB free (86% -> 24% used). Removed 7 old
+  1.6.x installers (kept 1.7.0, 1.7.1 and all 2.0.x), deleted all but the 5 newest `repo.bak.*`
+  deploy copies (56 existed at ~3 GB each), vacuumed the journal to 500 MB, pruned DB dumps older
+  than 7 days, and dropped `audit_logs` rows older than 90 days (4.03 M -> 2.68 M, oldest
+  2026-09-01). Retention is now permanent via `scripts/maintenance/camxora_maintenance.sh` +
+  `camxora-maintenance.timer` (daily 04:30, Nice 10): audit prune in 50k batches, journal to 500 MB,
+  dumps older than 7 days. Installed and active on production.
+
+- Upgrade rehearsal verified for real (2026-11-30): installed 1.7.1 from the published installer (elevated,
+  real Inno key `{A7C2E8D1-4F19-4B6A-9C31-CAMXORA2026}}_is1`, `C:\Program Files\Camxora`), then ran the
+  2.0.5 installer over it. Result: installer exit 0, `C:\Program Files\Camxora` removed, no HKLM
+  Camxora uninstall key left, and `Camxora 2.0.5` registered per user with its exe present. This
+  replaces the earlier stub-key verification with the actual Inno uninstaller + NSIS handoff.
+
+- Desktop 2.0.6 (2026-11-30, 8580b13): Progress no longer freezes the window while a video renders.
+  `pipeline:list` rebuilt the whole queue on every progress event and resolved each job's template
+  name by re-reading the template's multi-megabyte `template.json`; on the reporter's 512-row queue
+  that blocked Electron's main process for 5-6.9 s per refresh. The snapshot is now one queue read,
+  one `pipeline.json` name lookup and one batch-count pass (median 4.5 ms over real IPC on that
+  database); finished history is capped at 200 rows with a **Clear finished** action, table rows are
+  memoised, exporter progress is throttled to 10 Hz, and the remote `/progress` poll drops to the
+  idle cadence while rendering. Local Windows installer built and smoke-tested (`packaged-smoke`:
+  version 2.0.6, production env, sign-in screen); **published to production** (2026-11-30T15:41:33Z; `/api/v1` mandatory for 2.x, `/api/v3` optional for 1.7.1). sha256
+  `1290fa15b00217b99aef660329197184172987418dd3d3f54b699f97536689dc`.
+  Re-cut from `release/2.0.6`: background updater, interrupted-render resume with a complete-batch merge, and page errors in the notification corner. The Progress row menu also exposes Merge videos again.
+
+- SLAI streaming (2026-11-30, ca9ccd0): SLAI's bridge aborts non-streaming responses after ~5 s
+  (504 api_bridge_timeout, detail "after undefinedm"), which is why lyric slots could never complete
+  there. The text gateway now requests `stream: true` for the SLAI provider and LlmClient aggregates
+  the SSE chunks (it already had the aggregator). Verified through the production GenerationService:
+  full lyrics returned in 9.1 s (1,682 chars). The experiment was re-run with streaming and every
+  model completed 220 rows / 0 failures (100 titles, 100 lyrics, 20 albums).
+- Completed quality matrix (`desktop-electron/artifacts/simple-mode-experiment/`): slai gpt-5.6-sol
+  is best overall - 20/20 unique albums, 89/100 unique titles, 0 near-duplicate lyric pairs, 28 lines
+  / 202 words, 8.1 s per call; luna 18/20 albums and 84/100 titles at 6.3 s; terra 20/20 and 83/100.
+  deepseek-v4-flash 10/20 albums, 54/100 titles, 34 lines / 346 words at 10.8 s; deepseek-v4-pro
+  11/20 albums, 76/100 titles, 53 lines / 1,439 words (verbose) at 27 s per call. Recommendation:
+  SLAI sol for album+title+lyrics; keep DeepSeek as fallback.
+
+- Routing switched to SLAI gpt-5.6-sol (2026-11-30): album, title and lyric assignments plus the
+  text fallback head now point at slai/gpt-5.6-sol on production and sandbox. Probes after the
+  switch: album 2.4 s JSON, full lyrics 9.0-9.9 s (777-906 chars). The experiment matrix completed
+  every model at 220 rows / 0 failures; SLAI sol is the best on uniqueness (20/20 albums, 89/100
+  titles, 0 near-duplicate lyric pairs). Simple mode still hands the description to Suno for the
+  title/lyrics; switching it to AI-written lyrics (Suno only singing) is a separate product decision.

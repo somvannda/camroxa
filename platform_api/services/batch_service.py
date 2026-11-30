@@ -77,6 +77,24 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Simple mode submits one description to Suno per song. Identical briefs make
+# Suno converge on the same titles and lyrics, so each track gets a distinct
+# angle appended to the brief (same style, different song).
+_SIMPLE_SONG_ANGLES: tuple[str, ...] = (
+    "Focus this track on the late-night city drive atmosphere.",
+    "Focus this track on the gym push and physical energy.",
+    "Focus this track on a hypnotic, repetitive club hook.",
+    "Focus this track on the build-up and the drop.",
+    "Focus this track on a confident, anthemic chorus.",
+    "Focus this track on tension and release in the bassline.",
+    "Focus this track on pushing through a hard week.",
+    "Focus this track on neon lights and forward movement.",
+    "Focus this track on a call-and-response chant.",
+    "Focus this track on a minimal, stripped-back groove.",
+    "Focus this track on sunrise after a long night.",
+    "Focus this track on a slow-burn intro before the impact.",
+)
+
 
 # ---------------------------------------------------------------------------
 # Song status constants (matching DB schema)
@@ -1317,7 +1335,9 @@ class BatchService:
         submitted_count = 0
         failed_count = 0
         for index, song in enumerate(songs):
-            description = prompts[index] or first_prompt
+            description = self._varied_simple_description(
+                prompts[index] or first_prompt, index
+            )
             title = "Untitled"
             try:
                 draft_log.log_suno_submit_started(
@@ -1514,6 +1534,15 @@ class BatchService:
                 if value and not any(self._album_names_equal(value, seen) for seen in names):
                     names.append(value)
         return names
+
+    @staticmethod
+    def _varied_simple_description(description: str, index: int) -> str:
+        """Give each Simple track its own angle so Suno cannot converge."""
+        base = str(description or "").strip()
+        if not base:
+            return base
+        angle = _SIMPLE_SONG_ANGLES[index % len(_SIMPLE_SONG_ANGLES)]
+        return f"{base}\n\nSong angle (unique to this track): {angle}"
 
     def _distinct_fallback_album(self, base: str, avoid: list[str]) -> str:
         """Keep the offline fallback distinct instead of repeating the same name."""

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "../../components/page-header";
 import { Card } from "../../components/card";
@@ -6,6 +6,7 @@ import { Button } from "../../components/button";
 import { Badge } from "../../components/status";
 import { Icon } from "../../components/icon";
 import { toast } from "../../components/toast";
+import { useErrorToast } from "../../components/use-error-toast";
 import { apiRequest, errorMessage } from "../../lib/api";
 import { formatCount, formatCredits, formatDateTime } from "../../lib/format";
 import { CreditPackCard } from "../billing/credit-pack-card";
@@ -195,6 +196,43 @@ export function PlanPage() {
   );
   const payment = useInAppCheckout(onPaid);
 
+  useErrorToast(
+    packsQuery.isError
+      ? `Credit packs are unavailable right now. ${errorMessage(packsQuery.error)}`
+      : null,
+    {
+      key: "plan-packs",
+      action: { label: "Retry", onClick: () => void packsQuery.refetch() },
+    },
+  );
+
+  // Action feedback (including "Open checkout") renders in the notification
+  // corner instead of a page banner.
+  useEffect(() => {
+    if (!notice) return;
+    const checkout = lastCheckout;
+    const action =
+      checkout?.checkout_url
+        ? {
+            label: "Open checkout",
+            onClick: () =>
+              payment.start({
+                paymentId: checkout.payment_id,
+                checkoutUrl: checkout.checkout_url,
+                packName: checkout.pack_name,
+                qrString: checkout.qr_string ?? "",
+                amountCents: checkout.amount_cents,
+                expiresAt: checkout.expires_at ?? "",
+              }),
+          }
+        : undefined;
+    toast(notice.text, notice.tone, notice.tone === "danger" ? 8_000 : 6_000, {
+      key: "plan-notice",
+      action,
+    });
+    setNotice(null);
+  }, [lastCheckout, notice, payment]);
+
   const buy = useCallback(
     async (pack: CreditPack) => {
       if (buying) return;
@@ -297,41 +335,6 @@ export function PlanPage() {
           </Card>
         </div>
 
-        {notice ? (
-          <Card
-            className={
-              notice.tone === "danger"
-                ? "border-danger/30 bg-danger-soft px-4 py-2 text-body text-danger"
-                : notice.tone === "success"
-                  ? "border-success/30 bg-success-soft px-4 py-2 text-body text-success"
-                  : "border-accent-line bg-accent-soft px-4 py-2 text-body text-text-primary"
-            }
-            role="status"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span>{notice.text}</span>
-              {lastCheckout?.checkout_url ? (
-                <Button
-                  variant="ghost"
-                  className="h-7 shrink-0 px-2 text-caption"
-                  onClick={() =>
-                    payment.start({
-                      paymentId: lastCheckout.payment_id,
-                      checkoutUrl: lastCheckout.checkout_url,
-                      packName: lastCheckout.pack_name,
-                      qrString: lastCheckout.qr_string ?? "",
-                      amountCents: lastCheckout.amount_cents,
-                      expiresAt: lastCheckout.expires_at ?? "",
-                    })
-                  }
-                >
-                  Open checkout
-                </Button>
-              ) : null}
-            </div>
-          </Card>
-        ) : null}
-
         <div>
           <h2 className="text-title font-semibold text-text-primary">Credit packs</h2>
           <p className="mt-0.5 text-meta text-text-secondary">
@@ -346,9 +349,8 @@ export function PlanPage() {
             ))}
           </div>
         ) : packsQuery.isError ? (
-          <Card className="p-4" role="alert">
-            <p className="text-body text-text-primary">Credit packs are unavailable right now.</p>
-            <p className="mt-1 text-meta text-text-secondary">{errorMessage(packsQuery.error)}</p>
+          <Card className="p-4">
+            <p className="text-body text-text-secondary">Credit packs are unavailable right now.</p>
             <Button className="mt-3" variant="secondary" onClick={() => void packsQuery.refetch()}>
               Retry
             </Button>

@@ -74,6 +74,18 @@ export function ToastViewport() {
           >
             {item.message}
           </p>
+          {item.action ? (
+            <button
+              type="button"
+              className="shrink-0 rounded-control px-1.5 py-0.5 text-caption font-medium text-accent hover:bg-surface-hover"
+              onClick={() => {
+                item.action?.onClick();
+                dismiss(item.id);
+              }}
+            >
+              {item.action.label}
+            </button>
+          ) : null}
           <button
             className="shrink-0 text-text-muted hover:text-text-primary"
             onClick={() => dismiss(item.id)}
@@ -108,7 +120,18 @@ export function ToastHistoryList({ limit = 20 }: { limit?: number }) {
           />
           <div className="min-w-0 flex-1">
             <p className="break-words text-meta text-text-primary">{item.message}</p>
-            <p className="mt-0.5 text-[11px] text-text-muted">{relativeTime(item.at)}</p>
+            <div className="mt-0.5 flex items-center gap-2">
+              <p className="text-[11px] text-text-muted">{relativeTime(item.at)}</p>
+              {item.action ? (
+                <button
+                  type="button"
+                  className="text-[11px] font-medium text-accent hover:underline"
+                  onClick={() => item.action?.onClick()}
+                >
+                  {item.action.label}
+                </button>
+              ) : null}
+            </div>
           </div>
         </li>
       ))}

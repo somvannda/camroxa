@@ -14,6 +14,7 @@ import { PageHeader } from "../../../components/page-header";
 import { Badge, StatusDot } from "../../../components/status";
 import { Table, TBody, TD, TH, THead, TR } from "../../../components/table";
 import { toast } from "../../../components/toast";
+import { useErrorToast } from "../../../components/use-error-toast";
 import {
   basenameOrDash,
   buildFooterDetail,
@@ -388,6 +389,33 @@ export function ImagePage() {
     void query.refetch();
   }, [query]);
 
+  useErrorToast(query.isError ? `${LOAD_ERROR} ${errorMessage(query.error)}` : null, {
+    key: "image-load",
+    action: { label: "Retry", onClick: reload },
+  });
+  useErrorToast(
+    data?.batchesUnavailable
+      ? "Batch metadata is unavailable. Dates fall back to each job's creation date."
+      : null,
+    { key: "image-batches", tone: "warning" },
+  );
+  useErrorToast(
+    data?.settingsUnavailable
+      ? "Prompts could not be loaded. You can still edit them; saving will retry."
+      : null,
+    { key: "image-prompts", tone: "warning" },
+  );
+  useEffect(() => {
+    if (!banner) return;
+    toast(
+      banner.detail ? `${banner.title} ${banner.detail}` : banner.title,
+      "danger",
+      6_000,
+      { key: "image-action" },
+    );
+    setBanner(null);
+  }, [banner]);
+
   const runJobAction = useCallback(
     async (row: QueueRow, jobIds: string[], force: boolean, label: string) => {
       setRowMenu(null);
@@ -613,47 +641,6 @@ export function ImagePage() {
       />
 
       <div className="space-y-4 p-6">
-        {query.isError ? (
-          <Card className="border-danger/30 bg-danger-soft px-4 py-3" role="alert">
-            <p className="text-body font-medium text-danger">{LOAD_ERROR}</p>
-            <p className="mt-1 text-meta text-text-secondary">
-              {query.isError && !data
-                ? errorMessage(query.error)
-                : "The last loaded rows are still shown. Check your connection and retry."}
-            </p>
-            <Button className="mt-3" variant="secondary" onClick={reload}>
-              Retry
-            </Button>
-          </Card>
-        ) : null}
-
-        {banner ? (
-          <Card className="border-danger/30 bg-danger-soft px-4 py-3" role="alert">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-body font-medium text-danger">{banner.title}</p>
-                {banner.detail ? (
-                  <p className="mt-1 text-meta text-text-secondary">{banner.detail}</p>
-                ) : null}
-              </div>
-              <Button variant="ghost" onClick={() => setBanner(null)}>
-                Dismiss
-              </Button>
-            </div>
-          </Card>
-        ) : null}
-
-        {data?.batchesUnavailable ? (
-          <p className="text-meta text-warning">
-            Batch metadata is unavailable. Dates fall back to each job's creation date.
-          </p>
-        ) : null}
-        {data?.settingsUnavailable ? (
-          <p className="text-meta text-warning">
-            Prompts could not be loaded. You can still edit them; saving will retry.
-          </p>
-        ) : null}
-
         <div className="flex flex-wrap items-end gap-3">
           <Field label="From" className="w-[176px]">
             <DatePicker

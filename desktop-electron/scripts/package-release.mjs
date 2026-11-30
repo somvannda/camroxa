@@ -32,10 +32,12 @@ const endpoints =
     ? {
         api: "https://api.sandbox.camxora.com/api/v1",
         portal: "https://app.sandbox.camxora.com",
+        update: "https://api.sandbox.camxora.com/api/v1/public/desktop-release",
       }
     : {
         api: "https://api.camxora.com/api/v1",
         portal: "https://app.camxora.com",
+        update: "https://api.camxora.com/api/v1/public/desktop-release",
       };
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -116,8 +118,11 @@ run("npx", [
   "electron-builder",
   "--win",
   "nsis",
+  "--publish",
+  "never",
   `--config.directories.output=${outputDir}`,
   `--config.win.artifactName=${artifactName}`,
+  `--config.publish.url=${endpoints.update}`,
 ]);
 
 const installer = path.join(root, outputDir, `Camxora-${version}${environment === "sandbox" ? "-sandbox" : ""}-setup.exe`);

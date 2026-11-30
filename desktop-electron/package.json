@@ -1,7 +1,7 @@
 {
   "name": "camxora-desktop",
   "private": true,
-  "version": "2.0.3",
+  "version": "2.0.6",
   "description": "Camxora Desktop 2.0.0 — Electron client",
   "author": "Camxora",
   "type": "module",
@@ -40,7 +40,7 @@
     "vizzy:library": "node scripts/sync-vizzy-library.mjs",
     "vizzy:library:check": "node scripts/sync-vizzy-library.mjs --check",
     "vizzy": "npm run vizzy:sync && npm run vizzy:install && npm run vizzy:build",
-    "package:win": "npm run build && npm run vizzy:build && npm run vizzy:library:check && electron-builder --win nsis"
+    "package:win": "npm run build && npm run vizzy:build && npm run vizzy:library:check && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -55,6 +55,7 @@
     "@tanstack/react-query": "^5.90.2",
     "adm-zip": "^0.6.1",
     "clsx": "^2.1.1",
+    "electron-updater": "^6.6.2",
     "lucide-react": "^1.75.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -75,7 +76,6 @@
     "cross-env": "^10.1.0",
     "electron": "^45.4.1",
     "electron-builder": "^26.0.12",
-    "electron-updater": "^6.6.2",
     "esbuild": "^0.25.10",
     "eslint": "^9.37.0",
     "eslint-plugin-react-hooks": "^5.2.0",

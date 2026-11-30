@@ -263,6 +263,148 @@ describe("pipeline orchestrator", () => {
     deps.store.close();
   });
 
+  it("does not merge a batch with a failed render, and explains why", async () => {
+    let mergeCalls = 0;
+    const deps = baseDeps({
+      merge: async (_inputs, output) => {
+        mergeCalls += 1;
+        return { output };
+      },
+      render: async (input) => {
+        if (input.job.title === "Song Two") throw new Error("The batch renderer was closed.");
+        return { output: path.join(root, `${input.outputName}.mp4`) };
+      },
+    });
+    seedBatch(deps, "batch-1", true);
+    enqueuePipelineJobs(deps.store, [
+      item(),
+      item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+    ]);
+
+    await new PipelineRunner(deps).run();
+    expect(mergeCalls).toBe(0);
+    const batch = deps.store.getBatch("batch-1");
+    expect(batch?.status).toBe("failed");
+    expect(batch?.error).toMatch(/Merge skipped: 1 of 2 renders failed/);
+    deps.store.close();
+  });
+
+  it("merges every completed track after retrying only the failed one", async () => {
+    const merges: string[][] = [];
+    let failOnce = true;
+    const deps = baseDeps({
+      merge: async (inputs, output) => {
+        merges.push([...inputs]);
+        return { output };
+      },
+      render: async (input) => {
+        if (input.job.title === "Song Two" && failOnce) {
+          failOnce = false;
+          throw new Error("The batch renderer was closed.");
+        }
+        return { output: path.join(root, `${input.outputName}.mp4`) };
+      },
+    });
+    seedBatch(deps, "batch-1", true);
+    enqueuePipelineJobs(deps.store, [
+      item(),
+      item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+      item({ audioPath: path.join(root, "song-3.mp3"), title: "Song Three" }),
+    ]);
+
+    await new PipelineRunner(deps).run();
+    expect(merges).toHaveLength(0);
+
+    const failed = retryableJobs(deps.store, "batch-1");
+    expect(failed).toHaveLength(1);
+    const requeued = enqueuePipelineJobs(
+      deps.store,
+      failed.map((job) => ({
+        batchId: job.batchId,
+        branch: job.branch,
+        templateId: job.templateId,
+        audioPath: job.audioPath,
+        outputDir: job.outputDir,
+        title: job.title,
+        artist: job.artist,
+        album: job.album,
+      })),
+    );
+    // Retry updates the same row; a duplicate would keep the old row failed.
+    expect(requeued[0].id).toBe(failed[0].id);
+
+    await new PipelineRunner(deps).run();
+    expect(merges).toHaveLength(1);
+    expect(merges[0]).toHaveLength(3);
+    deps.store.close();
+  });
+
+  it("merges a completed batch on demand even when auto-merge is off", async () => {
+    const merges: string[][] = [];
+    const deps = baseDeps({
+      merge: async (inputs, output) => {
+        merges.push([...inputs]);
+        return { output };
+      },
+    });
+    seedBatch(deps, "batch-1", false);
+    const [first, second] = enqueuePipelineJobs(deps.store, [
+      item(),
+      item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+    ]);
+    updateQueueJob(deps.store, first.id, {
+      status: "done",
+      stage: "done",
+      progress: 100,
+      output: path.join(root, "one.mp4"),
+    });
+    updateQueueJob(deps.store, second.id, {
+      status: "done",
+      stage: "done",
+      progress: 100,
+      output: path.join(root, "two.mp4"),
+    });
+
+    const result = await new PipelineRunner(deps).mergeCompleted("batch-1");
+    expect(result.output).toBeTruthy();
+    expect(result.message).toBeNull();
+    expect(merges[0]).toHaveLength(2);
+    expect(deps.store.getBatch("batch-1")?.mergedOutput).toBe(result.output);
+    deps.store.close();
+  });
+
+  it("refuses an explicit merge while a track is still failed", async () => {
+    let mergeCalls = 0;
+    const deps = baseDeps({
+      merge: async (_inputs, output) => {
+        mergeCalls += 1;
+        return { output };
+      },
+    });
+    seedBatch(deps, "batch-1", false);
+    const [first, second] = enqueuePipelineJobs(deps.store, [
+      item(),
+      item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+    ]);
+    updateQueueJob(deps.store, first.id, {
+      status: "done",
+      stage: "done",
+      progress: 100,
+      output: path.join(root, "one.mp4"),
+    });
+    updateQueueJob(deps.store, second.id, {
+      status: "failed",
+      stage: "failed",
+      error: "The batch renderer was closed.",
+    });
+
+    const result = await new PipelineRunner(deps).mergeCompleted("batch-1");
+    expect(result.output).toBe("");
+    expect(result.message).toMatch(/Merge skipped: 1 of 2 renders failed/);
+    expect(mergeCalls).toBe(0);
+    deps.store.close();
+  });
+
   it("retries only the failed rows", async () => {
     let attempt = 0;
     const deps = baseDeps({
@@ -296,7 +438,6 @@ describe("pipeline orchestrator", () => {
       })),
     );
     // A retry must not re-render the row that already succeeded.
-    updateQueueJob(deps.store, retryable[0].id, { status: "cancelled" });
     const summary = await new PipelineRunner(deps).run();
     expect(summary).toMatchObject({ done: 1, failed: 0 });
     expect(attempt).toBe(3);
