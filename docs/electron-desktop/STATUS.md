@@ -470,3 +470,11 @@ shell chunk is ~333 kB (103 kB gzip).
   `2.0.2+97b3dd5` while containing f730e3b's changes). Installer hashes: production
   `bedad78e12a9ac1021b3689cca69433849d5ea95de7837786dec9b93272eeb5a`, sandbox
   `3dd22f9efaf3cea08ebce04d08119276f8c37e9f372301de09030e11987d90a9`.
+
+- Desktop 2.0.4 (2026-11-30, 4e3c2e1): Marketplace updates now warn when the installed template was
+  edited locally. Installs record the catalog version plus a project sha256/mtime (desktop schema
+  migration 7); the mtime check avoids reading multi-MB project files on every list, and the hash is
+  only recomputed when the mtime moved. Nothing is replaced without confirmation. Installer hashes:
+  production `b194f1f6b41f7c3daa5fcd14a5988062466eeb31f6f532dbab6f51b678226833`, sandbox
+  `40d08b39584f96a9824be2bf4dce870c88ad7c91c76ed172e31891ad58ff113a`. Sandbox platform_api was also
+  redeployed to e350134 (alembic 213, history 0.8-1.0 s) so both environments match.
