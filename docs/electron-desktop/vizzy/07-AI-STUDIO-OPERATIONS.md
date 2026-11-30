@@ -97,7 +97,7 @@ requested provider has no multimodal support.
 
 The studio image operation is `visualizer_asset`.
 
-- Migration `216` clones `background_image` pricing rows into
+- Migration `217` clones `background_image` pricing rows into
   `visualizer_asset` in `credit_pricing` and `ai_model_costs`.
 - On a fresh install with no image pricing, run the admin pricing generator; the
   operation is already in `IMAGE_OPERATIONS`, so it appears automatically.
@@ -169,10 +169,11 @@ AI Studio owns:
 
 | Revision | Contents |
 |---|---|
-| `214` | sessions, tasks, events, assets, changes, capability versions |
-| `215` | usage telemetry |
-| `216` | `visualizer_asset` pricing |
-| `217` | asset dedupe key |
+| `214` | marketplace starter flag (pre-existing) |
+| `215` | sessions, tasks, events, assets, changes, capability versions |
+| `216` | usage telemetry |
+| `217` | `visualizer_asset` pricing |
+| `218` | asset dedupe key |
 
 Apply with the normal deployment migration step. Never edit an applied revision.
 

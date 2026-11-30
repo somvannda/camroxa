@@ -3,8 +3,8 @@
 **Status:** feature-complete for the initial desktop release (not deployed to
 production `camxora.com` as of this branch).
 
-**Desktop version:** 2.0.3
-**Migration head:** `217`
+**Desktop version:** 2.1.0
+**Migration head:** `218`
 **Vendored Rea/Vizzy hash:** recorded in `desktop-electron/vizzy/UPSTREAM.md`
 
 ---
@@ -56,10 +56,11 @@ production `camxora.com` as of this branch).
 
 | Revision | Purpose |
 |---|---|
-| `214` | sessions, tasks, events, assets, changes, capability versions |
-| `215` | usage telemetry |
-| `216` | `visualizer_asset` pricing seed |
-| `217` | asset dedupe key |
+| `214` | marketplace starter flag (pre-existing) |
+| `215` | sessions, tasks, events, assets, changes, capability versions |
+| `216` | usage telemetry |
+| `217` | `visualizer_asset` pricing seed |
+| `218` | asset dedupe key |
 
 Apply all four before enabling the feature.
 
@@ -68,7 +69,7 @@ Apply all four before enabling the feature.
 ## Upgrade steps
 
 1. Back up Postgres and the asset storage directory.
-2. Run `alembic upgrade head` (217).
+2. Run `alembic upgrade head` (218).
 3. Configure provider keys/key pool and `AI_STUDIO_ASSET_STORAGE_PATH`.
 4. Review `visualizer_asset` pricing rows in the admin console.
 5. Deploy `platform_api`, then rebuild/publish the desktop editor.
@@ -105,7 +106,7 @@ No production deployment is performed by this branch.
 ## Verification at release
 
 - Backend AI Studio tests: **184**
-- Desktop unit tests: **457**
+- Desktop unit tests: **482**
 - Desktop AI tests: **40**
 - UI E2E: layout, stages, audio, reference, assets, save/reopen, disclosure
 - All regression gates pass via `scripts/ai_studio_regression.py`
