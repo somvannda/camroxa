@@ -509,7 +509,7 @@ shell chunk is ~333 kB (103 kB gzip).
   database); finished history is capped at 200 rows with a **Clear finished** action, table rows are
   memoised, exporter progress is throttled to 10 Hz, and the remote `/progress` poll drops to the
   idle cadence while rendering. Local Windows installer built and smoke-tested (`packaged-smoke`:
-  version 2.0.6, production env, sign-in screen); **not published**. sha256
+  version 2.0.6, production env, sign-in screen); **published to production** (2026-11-30T15:41:33Z; `/api/v1` mandatory for 2.x, `/api/v3` optional for 1.7.1). sha256
   `1290fa15b00217b99aef660329197184172987418dd3d3f54b699f97536689dc`.
   Re-cut from `release/2.0.6`: background updater, interrupted-render resume with a complete-batch merge, and page errors in the notification corner. The Progress row menu also exposes Merge videos again.
 
