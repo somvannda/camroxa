@@ -486,3 +486,11 @@ shell chunk is ~333 kB (103 kB gzip).
   catalog stays in the normal grid. Installer hashes: production
   `db25c6a545edc2b374e0e6d50334d93c9e526ad6a0a3698c07d1ac30b06b57b5`, sandbox
   `aad860c8c48f949b63fba82e335f9e5fd37bde6253b7a89f35b02876c4aa807f`.
+
+- Production disk cleanup (2026-11-30): 28 GB -> 149 GB free (86% -> 24% used). Removed 7 old
+  1.6.x installers (kept 1.7.0, 1.7.1 and all 2.0.x), deleted all but the 5 newest `repo.bak.*`
+  deploy copies (56 existed at ~3 GB each), vacuumed the journal to 500 MB, pruned DB dumps older
+  than 7 days, and dropped `audit_logs` rows older than 90 days (4.03 M -> 2.68 M, oldest
+  2026-09-01). Retention is now permanent via `scripts/maintenance/camxora_maintenance.sh` +
+  `camxora-maintenance.timer` (daily 04:30, Nice 10): audit prune in 50k batches, journal to 500 MB,
+  dumps older than 7 days. Installed and active on production.
