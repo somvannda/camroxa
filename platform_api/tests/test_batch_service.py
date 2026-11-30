@@ -2296,7 +2296,8 @@ async def test_execute_batch_simple_mode_sends_description_without_drafts(
     _, suno_request = generation_service.submit_suno.await_args.args[:2]
     assert suno_request.title == ""
     assert suno_request.lyrics == ""
-    assert suno_request.description == "Neon night drive"
+    assert suno_request.description.startswith("Neon night drive")
+    assert "Song angle (unique to this track):" in suno_request.description
     draft_operations = [
         call.args[2]
         for call in enforcement_service.deduct_for_operation.await_args_list
