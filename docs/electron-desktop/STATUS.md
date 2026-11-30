@@ -500,3 +500,15 @@ shell chunk is ~333 kB (103 kB gzip).
   2.0.5 installer over it. Result: installer exit 0, `C:\Program Files\Camxora` removed, no HKLM
   Camxora uninstall key left, and `Camxora 2.0.5` registered per user with its exe present. This
   replaces the earlier stub-key verification with the actual Inno uninstaller + NSIS handoff.
+
+- Simple-mode repetition (2026-11-30, c148d4f): every profile with a description shared the same
+  brief ("EDM / Workout Gym, 142 BPM"), and every song was submitted to Suno with that identical
+  text, so titles/lyrics converged and albums repeated. Simple submissions now append a rotating,
+  distinct "song angle" to the brief (Suno still writes title and lyrics). Experiment data
+  (`desktop-electron/artifacts/simple-mode-experiment/`): SLAI gpt-5.6-luna/sol/terra produced
+  0-5% duplicate albums and 15-20% duplicate titles, but the SLAI proxy caps responses at ~5 s
+  (504 api_bridge_timeout), so full lyrics could not be generated there; deepseek-v4-flash and -pro
+  completed 100 titles + 100 lyrics + 20 albums each, with 46%/24% duplicate titles and 50%/45%
+  duplicate albums on the same brief (avoid lists ignored in practice). Direct OpenAI keys lack the
+  model.request scope (401). Recommendation: route album+title to SLAI, keep DeepSeek (flash, then
+  pro) for lyrics, and vary briefs per profile/song.
