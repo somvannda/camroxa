@@ -77,6 +77,7 @@ class MarketplaceItemResponse(BaseModel):
     status: str
     price: float
     preview_url: str
+    starter: bool = False
     created_at: str
 
 
