@@ -1,7 +1,7 @@
 """AI Studio usage telemetry: one row per provider call.
 
-Revision ID: 215
-Revises: 214
+Revision ID: 216
+Revises: 215
 Create Date: 2026-11-30
 
 Cost is an estimate derived from the model registry cost tier. Token counts come
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "215"
-down_revision = "214"
+revision = "216"
+down_revision = "215"
 branch_labels = None
 depends_on = None
 

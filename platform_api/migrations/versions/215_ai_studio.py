@@ -1,7 +1,7 @@
 """AI Visualizer Studio sessions, tasks, events, assets and change history.
 
-Revision ID: 214
-Revises: 213
+Revision ID: 215
+Revises: 214
 Create Date: 2026-11-30
 
 These tables describe the AI orchestration layer only. The native editor
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "214"
-down_revision = "213"
+revision = "215"
+down_revision = "214"
 branch_labels = None
 depends_on = None
 

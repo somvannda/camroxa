@@ -1,7 +1,7 @@
 """AI Studio asset dedupe keys.
 
-Revision ID: 217
-Revises: 216
+Revision ID: 218
+Revises: 217
 Create Date: 2026-11-30
 
 A stable hash of prompt, geometry, transparency intent and model lets a build
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "217"
-down_revision = "216"
+revision = "218"
+down_revision = "217"
 branch_labels = None
 depends_on = None
 

@@ -10,8 +10,8 @@ clones those rows into ``visualizer_asset`` in both pricing tables. A fresh
 install with no image prices stays empty here; the admin pricing generator adds
 the operation from the registry once costs are generated.
 
-Revision ID: 216
-Revises: 215
+Revision ID: 217
+Revises: 216
 Create Date: 2026-11-30
 """
 
@@ -19,8 +19,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "216"
-down_revision = "215"
+revision = "217"
+down_revision = "216"
 branch_labels = None
 depends_on = None
 
