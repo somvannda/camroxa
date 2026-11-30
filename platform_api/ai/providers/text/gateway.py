@@ -104,7 +104,15 @@ class TextProviderGateway:
             draft=draft,
         )
 
-        async def _call(api_key: str, *, base_url: str | None = None) -> dict[str, Any]:
+        async def _call(
+            api_key: str, *, base_url: str | None = None, stream: bool = False
+        ) -> dict[str, Any]:
+            payload = dict(extra_payload or {})
+            if stream:
+                # SLAI's bridge aborts non-streaming responses after ~5 s with
+                # 504 api_bridge_timeout; streaming keeps the connection alive
+                # and the client aggregates the SSE chunks back into one message.
+                payload["stream"] = True
             try:
                 return await self._llm_client.chat_completion(
                     messages=messages,
@@ -114,7 +122,7 @@ class TextProviderGateway:
                     response_format=fmt,
                     api_key=api_key,
                     base_url=base_url,
-                    extra_payload=extra_payload or None,
+                    extra_payload=payload or None,
                     timeout_seconds=timeout_seconds,
                 )
             except ExternalServiceError as exc:
@@ -128,7 +136,7 @@ class TextProviderGateway:
                         response_format=None,
                         api_key=api_key,
                         base_url=base_url,
-                        extra_payload=extra_payload or None,
+                        extra_payload=payload or None,
                         timeout_seconds=timeout_seconds,
                     )
                 raise
@@ -144,7 +152,9 @@ class TextProviderGateway:
         elif provider == "slai":
             wrapper = self._require_pool(self._slai_pool, provider)
             result = await wrapper.execute(
-                lambda api_key: _call(api_key, base_url=self._slai_base_url)
+                lambda api_key: _call(
+                    api_key, base_url=self._slai_base_url, stream=True
+                )
             )
         else:
             raise ValidationError(
