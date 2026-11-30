@@ -1560,48 +1560,46 @@ async function settingsErrors() {
   });
   const { app, page } = await openApp("errors", port);
   try {
+    const expectToast = async (text) => {
+      await page.waitForFunction(
+        (needle) =>
+          document
+            .querySelector('[data-testid="toast-viewport"]')
+            ?.textContent?.includes(needle) ?? false,
+        text,
+        { timeout: 10000 },
+      );
+      const toast = await page.locator('[data-testid="toast-viewport"]').innerText();
+      assert(toast.includes(text), `${text} notification missing`);
+    };
+
     await openSettings(page);
-    const profilesText = await page.locator('[data-testid="settings-profiles-tab"]').innerText();
-    assert(profilesText.includes("Unable to load channel profiles"), "Profiles error banner missing");
-    assert(profilesText.includes("Retry"), "Profiles error must offer Retry");
+    await expectToast("Unable to load channel profiles");
+    assert(
+      (await page
+        .locator('[data-testid="toast-viewport"]')
+        .getByRole("button", { name: "Retry" })
+        .count()) >= 1,
+      "Profiles error must offer Retry",
+    );
 
     await page.getByRole("tab", { name: /Preferences/ }).click();
     await pause(page);
-    assert(
-      (await page.locator('[data-testid="settings-preferences-tab"]').innerText()).includes(
-        "Unable to load preferences",
-      ),
-      "Preferences error banner missing",
-    );
+    await expectToast("Unable to load preferences");
 
     await page.getByRole("tab", { name: /^Descriptions/ }).click();
     await page.locator('[data-testid="settings-descriptions-tab"]').waitFor({ timeout: 8000 });
     await pause(page, 300);
-    assert(
-      (await page.locator('[data-testid="settings-descriptions-tab"]').innerText()).includes(
-        "Unable to load the description catalog.",
-      ),
-      "Prompt catalog error banner missing",
-    );
+    await expectToast("Unable to load the description catalog.");
 
     await page.getByRole("tab", { name: /^Pools/ }).click();
     await page.locator('[data-testid="settings-pools-tab"]').waitFor({ timeout: 8000 });
     await pause(page, 300);
-    assert(
-      (await page.locator('[data-testid="settings-pools-tab"]').innerText()).includes(
-        "Pool counts are unavailable right now.",
-      ),
-      "Pool stats error banner missing",
-    );
+    await expectToast("Pool counts are unavailable right now.");
 
     await page.getByRole("tab", { name: /^Suno/ }).click();
     await pause(page);
-    assert(
-      (await page.locator('[data-testid="settings-suno-tab"]').innerText()).includes(
-        "Unable to load Suno defaults.",
-      ),
-      "Suno error banner missing",
-    );
+    await expectToast("Unable to load Suno defaults.");
     await capture(app, page, "settings-error");
   } finally {
     await closeApp(app);

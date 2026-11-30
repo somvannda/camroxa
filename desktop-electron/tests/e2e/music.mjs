@@ -844,7 +844,12 @@ async function errorScenario() {
     await page.getByText("Unable to load the music workspace from the current backend contracts.").waitFor({
       timeout: 10000,
     });
-    assert((await page.locator('[data-testid="music-error"]').count()) === 1, "Error banner missing");
+    const toast = await page.locator('[data-testid="toast-viewport"]').innerText();
+    assert(
+      toast.includes("Unable to load the music workspace from the current backend contracts."),
+      "Error notification missing",
+    );
+    assert((await page.locator('[data-testid="music-error"]').count()) === 0, "Inline banner must be gone");
     assert((await page.getByRole("button", { name: "Retry" }).count()) === 1, "Retry missing");
     await capture(app, page, "music-error");
   } finally {

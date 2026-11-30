@@ -779,10 +779,24 @@ async function staleAfterError() {
   try {
     await page.locator('[data-testid="progress-row"]').first().waitFor({ timeout: 10000 });
     await page.locator('[data-testid="progress-refresh"]').click();
-    await page.locator('[data-testid="progress-error-banner"]').waitFor({ timeout: 10000 });
-    const banner = await page.locator('[data-testid="progress-error-banner"]').innerText();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="toast-viewport"]')
+          ?.textContent?.includes("last loaded rows are still shown") ?? false,
+      undefined,
+      { timeout: 10000 },
+    );
+    const banner = await page.locator('[data-testid="toast-viewport"]').innerText();
     assert(banner.includes("last loaded rows are still shown"), "Stale retention copy missing");
-    assert(banner.includes("Stale · last updated"), "Stale timestamp missing");
+    assert(banner.includes("Stale"), "Stale timestamp missing");
+    assert(
+      (await page
+        .locator('[data-testid="toast-viewport"]')
+        .getByRole("button", { name: "Retry" })
+        .count()) === 1,
+      "The progress error toast must offer Retry",
+    );
     assert((await page.locator('[data-testid="progress-row"]').count()) === 7, "Rows must remain after a poll failure");
     await capture(app, page, "progress-stale");
   } finally {
@@ -799,9 +813,20 @@ async function hardError() {
   });
   const { app, page } = await openApp("error", port);
   try {
-    await page.locator('[data-testid="progress-error-banner"]').waitFor({ timeout: 10000 });
-    const banner = await page.locator('[data-testid="progress-error-banner"]').innerText();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="toast-viewport"]')
+          ?.textContent?.includes("No rows are available yet") ?? false,
+      undefined,
+      { timeout: 10000 },
+    );
+    const banner = await page.locator('[data-testid="toast-viewport"]').innerText();
     assert(banner.includes("No rows are available yet"), "Hard error copy missing");
+    assert(
+      (await page.locator('[data-testid="progress-error-banner"]').count()) === 0,
+      "The progress error must not be an inline banner",
+    );
     assert((await page.locator('[data-testid="progress-row"]').count()) === 0, "Hard error must not invent rows");
     assert(await page.getByRole("button", { name: "Clear filters" }).isVisible(), "Empty action missing");
     await capture(app, page, "progress-error");

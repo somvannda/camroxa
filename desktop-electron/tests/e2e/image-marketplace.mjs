@@ -740,7 +740,12 @@ async function marketplaceFlow() {
     assert(corruptText.includes("corrupted"), "Corrupt ZIP error message missing");
     const entries = fs.existsSync(templatesDir) ? fs.readdirSync(templatesDir) : [];
     assert(!entries.some((entry) => entry.includes("item-3")), "Corrupt ZIP left a template folder");
-    assert(entries.filter((entry) => !entry.startsWith(".")).length === 1, "Corrupt ZIP left extra files");
+    // A fresh profile also seeds the bundled starter templates.
+    const starters = new Set(["neon-spectrum", "neon-reel"]);
+    assert(
+      entries.filter((entry) => !entry.startsWith(".") && !starters.has(entry)).length === 1,
+      "Corrupt ZIP left extra files",
+    );
 
     // Zip-slip: rejected before extraction; nothing written outside the root.
     await page.getByTestId("marketplace-install-item-4").click();
