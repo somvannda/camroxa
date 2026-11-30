@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timezone
 from uuid import UUID
-
 from unittest.mock import AsyncMock
 
 import pytest
@@ -99,6 +99,8 @@ async def test_music_history_falls_back_when_date_columns_or_history_columns_are
         limit=8,
     )
 
+    # The reconcile is scheduled, not awaited: the route returns DB rows first.
+    await asyncio.sleep(0)
     batch_service.reconcile_pending_suno_tasks.assert_awaited_once()
 
     assert len(result.batches) == 1
