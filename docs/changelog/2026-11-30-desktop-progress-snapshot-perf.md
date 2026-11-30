@@ -53,6 +53,18 @@ Measured on the reporter's data (bundled real modules, read-only copy of the DB)
 - `electron/services/database.ts`: added `latestJobBatchId()`.
 - Progress table header re-exposes **Clear finished** (`pipeline.clear`) when the
   runner is idle and finished rows exist, so done history can be reclaimed.
+- `src/features/progress/use-video-pipeline.ts`: reads are single-flight and
+  coalesced (a burst of `pipeline:changed` events causes at most one follow-up
+  read), and a content fingerprint skips `setSnapshot` when the rows did not
+  actually change.
+- `src/features/progress/progress-local-video.ts`: per-row local summaries are
+  cached for the lifetime of a snapshot (the table, filters, stats and detail
+  card ask for the same row several times per render).
+- `src/features/progress/progress-format.ts`: the Updated column reuses one
+  module-level `Intl.DateTimeFormat` instead of constructing one per row.
+- `electron/vizzy-host/export-session.ts`: exporter progress reaches the shell at
+  most every 100 ms (plus stage changes and the final frame) instead of one IPC
+  message per encoded frame.
 
 ## Tests
 
@@ -60,19 +72,19 @@ Measured on the reporter's data (bundled real modules, read-only copy of the DB)
 cd desktop-electron
 npm run typecheck        # clean
 npx eslint <changed files>  # clean
-npx vitest run           # 57 files, 453 tests passed
+npx vitest run           # 58 files, 458 tests passed
 ```
 
 `tests/unit/pipeline-snapshot.test.ts` covers the finished-row cap, batch
 count aggregation, batch/job mapping and the default cap.
+`tests/unit/pipeline-fingerprint.test.ts` covers the snapshot content key used
+to skip no-op renders.
 
 ## Follow-ups
 
-- Coalesce `pipeline:changed` refreshes in `useVideoPipeline` (the snapshot is
-  cheap now, but events can still stack behind a slow read).
-- Memoise the per-row local summary (`localVideoForRow` filters the whole queue
-  per row, ~3× per render pass) and reuse a module-level `Intl.DateTimeFormat`.
-- Throttle the WebCodecs exporter's per-frame `onProgress` to ~5–10 Hz instead of
-  one IPC message per frame.
-- Consider pausing the remote `/progress` poll while the local pipeline is
+- Memoise the table row itself (or virtualise the body) if large row sets still
+  feel heavy; the data helpers are cached now, the React subtree is not.
+- Consider downshifting the remote `/progress` poll while the local pipeline is
   running; backend rows cannot change from a local render.
+- The hidden render window still competes for the shared GPU process. CPU
+  priority is already lowered; GPU priority is not exposed by Electron.

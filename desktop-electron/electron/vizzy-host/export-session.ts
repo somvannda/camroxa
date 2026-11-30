@@ -38,6 +38,12 @@ const EXPORT_CANCEL_GRACE_MS = 5_000;
 const EXPORT_START_TIMEOUT_MS = 60_000;
 /** Hard ceiling for one export; a stuck encoder must not hold the file open. */
 const EXPORT_TIMEOUT_MS = 60 * 60_000;
+/**
+ * Exporter progress arrives once per encoded frame (tens of messages a second).
+ * The shell only needs a smooth strip, so emitted updates are coalesced; the
+ * job still sees every frame for timers and its final frame count.
+ */
+const PROGRESS_EMIT_MS = 100;
 
 interface ExportJob {
   id: string;
@@ -55,6 +61,9 @@ interface ExportJob {
   cancelTimer: NodeJS.Timeout | null;
   startTimer: NodeJS.Timeout | null;
   timeoutTimer: NodeJS.Timeout | null;
+  /** Last progress event forwarded to the shell. */
+  lastEmitAt: number;
+  lastEmitStage: string;
 }
 
 export interface VizzyExportSessionDeps {
@@ -176,6 +185,8 @@ export class VizzyExportSession {
       cancelTimer: null,
       startTimer: null,
       timeoutTimer: null,
+      lastEmitAt: 0,
+      lastEmitStage: "",
     };
     this.job = job;
     options.onStarted?.(job.id);
@@ -279,12 +290,21 @@ export class VizzyExportSession {
     const total = Math.max(1, Math.round(Number(payload.total) || totalFramesFor(job.settings)));
     const done = Math.min(total, Math.max(0, Math.round(Number(payload.done) || 0)));
     job.frames = Math.max(job.frames, done);
+    const stage = typeof payload.stage === "string" ? payload.stage.slice(0, 80) : "exporting";
+    const now = Date.now();
+    // Stage changes and the final frame always go through; the rest is capped so
+    // a 30 fps render cannot flood IPC and the shell with one event per frame.
+    if (done < total && stage === job.lastEmitStage && now - job.lastEmitAt < PROGRESS_EMIT_MS) {
+      return;
+    }
+    job.lastEmitAt = now;
+    job.lastEmitStage = stage;
     this.deps.onProgress?.({
       jobId: job.id,
       done,
       total,
       percent: Math.round((done / total) * 100),
-      stage: typeof payload.stage === "string" ? payload.stage.slice(0, 80) : "exporting",
+      stage,
     });
   }
 
