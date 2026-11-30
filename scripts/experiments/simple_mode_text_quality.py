@@ -131,31 +131,59 @@ class TextClient:
         last_error = ""
         for attempt in range(6):
             try:
-                response = await self._http.post(
-                    (await self.base(provider)).rstrip("/") + "/chat/completions",
-                    headers={"Authorization": "Bearer " + await self.key(provider)},
-                    json={
-                        "model": model,
-                        "messages": [
-                            {"role": "system", "content": system},
-                            {"role": "user", "content": user},
-                        ],
-                        "temperature": temperature,
-                        "max_tokens": max_tokens,
-                    },
-                )
-                if response.status_code in (401, 403):
-                    self._keys.pop(provider, None)
-                if response.status_code != 200:
-                    last_error = f"{response.status_code}: {response.text[:160]}"
-                    await asyncio.sleep(1.5 * (attempt + 1))
-                    continue
-                payload = response.json()
-                choice = (payload.get("choices") or [{}])[0]
-                message = choice.get("message") or {}
-                content = str(message.get("content") or "").strip()
-                if not content:
-                    content = str(message.get("reasoning_content") or "").strip()
+                url = (await self.base(provider)).rstrip("/") + "/chat/completions"
+                headers = {"Authorization": "Bearer " + await self.key(provider)}
+                body = {
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                }
+                content = ""
+                if provider == "slai":
+                    # SLAI's bridge aborts non-streaming calls after ~5 s.
+                    body["stream"] = True
+                    async with self._http.stream(
+                        "POST", url, headers=headers, json=body
+                    ) as response:
+                        if response.status_code != 200:
+                            await response.aread()
+                            last_error = f"{response.status_code}: stream rejected"
+                            await asyncio.sleep(1.5 * (attempt + 1))
+                            continue
+                        parts: list[str] = []
+                        async for line in response.aiter_lines():
+                            if not line.startswith("data:"):
+                                continue
+                            data = line[5:].strip()
+                            if data == "[DONE]":
+                                break
+                            try:
+                                event = json.loads(data)
+                            except json.JSONDecodeError:
+                                continue
+                            delta = ((event.get("choices") or [{}])[0].get("delta") or {})
+                            piece = delta.get("content") or ""
+                            if piece:
+                                parts.append(str(piece))
+                        content = "".join(parts).strip()
+                else:
+                    response = await self._http.post(url, headers=headers, json=body)
+                    if response.status_code in (401, 403):
+                        self._keys.pop(provider, None)
+                    if response.status_code != 200:
+                        last_error = f"{response.status_code}: {response.text[:160]}"
+                        await asyncio.sleep(1.5 * (attempt + 1))
+                        continue
+                    payload = response.json()
+                    choice = (payload.get("choices") or [{}])[0]
+                    message = choice.get("message") or {}
+                    content = str(message.get("content") or "").strip()
+                    if not content:
+                        content = str(message.get("reasoning_content") or "").strip()
                 if not content:
                     last_error = "empty content"
                     await asyncio.sleep(1.0)

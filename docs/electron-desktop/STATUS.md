@@ -511,3 +511,16 @@ shell chunk is ~333 kB (103 kB gzip).
   idle cadence while rendering. Local Windows installer built and smoke-tested (`packaged-smoke`:
   version 2.0.6, production env, sign-in screen); **not published**. sha256
   `64085b24155f825933ef472ee03077a03d8165a7bc392a3a2169f18d6e4d970f`.
+
+- SLAI streaming (2026-11-30, ca9ccd0): SLAI's bridge aborts non-streaming responses after ~5 s
+  (504 api_bridge_timeout, detail "after undefinedm"), which is why lyric slots could never complete
+  there. The text gateway now requests `stream: true` for the SLAI provider and LlmClient aggregates
+  the SSE chunks (it already had the aggregator). Verified through the production GenerationService:
+  full lyrics returned in 9.1 s (1,682 chars). The experiment was re-run with streaming and every
+  model completed 220 rows / 0 failures (100 titles, 100 lyrics, 20 albums).
+- Completed quality matrix (`desktop-electron/artifacts/simple-mode-experiment/`): slai gpt-5.6-sol
+  is best overall - 20/20 unique albums, 89/100 unique titles, 0 near-duplicate lyric pairs, 28 lines
+  / 202 words, 8.1 s per call; luna 18/20 albums and 84/100 titles at 6.3 s; terra 20/20 and 83/100.
+  deepseek-v4-flash 10/20 albums, 54/100 titles, 34 lines / 346 words at 10.8 s; deepseek-v4-pro
+  11/20 albums, 76/100 titles, 53 lines / 1,439 words (verbose) at 27 s per call. Recommendation:
+  SLAI sol for album+title+lyrics; keep DeepSeek as fallback.
