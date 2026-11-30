@@ -106,6 +106,7 @@ const bridge = {
     start: () => invoke("pipeline:start"),
     cancel: () => invoke("pipeline:cancel"),
     retry: (batchId?: string) => invoke("pipeline:retry", batchId ? { batchId } : {}),
+    merge: (batchId: string) => invoke("pipeline:merge", { batchId }),
     force: (request: unknown) => invoke("pipeline:force", request),
     deleteExternal: (externalBatchId: string) =>
       invoke("pipeline:delete-external", { externalBatchId }),

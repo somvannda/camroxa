@@ -10,6 +10,8 @@ export interface VideoPipelineHandle {
   cancel: () => Promise<boolean>;
   start: () => Promise<boolean>;
   retry: (batchId?: string) => Promise<boolean>;
+  /** Explicit album merge; resolves with the output path. */
+  merge: (batchId: string) => Promise<string>;
   force: (request: {
     mode: "force" | "repair" | "single";
     batchId?: string;
@@ -169,6 +171,22 @@ export function useVideoPipeline(): VideoPipelineHandle {
     [act],
   );
 
+  const merge = useCallback(
+    async (batchId: string) => {
+      setBusy(true);
+      try {
+        const response = await window.camxora.pipeline.merge(batchId);
+        if (!response.ok) throw new Error(response.error.message);
+        setError(null);
+        return response.data.output;
+      } finally {
+        if (mounted.current) setBusy(false);
+        await refresh();
+      }
+    },
+    [refresh],
+  );
+
   const start = useCallback(
     () =>
       act(async () => {
@@ -230,5 +248,19 @@ export function useVideoPipeline(): VideoPipelineHandle {
     return true;
   }, []);
 
-  return { snapshot, loading, error, busy, refresh, cancel, start, retry, force, deleteExternal, clear, reveal };
+  return {
+    snapshot,
+    loading,
+    error,
+    busy,
+    refresh,
+    cancel,
+    start,
+    retry,
+    merge,
+    force,
+    deleteExternal,
+    clear,
+    reveal,
+  };
 }

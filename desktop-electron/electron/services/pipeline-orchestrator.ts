@@ -370,13 +370,39 @@ export class PipelineRunner {
     return { output: result.output };
   }
 
+  /**
+   * Merge on demand from the Progress context menu.
+   *
+   * The automatic path only merges batches enqueued with `merge: true`. The
+   * explicit action is the user asking for the album, so it does not depend on
+   * that flag (a batch completed under an older build may never have merged).
+   */
+  async mergeCompleted(batchId: string): Promise<{ output: string; message: string | null }> {
+    const store = this.deps.store;
+    const batch = store.getBatch(batchId);
+    if (!batch) return { output: "", message: "This run has no local render queue." };
+    if (!this.deps.merge) return { output: "", message: "Merging is unavailable in this build." };
+    if (this.running) {
+      return { output: "", message: "Wait for the running render to finish before merging." };
+    }
+    const result = await this.mergeBatch([], batchId, { explicit: true });
+    if (result.output) return { output: result.output, message: null };
+    return {
+      output: "",
+      message: store.getBatch(batchId)?.error ?? "Nothing is ready to merge yet.",
+    };
+  }
+
   private async mergeBatch(
     _outputs: string[],
     batchId: string,
+    options: { explicit?: boolean } = {},
   ): Promise<{ output: string }> {
     const store = this.deps.store;
     const batch = store.getBatch(batchId);
-    if (!batch?.merge || !this.deps.merge) return { output: "" };
+    if (!batch || (!batch.merge && options.explicit !== true) || !this.deps.merge) {
+      return { output: "" };
+    }
 
     // Merge the durable batch, not just this pass's outputs. A retry run used
     // to hand the merge only the retried tracks, producing a partial album.

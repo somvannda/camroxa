@@ -503,6 +503,24 @@ export function ProgressPage() {
               onPipelineClear={() => {
                 void pipeline.clear();
               }}
+              onPipelineMerge={(batchId) => {
+                setNotice({ tone: "warning", text: "Merging the rendered tracks…" });
+                void pipeline
+                  .merge(batchId)
+                  .then((output) => {
+                    setNotice({
+                      tone: "success",
+                      text: `Merged album: ${output.split(/[\\/]/).pop() ?? output}`,
+                    });
+                  })
+                  .catch((cause: unknown) => {
+                    setNotice({
+                      tone: "danger",
+                      text:
+                        cause instanceof Error ? cause.message : "Unable to merge this run.",
+                    });
+                  });
+              }}
               onPipelineStart={() => {
                 void pipeline.start();
               }}

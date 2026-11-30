@@ -7,6 +7,7 @@ import {
   enqueuePipelineJobs,
   listQueue,
   retryableJobs,
+  updateQueueJob,
   type PipelineQueueInput,
 } from "../../electron/services/pipeline-queue";
 import {
@@ -335,6 +336,72 @@ describe("pipeline orchestrator", () => {
     await new PipelineRunner(deps).run();
     expect(merges).toHaveLength(1);
     expect(merges[0]).toHaveLength(3);
+    deps.store.close();
+  });
+
+  it("merges a completed batch on demand even when auto-merge is off", async () => {
+    const merges: string[][] = [];
+    const deps = baseDeps({
+      merge: async (inputs, output) => {
+        merges.push([...inputs]);
+        return { output };
+      },
+    });
+    seedBatch(deps, "batch-1", false);
+    const [first, second] = enqueuePipelineJobs(deps.store, [
+      item(),
+      item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+    ]);
+    updateQueueJob(deps.store, first.id, {
+      status: "done",
+      stage: "done",
+      progress: 100,
+      output: path.join(root, "one.mp4"),
+    });
+    updateQueueJob(deps.store, second.id, {
+      status: "done",
+      stage: "done",
+      progress: 100,
+      output: path.join(root, "two.mp4"),
+    });
+
+    const result = await new PipelineRunner(deps).mergeCompleted("batch-1");
+    expect(result.output).toBeTruthy();
+    expect(result.message).toBeNull();
+    expect(merges[0]).toHaveLength(2);
+    expect(deps.store.getBatch("batch-1")?.mergedOutput).toBe(result.output);
+    deps.store.close();
+  });
+
+  it("refuses an explicit merge while a track is still failed", async () => {
+    let mergeCalls = 0;
+    const deps = baseDeps({
+      merge: async (_inputs, output) => {
+        mergeCalls += 1;
+        return { output };
+      },
+    });
+    seedBatch(deps, "batch-1", false);
+    const [first, second] = enqueuePipelineJobs(deps.store, [
+      item(),
+      item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+    ]);
+    updateQueueJob(deps.store, first.id, {
+      status: "done",
+      stage: "done",
+      progress: 100,
+      output: path.join(root, "one.mp4"),
+    });
+    updateQueueJob(deps.store, second.id, {
+      status: "failed",
+      stage: "failed",
+      error: "The batch renderer was closed.",
+    });
+
+    const result = await new PipelineRunner(deps).mergeCompleted("batch-1");
+    expect(result.output).toBe("");
+    expect(result.message).toMatch(/Merge skipped: 1 of 2 renders failed/);
+    expect(mergeCalls).toBe(0);
     deps.store.close();
   });
 

@@ -62,6 +62,7 @@ interface ProgressTableProps {
   onDeleteBatch?: (row: ProgressRow) => void;
   onPipelineCancel?: () => void;
   onPipelineClear?: () => void;
+  onPipelineMerge?: (batchId: string) => void;
   onPipelineRetry?: (batchId: string) => void;
   onPipelineStart?: () => void;
   onPipelineForce?: (request: {
@@ -390,6 +391,7 @@ export function ProgressTable({
   onRetryImage,
   onPipelineCancel,
   onPipelineClear,
+  onPipelineMerge,
   onPipelineRetry,
   onPipelineStart,
   onPipelineForce,
@@ -455,6 +457,27 @@ export function ProgressTable({
   const rowAlbum = menu?.row.album?.trim() ?? "";
   const canRetryImages = Boolean(menu && onRetryImage);
   const menuLocal = menu ? localVideoForRow(menu.row, pipeline) : null;
+  const mergeBatchId = menuLocal?.jobs[0]
+    ? (pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId ?? null)
+    : null;
+  const mergeReady = Boolean(
+    menuLocal &&
+      menuLocal.total > 0 &&
+      menuLocal.done === menuLocal.total &&
+      menuLocal.failed === 0 &&
+      menuLocal.cancelled === 0 &&
+      !menuLocal.running,
+  );
+  const canMerge = Boolean(mergeBatchId && mergeReady && onPipelineMerge);
+  const mergeHint = !menuLocal || menuLocal.total === 0
+    ? "No local render queue for this run."
+    : menuLocal.failed > 0
+      ? "Retry the failed renders before merging."
+      : menuLocal.done < menuLocal.total
+        ? "All tracks must finish rendering before merging."
+        : menuLocal.running
+          ? "Wait for the running render to finish."
+          : undefined;
   const draftFailures = menu?.row.meta.draft_failed_song_ids ?? [];
   const sunoFailures = menu?.row.meta.suno_failed_song_ids ?? [];
   const manualFolder = menu && manualFolderFor ? manualFolderFor(menu.row) : null;
@@ -653,6 +676,16 @@ export function ProgressTable({
             >
               <Icon name="fa-rotate-right" size={11} className="mr-2" />
               Retry failed render
+            </ContextItem>
+            <ContextItem
+              disabled={!canMerge}
+              title={mergeHint}
+              onClick={() =>
+                run(() => onPipelineMerge?.(mergeBatchId ?? ""))
+              }
+            >
+              <Icon name="fa-object-group" size={11} className="mr-2" />
+              {menuLocal?.mergedPath ? "Merge videos again" : "Merge videos"}
             </ContextItem>
             <ContextItem
               disabled={!menuLocal || menuLocal.total === 0 || !onPipelineForce}

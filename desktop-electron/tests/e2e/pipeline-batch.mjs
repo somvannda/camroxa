@@ -352,6 +352,14 @@ try {
   await window.screenshot({ path: path.join(artifacts, "batch-complete.png") });
   step("queue shows done + merged");
 
+  // --- Explicit merge from the row context menu ---------------------------
+  const manualMerge = await window.evaluate(async () =>
+    window.camxora.pipeline.merge("batch-main"),
+  );
+  if (!manualMerge.ok) fail(`pipeline:merge failed: ${JSON.stringify(manualMerge)}`);
+  if (!fs.existsSync(manualMerge.data.output)) fail("Manual merge output is missing");
+  step("manual merge re-merged the batch");
+
   // --- Cancel a third render: no partial file ----------------------------
   const beforeCancel = mp4s(outDir).length;
   const cancelEnqueue = await window.evaluate(

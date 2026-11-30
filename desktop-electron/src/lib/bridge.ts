@@ -164,6 +164,8 @@ export interface CamxoraBridge {
     start(): Promise<IpcResult<{ started: boolean; running: boolean }>>;
     cancel(): Promise<IpcResult<{ cancelled: boolean; batchIds: string[] }>>;
     retry(batchId?: string): Promise<IpcResult<{ enqueued: number; started: boolean }>>;
+    /** Merge every completed track of one batch on demand. */
+    merge(batchId: string): Promise<IpcResult<{ output: string }>>;
     force(request: {
       mode: "force" | "repair" | "single";
       batchId?: string;

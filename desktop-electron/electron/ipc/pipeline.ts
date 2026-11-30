@@ -93,6 +93,7 @@ const deleteExternalSchema = z
   .object({ externalBatchId: z.string().min(1).max(120) })
   .strict();
 const revealSchema = z.object({ path: z.string().min(1).max(4096) }).strict();
+const mergeSchema = z.object({ batchId: z.string().min(1).max(500) }).strict();
 
 function removeQuietly(filePath: string): void {
   try {
@@ -559,6 +560,33 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     }
     notify();
     return ok({ removed });
+  });
+
+  ipcMain.handle("pipeline:merge", async (event, payload: unknown) => {
+    if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    let input: z.infer<typeof mergeSchema>;
+    try {
+      input = mergeSchema.parse(payload);
+    } catch {
+      return fail("INVALID_REQUEST", "The merge request is not valid.");
+    }
+    if (runner.isRunning()) {
+      return fail("PIPELINE_BUSY", "Wait for the running render to finish before merging.");
+    }
+    try {
+      const result = await runner.mergeCompleted(input.batchId);
+      notify();
+      if (!result.output) {
+        return fail("PIPELINE_MERGE_SKIPPED", result.message ?? "Nothing is ready to merge yet.");
+      }
+      lastError = null;
+      return ok({ output: result.output });
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+      logger.error("pipeline merge failed", { batchId: input.batchId, error: lastError });
+      notify();
+      return toError(error);
+    }
   });
 
   ipcMain.handle("pipeline:reveal", (event, payload: unknown) => {

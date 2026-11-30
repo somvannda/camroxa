@@ -511,6 +511,7 @@ async function successWithManualRecovery() {
       "Cancel video render",
       "Continue video render",
       "Retry failed render",
+      "Merge videos",
       "Force regenerate MP4s",
       "Repair missing/broken MP4s",
       "Change run folder & resume",
