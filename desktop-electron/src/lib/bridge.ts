@@ -19,6 +19,7 @@ import type {
   TemplateChangedEvent,
   UpdateCheckResult,
   UpdateOffer,
+  UpdateState,
   VideoTemplateChangedEvent,
   VideoTemplateInfo,
   VizzyBounds,
@@ -124,6 +125,12 @@ export interface CamxoraBridge {
   updates: {
     check(): Promise<IpcResult<UpdateCheckResult>>;
     open(offer: UpdateOffer): Promise<IpcResult<boolean>>;
+    /** Live installer state; null when this build cannot self-update. */
+    state(): Promise<IpcResult<UpdateState | null>>;
+    install(): Promise<IpcResult<boolean>>;
+    /** Ask the feed again after an error or an idle period. */
+    retry(): Promise<IpcResult<boolean>>;
+    onChange(callback: (state: UpdateState) => void): () => void;
   };
   videoTemplates: {
     list(): Promise<IpcResult<VideoTemplateInfo[]>>;

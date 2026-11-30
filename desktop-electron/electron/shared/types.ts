@@ -102,6 +102,29 @@ export interface UpdateCheckResult {
   message?: string;
 }
 
+export type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "ready"
+  | "installing"
+  | "error";
+
+/** Live installer state from the main process (no URLs or paths). */
+export interface UpdateState {
+  phase: UpdatePhase;
+  currentVersion: string;
+  version: string | null;
+  percent: number;
+  transferred: number;
+  total: number;
+  notes?: string;
+  message?: string;
+  /** False in a dev checkout or when the feed is invalid: use the manual link. */
+  supported: boolean;
+}
+
 /** Preferences that belong to this computer, not the account. */
 export interface DevicePreferences {
   ffmpegPath: string;

@@ -14,12 +14,15 @@ import { registerTemplatesIpc } from "./templates";
 import { registerVideoTemplatesIpc } from "./video-templates";
 import { registerVizzyIpc } from "./vizzy";
 import { registerYoutubeIpc } from "./youtube";
+import type { UpdateManager } from "../services/update-manager";
 
 let registered = false;
 
 export interface IpcWindowOptions {
   /** The shell window that owns the durable pipeline queue. */
   getWindow: () => BrowserWindow | null;
+  /** Background installer; absent when this build cannot self-update. */
+  updates?: UpdateManager | null;
 }
 
 export function registerIpc(vizzyHost: VizzyHost, options?: IpcWindowOptions): void {
@@ -32,10 +35,13 @@ export function registerIpc(vizzyHost: VizzyHost, options?: IpcWindowOptions): v
   registerFilesIpc();
   registerPreferencesIpc();
   registerFfmpegIpc();
-  registerUpdatesIpc();
   registerTemplatesIpc();
   registerVideoTemplatesIpc();
   registerVizzyIpc(vizzyHost);
+  registerUpdatesIpc({
+    getWindow: options?.getWindow ?? (() => null),
+    manager: options?.updates ?? null,
+  });
   if (options) {
     registerPipelineIpc({ host: vizzyHost, getWindow: options.getWindow });
     registerDownloadsIpc({ getWindow: options.getWindow });

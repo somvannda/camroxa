@@ -1,6 +1,7 @@
 import logoUrl from "../assets/brand/camxora-logo.svg";
 import { Icon } from "../components/icon";
-import { NotificationsButton, UpdateButton } from "./notifications-button";
+import { NotificationsButton } from "./notifications-button";
+import { UpdateButton } from "../features/updates/update-button";
 
 function windowAction(action: "minimize" | "toggleMaximize" | "close"): void {
   void window.camxora?.window?.[action]?.();

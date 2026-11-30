@@ -7,6 +7,11 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
+publish:
+  provider: generic
+  # electron-updater reads this from app-update.yml; the server generates the
+  # matching latest.yml from the published installer.
+  url: https://api.camxora.com/api/v1/public/desktop-release
 extraResources:
   - from: vizzy-dist
     to: vizzy-dist
