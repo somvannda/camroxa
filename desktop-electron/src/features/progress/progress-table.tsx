@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../components/icon";
 import { Button } from "../../components/button";
@@ -20,10 +20,11 @@ import {
   statusBadgeTone,
   updatedCellText,
   youtubeCellText,
+  type ProgressTone,
 } from "./progress-format";
 import type { ProgressRow } from "./progress-types";
 import type { PipelineSnapshot } from "../../../electron/shared/types";
-import { localVideoForRow } from "./progress-local-video";
+import { localVideoForRow, type LocalVideoSummary } from "./progress-local-video";
 
 const COLUMNS = [
   "Run Date",
@@ -90,6 +91,258 @@ function SkeletonRows() {
     </>
   );
 }
+
+/**
+ * Every value a row paints, resolved once by the parent. Rows are memoised on
+ * these primitives plus the raw row, so a render-progress tick that only moves
+ * one batch does not reconcile the other rows' DOM.
+ */
+interface RowView {
+  rowKey: string;
+  batch: string;
+  album: string;
+  channel: string;
+  role: string | null;
+  stage: string;
+  stageTone: ProgressTone;
+  progressText: string;
+  progressPercent: number;
+  progressTone: ProgressTone;
+  musicPrimary: string;
+  musicSecondary: string | null;
+  imagePrimary: string;
+  imageSecondary: string | null;
+  videoPrimary: string | null;
+  videoSecondary: string | null;
+  mergePrimary: string | null;
+  youtubePrimary: string;
+  youtubeTone: ProgressTone;
+  youtubeUrl: string | null;
+  updatedPrimary: string;
+  updatedTitle: string | null;
+  runDate: string;
+}
+
+function buildRowView(
+  row: ProgressRow,
+  local: LocalVideoSummary,
+  manualMode: boolean,
+): RowView {
+  const music = musicCellText(row);
+  const image = imageCellText(row, manualMode);
+  const video = localVideoState(row);
+  const progress = progressPercent(row);
+  const stageDisplay = localStageDisplay(row, local);
+  const displayProgress =
+    local.total > 0
+      ? {
+          text: local.percent >= 100 ? "100%" : `${local.percent}%`,
+          percent: local.percent,
+        }
+      : progress;
+  const youtube = youtubeCellText(row);
+  const backendUpdated = updatedCellText(row);
+  const updated =
+    local.updatedAt !== null
+      ? {
+          primary: relativeTime(new Date(local.updatedAt).toISOString()),
+          secondary: null,
+          title: new Date(local.updatedAt).toLocaleString(),
+        }
+      : backendUpdated;
+  const channel = channelCellText(row);
+  const role =
+    channel.secondary === "OK"
+      ? "Primary"
+      : channel.secondary === "ALT"
+        ? "Secondary"
+        : channel.secondary;
+  return {
+    rowKey: rowKey(row),
+    batch: row.batch || "",
+    album: row.album ?? "",
+    channel: channel.primary,
+    role,
+    stage: stageDisplay.text,
+    stageTone: stageDisplay.tone,
+    progressText: displayProgress.text,
+    progressPercent: displayProgress.percent,
+    progressTone: statusBadgeTone(row.status),
+    musicPrimary: music.primary,
+    musicSecondary: music.secondary,
+    imagePrimary: image.primary,
+    imageSecondary: image.secondary,
+    videoPrimary: local.videoPrimary ?? video.converter,
+    videoSecondary: local.videoSecondary,
+    mergePrimary: local.mergePrimary ?? video.merge,
+    youtubePrimary: youtube.primary,
+    youtubeTone: youtube.tone,
+    youtubeUrl: youtube.url,
+    updatedPrimary: updated.primary,
+    updatedTitle: updated.title ?? null,
+    runDate: runDateLabel(row.run_date),
+  };
+}
+
+function sameView(left: RowView, right: RowView): boolean {
+  if (left === right) return true;
+  for (const key of Object.keys(left) as Array<keyof RowView>) {
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+interface ProgressRowViewProps {
+  row: ProgressRow;
+  /** Full row content: the context menu reads fields the table does not show. */
+  rowRevision: string;
+  view: RowView;
+  selected: boolean;
+  onSelect: (row: ProgressRow) => void;
+  onOpenExternal: (url: string) => void;
+  onContextMenu: (event: React.MouseEvent, row: ProgressRow) => void;
+  onMenuAt: (x: number, y: number, row: ProgressRow) => void;
+}
+
+const ProgressRowView = memo(
+  function ProgressRowView({
+    row,
+    view,
+    selected,
+    onSelect,
+    onOpenExternal,
+    onContextMenu,
+    onMenuAt,
+  }: ProgressRowViewProps) {
+    return (
+      <TR
+        data-testid="progress-row"
+        data-row-key={view.rowKey}
+        aria-selected={selected}
+        tabIndex={0}
+        className={classNames(
+          "cursor-pointer align-middle focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+          selected && "bg-accent-soft hover:bg-accent-soft",
+        )}
+        onClick={() => onSelect(row)}
+        onContextMenu={(event) => onContextMenu(event, row)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelect(row);
+          }
+          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+            event.preventDefault();
+            const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+            onMenuAt(rect.left + 24, rect.top + 24, row);
+          }
+        }}
+      >
+        <TD className="py-2 font-mono text-meta text-text-primary">
+          {view.runDate}
+          <SubLine>{view.batch || "Not reported"}</SubLine>
+        </TD>
+        <TD className="py-2">
+          <span className="block truncate text-meta text-text-primary">{view.channel}</span>
+          {view.role ? <SubLine>{view.role}</SubLine> : null}
+        </TD>
+        <TD className="py-2">
+          <span className="block truncate text-meta text-text-primary" title={view.album}>
+            {view.album.trim() || "—"}
+          </span>
+        </TD>
+        <TD className="py-2">
+          <Badge tone={view.stageTone}>{view.stage}</Badge>
+        </TD>
+        <TD className="py-2">
+          <div className="flex items-center gap-1.5">
+            <div
+              className="h-1.5 w-12 overflow-hidden rounded-full bg-surface-3"
+              role="progressbar"
+              aria-label="Stage progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={view.progressPercent}
+            >
+              <div
+                className={classNames(
+                  "h-full rounded-full",
+                  view.progressPercent >= 100
+                    ? "bg-success"
+                    : view.progressTone === "danger"
+                      ? "bg-danger"
+                      : "bg-accent",
+                )}
+                style={{ width: `${view.progressPercent}%` }}
+              />
+            </div>
+            <span className="text-caption text-text-secondary text-tabular">
+              {view.progressText}
+            </span>
+          </div>
+        </TD>
+        <TD className="py-2">
+          <span className="block truncate text-meta text-text-primary">{view.musicPrimary}</span>
+          {view.musicSecondary ? <SubLine>{view.musicSecondary}</SubLine> : null}
+        </TD>
+        <TD className="py-2">
+          <span className="block truncate text-meta text-text-primary">{view.imagePrimary}</span>
+          {view.imageSecondary ? <SubLine>{view.imageSecondary}</SubLine> : null}
+        </TD>
+        <TD className="py-2 text-meta" data-testid="progress-video">
+          {view.videoPrimary ? (
+            <>
+              <span className="block truncate">{view.videoPrimary}</span>
+              {view.videoSecondary ? <SubLine>{view.videoSecondary}</SubLine> : null}
+            </>
+          ) : (
+            <span className="block text-text-muted" title={PIPELINE_MISSING}>
+              —
+            </span>
+          )}
+        </TD>
+        <TD className="py-2 text-meta" data-testid="progress-merge">
+          {view.mergePrimary ? (
+            <span className="block truncate">{view.mergePrimary}</span>
+          ) : (
+            <span className="block text-text-muted" title={PIPELINE_MISSING}>
+              —
+            </span>
+          )}
+        </TD>
+        <TD className="py-2">
+          {view.youtubeUrl ? (
+            <button
+              type="button"
+              className="inline-flex max-w-full items-center gap-1 truncate text-meta text-accent hover:text-accent-hover hover:underline"
+              title={view.youtubeUrl}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenExternal(view.youtubeUrl ?? "");
+              }}
+            >
+              <Icon name="fa-arrow-up-right-from-square" size={12} />
+              <span className="truncate">{view.youtubePrimary}</span>
+            </button>
+          ) : (
+            <Badge tone={view.youtubeTone}>{view.youtubePrimary}</Badge>
+          )}
+        </TD>
+        <TD className="py-2 font-mono text-caption text-text-secondary">
+          <span title={view.updatedTitle ?? undefined}>{view.updatedPrimary}</span>
+        </TD>
+      </TR>
+    );
+  },
+  (prev, next) =>
+    prev.selected === next.selected &&
+    prev.rowRevision === next.rowRevision &&
+    prev.onSelect === next.onSelect &&
+    prev.onOpenExternal === next.onOpenExternal &&
+    prev.onContextMenu === next.onContextMenu &&
+    prev.onMenuAt === next.onMenuAt &&
+    sameView(prev.view, next.view),
+);
 
 interface RowMenuState {
   x: number;
@@ -171,19 +424,26 @@ export function ProgressTable({
     };
   }, [menu]);
 
-  const openMenu = (event: React.MouseEvent, row: ProgressRow) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onSelect(row);
-    setMenu({
-      x: Math.min(event.clientX, Math.max(8, window.innerWidth - 316)),
-      y: Math.max(
-        8,
-        Math.min(event.clientY, window.innerHeight - Math.min(560, window.innerHeight - 16)),
-      ),
-      row,
-    });
-  };
+  const openMenu = useCallback(
+    (event: React.MouseEvent, row: ProgressRow) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect(row);
+      setMenu({
+        x: Math.min(event.clientX, Math.max(8, window.innerWidth - 316)),
+        y: Math.max(
+          8,
+          Math.min(event.clientY, window.innerHeight - Math.min(560, window.innerHeight - 16)),
+        ),
+        row,
+      });
+    },
+    [onSelect],
+  );
+
+  const openMenuAt = useCallback((x: number, y: number, row: ProgressRow) => {
+    setMenu({ x, y, row });
+  }, []);
 
   const run = (action: () => void) => {
     setMenu(null);
@@ -273,164 +533,18 @@ export function ProgressTable({
 
             {rows.map((row) => {
               const key = rowKey(row);
-              const selected = key === selectedKey;
-              const music = musicCellText(row);
-              const image = imageCellText(row, manualMode);
-              const video = localVideoState(row);
-              const progress = progressPercent(row);
-              const local = localVideoForRow(row, pipeline);
-              const stageDisplay = localStageDisplay(row, local);
-              const displayStage = stageDisplay.text;
-              const displayStageTone = stageDisplay.tone;
-              const displayProgress =
-                local.total > 0
-                  ? {
-                      text: local.percent >= 100 ? "100%" : `${local.percent}%`,
-                      percent: local.percent,
-                    }
-                  : progress;
-              const videoPrimary = local.videoPrimary ?? video.converter;
-              const videoSecondary = local.videoSecondary;
-              const mergePrimary = local.mergePrimary ?? video.merge;
-              const youtube = youtubeCellText(row);
-              const backendUpdated = updatedCellText(row);
-              const updated =
-                local.updatedAt !== null
-                  ? {
-                      primary: relativeTime(new Date(local.updatedAt).toISOString()),
-                      secondary: null,
-                      title: new Date(local.updatedAt).toLocaleString(),
-                    }
-                  : backendUpdated;
-              const channel = channelCellText(row);
-              const progressTone = statusBadgeTone(row.status);
-              const role =
-                channel.secondary === "OK"
-                  ? "Primary"
-                  : channel.secondary === "ALT"
-                    ? "Secondary"
-                    : channel.secondary;
               return (
-                <TR
+                <ProgressRowView
                   key={key}
-                  data-testid="progress-row"
-                  data-row-key={key}
-                  aria-selected={selected}
-                  tabIndex={0}
-                  className={classNames(
-                    "cursor-pointer align-middle focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-                    selected && "bg-accent-soft hover:bg-accent-soft",
-                  )}
-                  onClick={() => onSelect(row)}
-                  onContextMenu={(event) => openMenu(event, row)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      onSelect(row);
-                    }
-                    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-                      event.preventDefault();
-                      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-                      setMenu({ x: rect.left + 24, y: rect.top + 24, row });
-                    }
-                  }}
-                >
-                  <TD className="py-2 font-mono text-meta text-text-primary">
-                    {runDateLabel(row.run_date)}
-                    <SubLine>{row.batch || "Not reported"}</SubLine>
-                  </TD>
-                  <TD className="py-2">
-                    <span className="block truncate text-meta text-text-primary">
-                      {channel.primary}
-                    </span>
-                    {role ? <SubLine>{role}</SubLine> : null}
-                  </TD>
-                  <TD className="py-2">
-                    <span className="block truncate text-meta text-text-primary" title={row.album ?? ""}>
-                      {row.album?.trim() || "—"}
-                    </span>
-                  </TD>
-                  <TD className="py-2">
-                    <Badge tone={displayStageTone}>{displayStage}</Badge>
-                  </TD>
-                  <TD className="py-2">
-                    <div className="flex items-center gap-1.5">
-                      <div
-                        className="h-1.5 w-12 overflow-hidden rounded-full bg-surface-3"
-                        role="progressbar"
-                        aria-label="Stage progress"
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={displayProgress.percent}
-                      >
-                        <div
-                          className={classNames(
-                            "h-full rounded-full",
-                            displayProgress.percent >= 100
-                              ? "bg-success"
-                              : progressTone === "danger"
-                                ? "bg-danger"
-                                : "bg-accent",
-                          )}
-                          style={{ width: `${displayProgress.percent}%` }}
-                        />
-                      </div>
-                      <span className="text-caption text-text-secondary text-tabular">
-                        {displayProgress.text}
-                      </span>
-                    </div>
-                  </TD>
-                  <TD className="py-2">
-                    <span className="block truncate text-meta text-text-primary">{music.primary}</span>
-                    {music.secondary ? <SubLine>{music.secondary}</SubLine> : null}
-                  </TD>
-                  <TD className="py-2">
-                    <span className="block truncate text-meta text-text-primary">{image.primary}</span>
-                    {image.secondary ? <SubLine>{image.secondary}</SubLine> : null}
-                  </TD>
-                  <TD className="py-2 text-meta" data-testid="progress-video">
-                    {videoPrimary ? (
-                      <>
-                        <span className="block truncate">{videoPrimary}</span>
-                        {videoSecondary ? <SubLine>{videoSecondary}</SubLine> : null}
-                      </>
-                    ) : (
-                      <span className="block text-text-muted" title={PIPELINE_MISSING}>
-                        —
-                      </span>
-                    )}
-                  </TD>
-                  <TD className="py-2 text-meta" data-testid="progress-merge">
-                    {mergePrimary ? (
-                      <span className="block truncate">{mergePrimary}</span>
-                    ) : (
-                      <span className="block text-text-muted" title={PIPELINE_MISSING}>
-                        —
-                      </span>
-                    )}
-                  </TD>
-                  <TD className="py-2">
-                    {youtube.url ? (
-                      <button
-                        type="button"
-                        className="inline-flex max-w-full items-center gap-1 truncate text-meta text-accent hover:text-accent-hover hover:underline"
-                        title={youtube.url}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onOpenExternal(youtube.url ?? "");
-                        }}
-                      >
-                        <Icon name="fa-arrow-up-right-from-square" size={12} />
-                        <span className="truncate">{youtube.primary}</span>
-                      </button>
-                    ) : (
-                      <Badge tone={youtube.tone}>{youtube.primary}</Badge>
-                    )}
-                  </TD>
-                  <TD className="py-2 font-mono text-caption text-text-secondary">
-                    <span title={updated.title ?? undefined}>{updated.primary}</span>
-                  </TD>
-                </TR>
+                  row={row}
+                  rowRevision={JSON.stringify(row)}
+                  view={buildRowView(row, localVideoForRow(row, pipeline), manualMode)}
+                  selected={key === selectedKey}
+                  onSelect={onSelect}
+                  onOpenExternal={onOpenExternal}
+                  onContextMenu={openMenu}
+                  onMenuAt={openMenuAt}
+                />
               );
             })}
           </TBody>

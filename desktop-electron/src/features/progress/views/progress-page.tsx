@@ -135,6 +135,12 @@ export function ProgressPage() {
     }
   }, []);
 
+  /** Stable identity keeps the memoised table rows from re-rendering. */
+  const selectRow = useCallback((row: ProgressRow) => {
+    const key = rowKey(row);
+    setSelectedKey((current) => (current === key ? null : key));
+  }, []);
+
   const syncManual = useCallback(
     async (row: ProgressRow) => {
       const batchId = row.meta.batch_id || row.batch;
@@ -471,10 +477,8 @@ export function ProgressPage() {
               loading={feed.loading}
               selectedKey={selectedRow ? selectedKey : null}
               manualMode={manualMode}
-              onSelect={(row) => setSelectedKey(rowKey(row) === selectedKey ? null : rowKey(row))}
-              onOpenExternal={(url) => {
-                void openExternal(url);
-              }}
+              onSelect={selectRow}
+              onOpenExternal={openExternal}
               onClearFilters={clearFilters}
               pipeline={pipeline.snapshot}
               onOpenFolder={(path) => {

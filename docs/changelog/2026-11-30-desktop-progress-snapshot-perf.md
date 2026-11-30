@@ -46,6 +46,8 @@ Measured on the reporter's data (bundled real modules, read-only copy of the DB)
   - `capFinishedJobs()` keeps every active/failed/cancelled row plus the newest
     `SNAPSHOT_DONE_LIMIT` (200) finished renders, so years of done history are
     not serialised on every poll. The durable queue keeps every row.
+  - `buildSnapshot()` takes the queue, batches and one name map, so the hot path
+    is pure and a regression that reintroduces per-job file reads fails a test.
 - `electron/ipc/pipeline.ts`: `snapshotOf()` reads the queue once, resolves
   template names once via `listVideoTemplates()` (reads only `pipeline.json`),
   and counts batches in one pass. `notify()` uses the new cheap
@@ -68,6 +70,10 @@ Measured on the reporter's data (bundled real modules, read-only copy of the DB)
 - `src/features/progress/use-progress-feed.ts`: while a local render is running
   the remote `/progress` poll uses the 12 s idle cadence even with Active only
   selected; backend rows cannot change from a local render.
+- `src/features/progress/progress-table.tsx`: rows are now `ProgressRowView`,
+  memoised on the resolved cell values plus the raw row (the context menu reads
+  fields the table does not show). Selection and external-open callbacks are
+  stable, so a tick that only moves one batch leaves the other rows' DOM alone.
 
 ## Tests
 
@@ -75,17 +81,21 @@ Measured on the reporter's data (bundled real modules, read-only copy of the DB)
 cd desktop-electron
 npm run typecheck        # clean
 npx eslint <changed files>  # clean
-npx vitest run           # 58 files, 458 tests passed
+npx vitest run           # 58 files, 459 tests passed
+
+node tests/e2e/progress.mjs        # progressPage: ok
+node tests/e2e/progress-retry.mjs  # progressRetry: ok
 ```
 
 `tests/unit/pipeline-snapshot.test.ts` covers the finished-row cap, batch
-count aggregation, batch/job mapping and the default cap.
+count aggregation, batch/job mapping, the pure `buildSnapshot` path (including
+a template that is no longer installed) and the default cap.
 `tests/unit/pipeline-fingerprint.test.ts` covers the snapshot content key used
 to skip no-op renders.
 
 ## Follow-ups
 
-- Memoise the table row itself (or virtualise the body) if large row sets still
-  feel heavy; the data helpers are cached now, the React subtree is not.
 - The hidden render window still competes for the shared GPU process. CPU
   priority is already lowered; GPU priority is not exposed by Electron.
+- Virtualise the table body only if a future row limit well above 200 is
+  exposed; at the API cap of 100 rows the memoised rows are cheap enough.
