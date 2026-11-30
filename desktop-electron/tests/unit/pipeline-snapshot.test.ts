@@ -5,6 +5,7 @@ import {
   SNAPSHOT_DONE_LIMIT,
   batchCounts,
   batchInfoFrom,
+  buildSnapshot,
   capFinishedJobs,
   jobInfoFrom,
 } from "../../electron/services/pipeline-snapshot";
@@ -131,5 +132,52 @@ describe("pipeline snapshot", () => {
       audioName: "1. Song.mp3",
       output: "C:/runs/out/1. Song.mp4",
     });
+  });
+
+  it("builds a snapshot from precomputed names and stays pure", () => {
+    const jobs = [
+      ...Array.from({ length: SNAPSHOT_DONE_LIMIT + 25 }, (_, index) =>
+        job({
+          id: `done-${index}`,
+          batchId: index % 2 === 0 ? "batch-1" : "batch-2",
+          status: "done",
+        }),
+      ),
+      job({ id: "rendering", batchId: "batch-1", status: "rendering", templateId: "neon", progress: 40 }),
+      job({ id: "failed", batchId: "batch-3", status: "failed", templateId: "not-installed" }),
+    ];
+    const batches = [
+      batch(),
+      batch({ batchId: "batch-2" }),
+      batch({ batchId: "batch-3" }),
+    ];
+    const snapshot = buildSnapshot({
+      queue: jobs,
+      batches,
+      templateNames: new Map([
+        ["night-drive", "Night Drive"],
+        ["neon", "Neon"],
+      ]),
+      running: true,
+      error: null,
+    });
+
+    expect(snapshot.running).toBe(true);
+    expect(snapshot.jobs).toHaveLength(SNAPSHOT_DONE_LIMIT + 2);
+    expect(snapshot.jobs.filter((item) => item.status === "done")).toHaveLength(
+      SNAPSHOT_DONE_LIMIT,
+    );
+    expect(snapshot.jobs.find((item) => item.id === "rendering")).toMatchObject({
+      templateName: "Neon",
+      progress: 40,
+    });
+    // A template that is no longer installed falls back to its id.
+    expect(snapshot.jobs.find((item) => item.id === "failed")?.templateName).toBe(
+      "not-installed",
+    );
+    // Batch counts come from the full queue, not from the capped payload.
+    expect(snapshot.batches.find((item) => item.batchId === "batch-1")?.total).toBe(
+      jobs.filter((item) => item.batchId === "batch-1").length,
+    );
   });
 });

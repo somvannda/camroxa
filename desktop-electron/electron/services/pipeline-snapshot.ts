@@ -11,7 +11,12 @@
  */
 import type { PipelineBatchRecord } from "./database";
 import type { PipelineQueueItem } from "./pipeline-queue";
-import type { PipelineBatchInfo, PipelineJobInfo } from "../shared/types";
+import type {
+  PipelineAutoStatus,
+  PipelineBatchInfo,
+  PipelineJobInfo,
+  PipelineSnapshot,
+} from "../shared/types";
 
 /**
  * Finished renders kept in the UI snapshot. The durable queue keeps every row;
@@ -97,6 +102,34 @@ export function batchInfoFrom(
     running: value.running,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+  };
+}
+
+/**
+ * Build the shell snapshot from inputs the IPC layer already read.
+ *
+ * Kept pure (and file-free) so the hot path can be unit-tested: a regression
+ * that starts reading a template per job again must fail a test, not freeze the
+ * app during a render.
+ */
+export function buildSnapshot(input: {
+  queue: PipelineQueueItem[];
+  batches: PipelineBatchRecord[];
+  /** id → display name, resolved once by the caller. */
+  templateNames: ReadonlyMap<string, string>;
+  running: boolean;
+  error: string | null;
+  auto?: PipelineAutoStatus;
+}): PipelineSnapshot {
+  const counts = batchCounts(input.queue);
+  return {
+    running: input.running,
+    jobs: capFinishedJobs(input.queue).map((job) =>
+      jobInfoFrom(job, input.templateNames.get(job.templateId) ?? job.templateId),
+    ),
+    batches: input.batches.map((record) => batchInfoFrom(record, counts.get(record.batchId))),
+    error: input.error,
+    auto: input.auto,
   };
 }
 

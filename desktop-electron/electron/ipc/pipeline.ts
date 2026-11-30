@@ -35,12 +35,7 @@ import {
 } from "../services/pipeline-queue";
 import { uniqueOutputPath } from "../services/pipeline-sources";
 import { enqueuePipelineRequest } from "../services/pipeline-enqueue";
-import {
-  batchCounts,
-  batchInfoFrom,
-  capFinishedJobs,
-  jobInfoFrom,
-} from "../services/pipeline-snapshot";
+import { buildSnapshot } from "../services/pipeline-snapshot";
 import type { Store } from "../services/database";
 import { getStore } from "../services/store";
 import { listVideoTemplates, readVideoTemplate } from "../services/video-templates";
@@ -167,25 +162,19 @@ function snapshotOf(
   error: string | null,
   auto?: PipelineAutoStatus,
 ): PipelineSnapshot {
-  // One queue read, one cheap template-name lookup and one batch-count pass.
-  // This runs on every progress event and poll, so it must stay O(jobs) and
-  // must never read a template's multi-megabyte `template.json` per row.
-  const queue = listQueue(store);
-  const names = new Map(
-    listVideoTemplates(root).map((template) => [template.id, template.name]),
-  );
-  const counts = batchCounts(queue);
-  return {
-    running,
-    jobs: capFinishedJobs(queue).map((job) =>
-      jobInfoFrom(job, names.get(job.templateId) ?? job.templateId),
+  // One queue read and one cheap template-name lookup; `buildSnapshot` then
+  // stays O(jobs) and never reads a template's multi-megabyte `template.json`
+  // per row. This runs on every progress event and poll.
+  return buildSnapshot({
+    queue: listQueue(store),
+    batches: store.listBatches(),
+    templateNames: new Map(
+      listVideoTemplates(root).map((template) => [template.id, template.name]),
     ),
-    batches: store
-      .listBatches()
-      .map((record) => batchInfoFrom(record, counts.get(record.batchId))),
+    running,
     error,
     auto,
-  };
+  });
 }
 
 export interface PipelineIpcOptions {
