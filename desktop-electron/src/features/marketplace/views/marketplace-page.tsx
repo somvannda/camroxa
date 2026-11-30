@@ -107,6 +107,30 @@ export function MarketplacePage() {
     ? (installed.data ?? []).find((template) => template.marketplaceItemId === reinstallItem.id)
     : undefined;
 
+  const showStarters = page === 1 && !search && kind === "all";
+  const catalogItems = catalog.data?.items ?? [];
+  const starters = showStarters ? catalogItems.filter((item) => item.starter) : [];
+  const gridItems =
+    starters.length > 0 ? catalogItems.filter((item) => !item.starter) : catalogItems;
+
+  const renderCard = (item: MarketplaceItem) => (
+    <MarketplaceCard
+      key={item.id}
+      item={item}
+      installed={installedIds.has(item.id)}
+      installing={installingId === item.id}
+      disabled={Boolean(installingId)}
+      updateAvailable={hasUpdate(
+        installedIds.has(item.id)
+          ? { marketplaceVersion: installedVersions.get(item.id) }
+          : undefined,
+        item.version,
+      )}
+      onInstall={() => requestInstall(item)}
+      onOpen={() => setDetailItem(item)}
+    />
+  );
+
   const items = catalog.data?.items ?? [];
   const total = catalog.data?.total ?? 0;
   const size = catalog.data?.page_size ?? 20;
@@ -303,6 +327,21 @@ export function MarketplacePage() {
           </Card>
         ) : (
           <>
+            {starters.length > 0 ? (
+              <section className="mb-5" data-testid="marketplace-starters">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-display text-lg font-semibold tracking-[-0.02em] text-text-primary">
+                    Start here
+                  </h2>
+                  <span className="text-meta text-text-muted">
+                    Picked templates for your first run
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                  {starters.map(renderCard)}
+                </div>
+              </section>
+            ) : null}
             <div
               className={classNames(
                 "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4",
@@ -310,23 +349,7 @@ export function MarketplacePage() {
               )}
               data-testid="marketplace-grid"
             >
-              {items.map((item) => (
-                <MarketplaceCard
-                  key={item.id}
-                  item={item}
-                  installed={installedIds.has(item.id)}
-                  installing={installingId === item.id}
-                  disabled={Boolean(installingId)}
-                  updateAvailable={hasUpdate(
-                    installedIds.has(item.id)
-                      ? { marketplaceVersion: installedVersions.get(item.id) }
-                      : undefined,
-                    item.version,
-                  )}
-                  onInstall={() => requestInstall(item)}
-                  onOpen={() => setDetailItem(item)}
-                />
-              ))}
+              {gridItems.map(renderCard)}
             </div>
 
             <div className="flex items-center justify-end gap-3">

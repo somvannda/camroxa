@@ -8,6 +8,8 @@ export interface MarketplaceItem {
   tags: string[];
   status: string;
   price: number;
+  /** Catalog pin: shown in the "Start here" row. */
+  starter?: boolean;
   preview_url: string;
   created_at: string;
   /** Optional schema hints; the catalog does not always send them. */

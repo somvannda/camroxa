@@ -39,6 +39,7 @@ class MarketplaceItemRecord:
     created_at: datetime
     updated_at: datetime
     price: float = 0.0
+    is_starter: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -61,7 +62,7 @@ class AsyncPGPool(Protocol):
 
 _SELECT_COLS = (
     "id, name, description, version, author, kind, tags, status, "
-    "zip_path, preview_path, price, created_at, updated_at"
+    "zip_path, preview_path, price, is_starter, created_at, updated_at"
 )
 
 
@@ -283,6 +284,7 @@ def _row_to_record(row: Any) -> MarketplaceItemRecord:
         zip_path=row["zip_path"],
         preview_path=row["preview_path"],
         price=float(row["price"]),
+        is_starter=bool(row["is_starter"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )

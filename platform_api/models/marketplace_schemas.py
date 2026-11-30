@@ -37,6 +37,7 @@ class MarketplaceItemResponse(BaseModel):
     tags: list[str]
     status: str
     preview_url: str
+    starter: bool = False
     created_at: datetime
 
 
