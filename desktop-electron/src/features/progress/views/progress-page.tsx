@@ -495,6 +495,9 @@ export function ProgressPage() {
               onPipelineCancel={() => {
                 void pipeline.cancel();
               }}
+              onPipelineClear={() => {
+                void pipeline.clear();
+              }}
               onPipelineStart={() => {
                 void pipeline.start();
               }}

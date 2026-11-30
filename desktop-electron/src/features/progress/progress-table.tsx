@@ -60,6 +60,7 @@ interface ProgressTableProps {
   onUpload?: (row: ProgressRow) => void;
   onDeleteBatch?: (row: ProgressRow) => void;
   onPipelineCancel?: () => void;
+  onPipelineClear?: () => void;
   onPipelineRetry?: (batchId: string) => void;
   onPipelineStart?: () => void;
   onPipelineForce?: (request: {
@@ -135,6 +136,7 @@ export function ProgressTable({
   onCopy,
   onRetryImage,
   onPipelineCancel,
+  onPipelineClear,
   onPipelineRetry,
   onPipelineStart,
   onPipelineForce,
@@ -211,9 +213,24 @@ export function ProgressTable({
             run-folder, copy and upload actions.
           </p>
         </div>
-        <span className="font-mono text-caption text-text-muted">
-          {loading ? "Loading" : null}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="font-mono text-caption text-text-muted">
+            {loading ? "Loading" : null}
+          </span>
+          {onPipelineClear &&
+          pipeline &&
+          !pipeline.running &&
+          pipeline.jobs.some((job) => job.status === "done" || job.status === "cancelled") ? (
+            <Button
+              variant="ghost"
+              className="h-7 px-2"
+              onClick={onPipelineClear}
+              data-testid="pipeline-clear"
+            >
+              Clear finished
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <div className="max-h-[560px] overflow-auto">
