@@ -478,3 +478,11 @@ shell chunk is ~333 kB (103 kB gzip).
   production `b194f1f6b41f7c3daa5fcd14a5988062466eeb31f6f532dbab6f51b678226833`, sandbox
   `40d08b39584f96a9824be2bf4dce870c88ad7c91c76ed172e31891ad58ff113a`. Sandbox platform_api was also
   redeployed to e350134 (alembic 213, history 0.8-1.0 s) so both environments match.
+
+- Desktop 2.0.5 (2026-11-30, 3fbd5ca): Marketplace opens with a pinned "Start here" row. The pin is
+  server-side (`marketplace_items.is_starter`, migration 214, exposed as `starter` in the catalog
+  response) and currently marks Bass Drive, Night Drive and Beattok, so the curation can change
+  without a new installer. The row only appears on the unfiltered first page; the rest of the
+  catalog stays in the normal grid. Installer hashes: production
+  `db25c6a545edc2b374e0e6d50334d93c9e526ad6a0a3698c07d1ac30b06b57b5`, sandbox
+  `aad860c8c48f949b63fba82e335f9e5fd37bde6253b7a89f35b02876c4aa807f`.
