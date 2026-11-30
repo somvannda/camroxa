@@ -441,6 +441,14 @@ export class Store {
     this.db.prepare("DELETE FROM pipeline_jobs WHERE id = ?").run(id);
   }
 
+  /** Batch of the newest queue row; cheap enough for the progress notifier. */
+  latestJobBatchId(): string | null {
+    const row = this.db
+      .prepare("SELECT batch_id FROM pipeline_jobs ORDER BY created_at DESC LIMIT 1")
+      .get() as { batch_id?: unknown } | undefined;
+    return row?.batch_id == null ? null : String(row.batch_id);
+  }
+
   listJobs(): PipelineJobRecord[] {
     const rows = this.db.prepare("SELECT * FROM pipeline_jobs ORDER BY created_at DESC").all();
     return (rows as Array<Record<string, unknown>>).map((row) => ({

@@ -35,16 +35,20 @@ import {
 } from "../services/pipeline-queue";
 import { uniqueOutputPath } from "../services/pipeline-sources";
 import { enqueuePipelineRequest } from "../services/pipeline-enqueue";
+import {
+  batchCounts,
+  batchInfoFrom,
+  capFinishedJobs,
+  jobInfoFrom,
+} from "../services/pipeline-snapshot";
 import type { Store } from "../services/database";
 import { getStore } from "../services/store";
-import { readVideoTemplate } from "../services/video-templates";
+import { listVideoTemplates, readVideoTemplate } from "../services/video-templates";
 import {
   fail,
   ok,
   type PipelineAutoStatus,
-  type PipelineBatchInfo,
   type PipelineEnqueueResult,
-  type PipelineJobInfo,
   type PipelineSnapshot,
 } from "../shared/types";
 import { toError } from "./errors";
@@ -156,37 +160,6 @@ function removeAllMp4(directory: string): void {
   }
 }
 
-function templateNameOf(root: string, id: string): string {
-  try {
-    return readVideoTemplate(root, id).name;
-  } catch {
-    return id;
-  }
-}
-
-function batchInfo(store: Store, batchId: string): PipelineBatchInfo | null {
-  const record = store.getBatch(batchId);
-  if (!record) return null;
-  const jobs = jobsForBatch(store, batchId);
-  return {
-    batchId,
-    outputDir: record.outputDir,
-    merge: record.merge,
-    mergedOutput: record.mergedOutput,
-    status: record.status as PipelineBatchInfo["status"],
-    error: record.error,
-    total: jobs.length,
-    done: jobs.filter((job) => job.status === "done").length,
-    failed: jobs.filter((job) => job.status === "failed").length,
-    cancelled: jobs.filter((job) => job.status === "cancelled").length,
-    running: jobs.some(
-      (job) => job.status === "queued" || job.status === "rendering" || job.status === "encoding",
-    ),
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  };
-}
-
 function snapshotOf(
   store: Store,
   root: string,
@@ -194,37 +167,25 @@ function snapshotOf(
   error: string | null,
   auto?: PipelineAutoStatus,
 ): PipelineSnapshot {
-  const jobs: PipelineJobInfo[] = listQueue(store).map((job) => ({
-    id: job.id,
-    batchId: job.batchId,
-    branch: job.branch,
-    templateId: job.templateId,
-    templateName: templateNameOf(root, job.templateId),
-    audioPath: job.audioPath,
-    audioName: path.basename(job.audioPath),
-    title: job.title,
-    artist: job.artist,
-    album: job.album,
-    outputDir: job.outputDir,
-    backgroundPath: job.backgroundPath,
-    status: job.status,
-    stage: job.stage,
-    progress: job.progress,
-    error: job.error,
-    output: job.output,
-    startedAt: job.startedAt,
-    elapsedMs: job.elapsedMs,
-    durationSec: job.durationSec,
-    frames: job.frames,
-    merge: job.merge,
-    createdAt: job.createdAt,
-    updatedAt: job.updatedAt,
-  }));
-  const batches = store
-    .listBatches()
-    .map((record) => batchInfo(store, record.batchId))
-    .filter((batch): batch is PipelineBatchInfo => batch !== null);
-  return { running, jobs, batches, error, auto };
+  // One queue read, one cheap template-name lookup and one batch-count pass.
+  // This runs on every progress event and poll, so it must stay O(jobs) and
+  // must never read a template's multi-megabyte `template.json` per row.
+  const queue = listQueue(store);
+  const names = new Map(
+    listVideoTemplates(root).map((template) => [template.id, template.name]),
+  );
+  const counts = batchCounts(queue);
+  return {
+    running,
+    jobs: capFinishedJobs(queue).map((job) =>
+      jobInfoFrom(job, names.get(job.templateId) ?? job.templateId),
+    ),
+    batches: store
+      .listBatches()
+      .map((record) => batchInfoFrom(record, counts.get(record.batchId))),
+    error,
+    auto,
+  };
 }
 
 export interface PipelineIpcOptions {
@@ -255,7 +216,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       notifyTimer = null;
       const window = getShellWindow();
       if (!window || window.webContents.isDestroyed()) return;
-      const batchId = listQueue(store)[0]?.batchId ?? "";
+      const batchId = store.latestJobBatchId() ?? "";
       window.webContents.send("pipeline:changed", { batchId, reason: "progress" });
     }, 150);
   };
