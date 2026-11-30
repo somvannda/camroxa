@@ -524,3 +524,10 @@ shell chunk is ~333 kB (103 kB gzip).
   deepseek-v4-flash 10/20 albums, 54/100 titles, 34 lines / 346 words at 10.8 s; deepseek-v4-pro
   11/20 albums, 76/100 titles, 53 lines / 1,439 words (verbose) at 27 s per call. Recommendation:
   SLAI sol for album+title+lyrics; keep DeepSeek as fallback.
+
+- Routing switched to SLAI gpt-5.6-sol (2026-11-30): album, title and lyric assignments plus the
+  text fallback head now point at slai/gpt-5.6-sol on production and sandbox. Probes after the
+  switch: album 2.4 s JSON, full lyrics 9.0-9.9 s (777-906 chars). The experiment matrix completed
+  every model at 220 rows / 0 failures; SLAI sol is the best on uniqueness (20/20 albums, 89/100
+  titles, 0 near-duplicate lyric pairs). Simple mode still hands the description to Suno for the
+  title/lyrics; switching it to AI-written lyrics (Suno only singing) is a separate product decision.
