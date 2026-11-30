@@ -11,11 +11,11 @@ describe("updates", () => {
   it("accepts a newer manifest and rejects old or invalid ones", () => {
     expect(
       parseUpdateManifest(
-        { version: "2.0.1", mandatory: true, notes: "Security fix", url: "https://example.com/a.exe" },
-        "2.0.0",
+        { version: "2.0.3", mandatory: true, notes: "Security fix", url: "https://example.com/a.exe" },
+        "2.0.2",
       ),
     ).toEqual({
-      version: "2.0.1",
+      version: "2.0.3",
       mandatory: true,
       notes: "Security fix",
       url: "https://example.com/a.exe",
@@ -26,23 +26,30 @@ describe("updates", () => {
     expect(parseUpdateManifest({}, "2.0.0")).toBeNull();
   });
 
+  it("never hard-gates the 1.7.1 line or pre-2.0.2 builds", () => {
+    const manifest = { version: "2.0.6", mandatory: true };
+    expect(parseUpdateManifest(manifest, "1.7.1")?.mandatory).toBe(false);
+    expect(parseUpdateManifest(manifest, "2.0.1")?.mandatory).toBe(false);
+    expect(parseUpdateManifest(manifest, "2.0.2")?.mandatory).toBe(true);
+  });
+
   it("accepts the public desktop-release payload fields", () => {
     expect(
       parseUpdateManifest(
         {
-          version: "2.0.1",
+          version: "2.0.6",
           mandatory: true,
           release_notes: "Installer fix",
-          download_url: "https://downloads.camxora.com/Camxora-2.0.1-setup.exe",
+          download_url: "https://downloads.camxora.com/Camxora-2.0.6-setup.exe",
           published_at: "2026-11-19T00:00:00Z",
         },
-        "2.0.0",
+        "2.0.2",
       ),
     ).toEqual({
-      version: "2.0.1",
+      version: "2.0.6",
       mandatory: true,
       notes: "Installer fix",
-      url: "https://downloads.camxora.com/Camxora-2.0.1-setup.exe",
+      url: "https://downloads.camxora.com/Camxora-2.0.6-setup.exe",
       publishedAt: "2026-11-19T00:00:00Z",
     });
   });

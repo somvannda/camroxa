@@ -135,6 +135,14 @@ const bridge = {
   updates: {
     check: () => invoke("updates:check"),
     open: (offer: unknown) => invoke("updates:open", offer),
+    state: () => invoke("updates:state"),
+    install: () => invoke("updates:install"),
+    retry: () => invoke("updates:retry"),
+    onChange: (callback: (state: unknown) => void) => {
+      const listener = (_event: unknown, state: unknown) => callback(state);
+      ipcRenderer.on("updates:changed", listener);
+      return () => ipcRenderer.removeListener("updates:changed", listener);
+    },
   },
   vizzy: {
     attach: (bounds: unknown) => invoke("vizzy:attach", bounds),

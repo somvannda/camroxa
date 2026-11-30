@@ -9,6 +9,7 @@ import { ensureAppDirs, getAppPaths } from "./services/paths";
 import { resolveLibraryRoot } from "./services/vizzy-library";
 import { closeStore, initStore } from "./services/store";
 import { seedStarterTemplates } from "./services/starter-templates";
+import { UpdateManager } from "./services/update-manager";
 import { migrateTemplateExportBitrates } from "./services/video-templates";
 import { APP_NAME, APP_VERSION, USER_DATA_FOLDER } from "./shared/version";
 import { VizzyHost } from "./vizzy-host/host";
@@ -23,6 +24,16 @@ registerHostSchemes();
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 let mainWindow: BrowserWindow | null = null;
 let vizzyHost: VizzyHost | null = null;
+
+const updates = new UpdateManager({
+  isPackaged: app.isPackaged,
+  force: process.env.CAMXORA_UPDATER === "1",
+  feedUrl: process.env.CAMXORA_UPDATE_FEED_URL,
+  allowHttp: process.env.CAMXORA_UPDATE_ALLOW_HTTP === "1",
+  initialDelayMs: process.env.CAMXORA_UPDATER_INITIAL_DELAY_MS
+    ? Number(process.env.CAMXORA_UPDATER_INITIAL_DELAY_MS)
+    : undefined,
+});
 
 /** `vizzy-dist/` next to the app bundle, or inside the packaged resources. */
 function vizzyBundleRoot(): string {
@@ -171,13 +182,14 @@ app.whenReady().then(() => {
     },
   });
 
-  registerIpc(vizzyHost, { getWindow: () => mainWindow });
+  registerIpc(vizzyHost, { getWindow: () => mainWindow, updates });
 
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(permission === "notifications");
   });
 
   mainWindow = createWindow();
+  void updates.start();
   logger.info("app ready", {
     version: APP_VERSION,
     build: process.env.CAMXORA_BUILD_ID ?? "",
@@ -203,6 +215,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   // Abort live downloads and delete their partial files before the store closes.
+  updates.dispose();
   stopDownloadCoordinator();
   vizzyHost?.dispose();
   closeStore();

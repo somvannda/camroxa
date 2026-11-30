@@ -1,21 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { Icon } from "../components/icon";
 import { ToastHistoryList, useToastStore } from "../components/toast";
 import { useVizzyObscure } from "../features/vizzy/vizzy-obscure";
-import type { UpdateCheckResult, UpdateOffer } from "../../electron/shared/types";
-
-async function checkForUpdate(): Promise<UpdateCheckResult> {
-  if (!window.camxora?.updates) return { currentVersion: "", offer: null };
-  const result = await window.camxora.updates.check();
-  return result.ok ? result.data : { currentVersion: "", offer: null };
-}
-
-async function openOffer(offer: UpdateOffer): Promise<void> {
-  if (!window.camxora?.updates) return;
-  await window.camxora.updates.open(offer);
-}
 
 export function NotificationsButton() {
   const open = useToastStore((state) => state.panelOpen);
@@ -107,33 +94,5 @@ export function NotificationsButton() {
         </>
       ) : null}
     </div>
-  );
-}
-
-export function UpdateButton() {
-  const check = useQuery<UpdateCheckResult>({
-    queryKey: ["update-check"],
-    queryFn: checkForUpdate,
-    retry: 0,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-  });
-  const offer = check.data?.offer ?? null;
-
-  // Python-desktop parity: the control only exists when an update is waiting.
-  if (!offer) return null;
-
-  return (
-    <button
-      type="button"
-      className="relative flex h-7 w-8 items-center justify-center rounded-[6px] text-accent hover:bg-surface-hover"
-      aria-label={`Update ${offer.version} available`}
-      title={`Camxora ${offer.version} is available`}
-      data-testid="update-button"
-      onClick={() => void openOffer(offer)}
-    >
-      <Icon name="fa-download" size={13} />
-      <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-    </button>
   );
 }

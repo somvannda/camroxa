@@ -61,6 +61,10 @@ export async function runPipelineQueue(deps: PipelineRunnerDeps): Promise<Pipeli
     merged: [],
   };
   const outputsByBatch = new Map<string, string[]>();
+  // Every batch this pass touched, even one whose only item failed. The merge
+  // implementation decides from the full durable queue whether the album is
+  // complete; deciding here from this pass's outputs merged partial albums.
+  const touchedBatches = new Set<string>();
 
   for (;;) {
     if (deps.shouldStop?.()) {
@@ -69,6 +73,7 @@ export async function runPipelineQueue(deps: PipelineRunnerDeps): Promise<Pipeli
     }
     const job = nextQueuedJob(deps.store);
     if (!job) break;
+    touchedBatches.add(job.batchId);
 
     const startedAt = Date.now();
     updateQueueJob(deps.store, job.id, {
@@ -133,10 +138,9 @@ export async function runPipelineQueue(deps: PipelineRunnerDeps): Promise<Pipeli
   }
 
   if (deps.merge) {
-    for (const [batchId, outputs] of outputsByBatch) {
-      if (outputs.length < 2) continue;
+    for (const batchId of touchedBatches) {
       if (deps.shouldMerge && !deps.shouldMerge(batchId)) continue;
-      const result = await deps.merge(outputs, batchId);
+      const result = await deps.merge(outputsByBatch.get(batchId) ?? [], batchId);
       if (result.output) summary.merged.push({ batchId, output: result.output });
     }
   }

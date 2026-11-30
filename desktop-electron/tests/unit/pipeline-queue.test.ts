@@ -6,7 +6,7 @@ import {
   listQueue,
   nextQueuedJob,
   reconcileInterruptedJobs,
-  retryableJobs,
+  requeueInterruptedFailures,
   updateQueueJob,
   type PipelineQueueInput,
 } from "../../electron/services/pipeline-queue";
@@ -51,7 +51,10 @@ describe("pipeline queue", () => {
     updateQueueJob(store, first[0].id, { status: "failed", stage: "render", error: "boom" });
     const retry = enqueuePipelineJobs(store, [item()]);
     expect(retry).toHaveLength(1);
-    expect(retry[0].id).not.toBe(first[0].id);
+    // Re-queued in place: a second row would keep the batch "failed" forever.
+    expect(retry[0].id).toBe(first[0].id);
+    expect(listQueue(store)).toHaveLength(1);
+    expect(listQueue(store)[0]).toMatchObject({ status: "queued", error: null });
     store.close();
   });
 
@@ -140,11 +143,35 @@ describe("pipeline queue", () => {
     const recovered = reconcileInterruptedJobs(store);
     expect(recovered).toBe(1);
     const row = listQueue(store)[0];
-    expect(row.status).toBe("failed");
-    expect(row.error).toMatch(/app closed/i);
-    expect(store.getBatch("batch-1")?.status).toBe("failed");
-    // A reconciled row is retryable again.
-    expect(retryableJobs(store, "batch-1")).toHaveLength(1);
+    // Resume instead of losing a 5-20 minute render on a restart.
+    expect(row.status).toBe("queued");
+    expect(row.error).toMatch(/resumed after the app closed/i);
+    expect(store.getBatch("batch-1")?.status).toBe("idle");
+    store.close();
+  });
+
+  it("auto-retries failures caused by closing the app, but not real errors", () => {
+    const store = createDatabase(":memory:");
+    const [interrupted] = enqueuePipelineJobs(store, [item()]);
+    updateQueueJob(store, interrupted.id, {
+      status: "failed",
+      stage: "failed",
+      error: "The batch renderer was closed.",
+    });
+    expect(requeueInterruptedFailures(store)).toBe(1);
+    const row = listQueue(store)[0];
+    expect(row.status).toBe("queued");
+    expect(row.error).toMatch(/^Auto-retry:/);
+    // Already queued: a second pass must not duplicate work.
+    expect(requeueInterruptedFailures(store)).toBe(0);
+
+    updateQueueJob(store, interrupted.id, {
+      status: "failed",
+      stage: "failed",
+      error: "The render is not a valid video (no video stream).",
+    });
+    expect(requeueInterruptedFailures(store)).toBe(0);
+    expect(listQueue(store)[0].status).toBe("failed");
     store.close();
   });
 });

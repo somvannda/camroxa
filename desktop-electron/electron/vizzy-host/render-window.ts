@@ -33,7 +33,9 @@ export const VIZZY_RENDER_PARTITION = "vizzy-render";
 
 const READY_TIMEOUT_MS = 90_000;
 const READY_POLL_MS = 120;
-const ACK_TIMEOUT_MS = 30_000;
+// Opening a multi-megabyte project + audio in the hidden editor can exceed the
+// old 30 s budget on a busy machine; the export itself is unaffected.
+const ACK_TIMEOUT_MS = 90_000;
 const AUDIO_ACK_TIMEOUT_MS = 180_000;
 
 const VIZZY_ORIGIN = new URL(VIZZY_INDEX_URL).origin;

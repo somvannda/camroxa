@@ -430,8 +430,10 @@ try {
     400,
   );
   const retriedJobs = retriedDone.jobs.filter((item) => item.batchId === "batch-cancel");
-  if (retriedJobs.length !== 2) {
-    fail(`Retry must add one row, got ${JSON.stringify(retriedJobs.map((job) => job.status))}`);
+  // Retry now re-queues the failed/cancelled row in place: a second row kept
+  // the batch looking failed after the retry and blocked the album merge.
+  if (retriedJobs.length !== 1 || retriedJobs[0]?.status !== "done") {
+    fail(`Retry must re-queue the same row, got ${JSON.stringify(retriedJobs.map((job) => job.status))}`);
   }
   if (mp4s(outDir).length !== beforeCancel + 1) {
     fail(`Retry must produce exactly one new file, got ${JSON.stringify(mp4s(outDir))}`);
