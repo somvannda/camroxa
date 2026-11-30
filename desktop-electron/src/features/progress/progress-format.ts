@@ -35,6 +35,18 @@ const ACTIVE_HIDDEN_STAGES = new Set(["done", "completed"]);
 const CONVERTER_STAGES = new Set(["converter", "export"]);
 const MERGER_STAGES = new Set(["merger", "merge"]);
 
+/**
+ * Building an `Intl.DateTimeFormat` is comparatively expensive and the Updated
+ * cell formats one timestamp per row on every render, so keep one formatter.
+ */
+const ABSOLUTE_TIME_FORMAT = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 export function todayYmd(now: Date = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, "0");
@@ -552,13 +564,7 @@ export function formatAbsoluteTime(value: string | null | undefined): string | n
   if (!value) return null;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(parsed);
+  return ABSOLUTE_TIME_FORMAT.format(parsed);
 }
 
 export function relativeTime(value: string | null | undefined, now = Date.now()): string {
