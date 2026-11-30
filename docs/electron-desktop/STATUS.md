@@ -500,3 +500,14 @@ shell chunk is ~333 kB (103 kB gzip).
   2.0.5 installer over it. Result: installer exit 0, `C:\Program Files\Camxora` removed, no HKLM
   Camxora uninstall key left, and `Camxora 2.0.5` registered per user with its exe present. This
   replaces the earlier stub-key verification with the actual Inno uninstaller + NSIS handoff.
+
+- Desktop 2.0.6 (2026-11-30, 8580b13): Progress no longer freezes the window while a video renders.
+  `pipeline:list` rebuilt the whole queue on every progress event and resolved each job's template
+  name by re-reading the template's multi-megabyte `template.json`; on the reporter's 512-row queue
+  that blocked Electron's main process for 5-6.9 s per refresh. The snapshot is now one queue read,
+  one `pipeline.json` name lookup and one batch-count pass (median 4.5 ms over real IPC on that
+  database); finished history is capped at 200 rows with a **Clear finished** action, table rows are
+  memoised, exporter progress is throttled to 10 Hz, and the remote `/progress` poll drops to the
+  idle cadence while rendering. Local Windows installer built and smoke-tested (`packaged-smoke`:
+  version 2.0.6, production env, sign-in screen); **not published**. sha256
+  `64085b24155f825933ef472ee03077a03d8165a7bc392a3a2169f18d6e4d970f`.
