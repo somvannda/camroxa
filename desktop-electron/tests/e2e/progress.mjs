@@ -700,17 +700,36 @@ async function successWithManualRecovery() {
     assert((await rowsLocator.count()) === 7, "Limit 25 must keep all seven rows");
     await chooseOption(page, '[data-testid="progress-limit"]', "50");
 
-    // PG-T1/PG-07: an invalid range blocks the request.
+    // PG-T1/PG-07: an incomplete range blocks the request.
     const beforeInvalid = progressRequests;
-    await page.locator('[data-testid="progress-to"]').fill("2026-11-18");
-    await page.locator('[data-testid="progress-from"]').fill("2026-11-20");
+    await page.locator('[data-testid="progress-from"]').fill("");
     await page.locator('[data-testid="progress-range-error"]').waitFor();
     await page.waitForTimeout(700);
-    assert(progressRequests === beforeInvalid, "Invalid range must not fetch");
+    assert(progressRequests === beforeInvalid, "Incomplete range must not fetch");
     assert(
       await page.locator('[data-testid="progress-refresh"]').isDisabled(),
-      "Refresh must be disabled for an invalid range",
+      "Refresh must be disabled for an incomplete range",
     );
+
+    // PG-07: an inverted range pulls the other endpoint along instead of
+    // dead-ending (From was previously capped at To, which disabled every
+    // future day in the calendar).
+    await page.locator('[data-testid="progress-to"]').fill("2026-11-18");
+    await page.locator('[data-testid="progress-from"]').fill("2026-11-20");
+    await page.waitForTimeout(400);
+    assert(
+      (await page.locator('[data-testid="progress-to"]').inputValue()) === "2026-11-20",
+      "From past To must drag To along",
+    );
+    assert(
+      (await page.locator('[data-testid="progress-range-error"]').count()) === 0,
+      "An inverted range must be corrected, not reported",
+    );
+    assert(
+      !(await page.locator('[data-testid="progress-refresh"]').isDisabled()),
+      "Refresh must stay enabled for a corrected range",
+    );
+
     await page.locator('[data-testid="progress-from"]').fill("2026-11-18");
     await page.locator('[data-testid="progress-to"]').fill("2026-11-19");
     await page.waitForTimeout(400);
