@@ -58,8 +58,14 @@ export function ProgressPage() {
   const [deleting, setDeleting] = useState(false);
   const [syncingBatch, setSyncingBatch] = useState<string | null>(null);
 
-  const feed = useProgressFeed({ from, to, activeOnly, limit });
   const pipeline = useVideoPipeline();
+  const feed = useProgressFeed({
+    from,
+    to,
+    activeOnly,
+    limit,
+    renderRunning: pipeline.snapshot?.running === true,
+  });
   const downloadsFeed = useDownloadQueue();
   const sourceMode = feed.settings?.imageSourceMode ?? feed.settings?.image_source_mode;
   const manualMode = String(sourceMode ?? "").toLowerCase() === "manual";

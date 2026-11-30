@@ -65,6 +65,9 @@ Measured on the reporter's data (bundled real modules, read-only copy of the DB)
 - `electron/vizzy-host/export-session.ts`: exporter progress reaches the shell at
   most every 100 ms (plus stage changes and the final frame) instead of one IPC
   message per encoded frame.
+- `src/features/progress/use-progress-feed.ts`: while a local render is running
+  the remote `/progress` poll uses the 12 s idle cadence even with Active only
+  selected; backend rows cannot change from a local render.
 
 ## Tests
 
@@ -84,7 +87,5 @@ to skip no-op renders.
 
 - Memoise the table row itself (or virtualise the body) if large row sets still
   feel heavy; the data helpers are cached now, the React subtree is not.
-- Consider downshifting the remote `/progress` poll while the local pipeline is
-  running; backend rows cannot change from a local render.
 - The hidden render window still competes for the shared GPU process. CPU
   priority is already lowered; GPU priority is not exposed by Electron.
