@@ -31,6 +31,7 @@ import {
   listQueue,
   updateQueueJob,
   reconcileInterruptedJobs,
+  requeueInterruptedFailures,
   retryableJobs,
 } from "../services/pipeline-queue";
 import { uniqueOutputPath } from "../services/pipeline-sources";
@@ -195,9 +196,12 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
   let lastError: string | null = null;
   let notifyTimer: NodeJS.Timeout | null = null;
 
-  // A restart cannot still be rendering: reconcile before the shell can read.
+  // A restart cannot still be rendering: requeue the in-flight rows and any
+  // render that previously failed only because the app/renderer was closed.
   const reconciled = reconcileInterruptedJobs(store);
-  if (reconciled > 0) logger.warn("pipeline recovered interrupted renders", { rows: reconciled });
+  if (reconciled > 0) logger.warn("pipeline resumed interrupted renders", { rows: reconciled });
+  const autoRetried = requeueInterruptedFailures(store);
+  if (autoRetried > 0) logger.warn("pipeline auto-retried interrupted renders", { rows: autoRetried });
 
   const notify = (): void => {
     if (notifyTimer) return;
