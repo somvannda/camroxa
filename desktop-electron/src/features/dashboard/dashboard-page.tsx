@@ -41,7 +41,9 @@ export function DashboardPage() {
       />
 
       <div className="space-y-4 p-5">
-        {query.isError ? <DashboardErrorBanner /> : null}
+        {query.isError ? (
+          <DashboardErrorBanner onRetry={() => void query.refetch()} />
+        ) : null}
 
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           {kpis.map((item) => (

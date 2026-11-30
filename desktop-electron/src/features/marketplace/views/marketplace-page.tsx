@@ -7,6 +7,7 @@ import { Dialog, DialogClose, DialogContent } from "../../../components/dialog";
 import { PageHeader } from "../../../components/page-header";
 import { Badge, StatusDot } from "../../../components/status";
 import { toast } from "../../../components/toast";
+import { useErrorToast } from "../../../components/use-error-toast";
 import { classNames, formatCount } from "../../../lib/format";
 import { errorMessage } from "../../../lib/api";
 import { MarketplaceCard, MarketplacePreview } from "../marketplace-card";
@@ -138,6 +139,21 @@ export function MarketplacePage() {
   const loading = catalog.isLoading && !catalog.data;
   const stale = catalog.isError && Boolean(catalog.data);
   const failed = catalog.isError && !catalog.data;
+
+  useErrorToast(
+    catalog.isError ? `${LOAD_ERROR} ${errorMessage(catalog.error)}` : null,
+    {
+      key: "marketplace-load",
+      action: { label: "Retry", onClick: () => void catalog.refetch() },
+    },
+  );
+  useEffect(() => {
+    if (!installError) return;
+    toast(installError.message, "danger", 6_000, {
+      key: `marketplace-install:${installError.itemId}`,
+    });
+    setInstallError(null);
+  }, [installError]);
   const filtered = kind !== "all" || Boolean(search);
 
   const invalidate = async () => {
@@ -265,40 +281,6 @@ export function MarketplacePage() {
           </Button>
         </div>
 
-        {failed || installError ? (
-          <Card className="border-danger/30 bg-danger-soft px-4 py-3" role="alert">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                {failed ? (
-                  <>
-                    <p className="text-body font-medium text-danger">{LOAD_ERROR}</p>
-                    <p className="mt-1 text-meta text-text-secondary">
-                      {errorMessage(catalog.error)}
-                    </p>
-                  </>
-                ) : null}
-                {installError ? (
-                  <p className={failed ? "mt-2 text-body text-danger" : "text-body text-danger"}>
-                    {installError.message}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {failed ? (
-                  <Button variant="secondary" onClick={() => void catalog.refetch()}>
-                    Retry
-                  </Button>
-                ) : null}
-                {installError ? (
-                  <Button variant="ghost" onClick={() => setInstallError(null)}>
-                    Dismiss
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          </Card>
-        ) : null}
-
         {loading ? (
           <div
             className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
@@ -308,7 +290,16 @@ export function MarketplacePage() {
               <SkeletonCard key={index} />
             ))}
           </div>
-        ) : items.length === 0 && !failed ? (
+        ) : failed ? (
+          <Card className="p-6">
+            <p className="text-body text-text-secondary" data-testid="marketplace-unavailable">
+              The Marketplace is unavailable right now.
+            </p>
+            <Button className="mt-3" variant="secondary" onClick={() => void catalog.refetch()}>
+              Retry
+            </Button>
+          </Card>
+        ) : items.length === 0 ? (
           <Card className="p-6">
             <p className="text-body text-text-secondary" data-testid="marketplace-empty">
               No templates match this filter.

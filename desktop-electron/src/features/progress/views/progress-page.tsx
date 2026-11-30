@@ -1,8 +1,10 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../../components/icon";
 import { PageHeader } from "../../../components/page-header";
 import { Card } from "../../../components/card";
 import { Button } from "../../../components/button";
+import { toast } from "../../../components/toast";
+import { useErrorToast } from "../../../components/use-error-toast";
 import { Dialog, DialogContent } from "../../../components/dialog";
 import { apiRequest, errorMessage } from "../../../lib/api";
 import { DownloadQueue } from "../download-queue";
@@ -71,6 +73,20 @@ export function ProgressPage() {
   const manualMode = String(sourceMode ?? "").toLowerCase() === "manual";
   const manual = useManualInspections(manualMode, feed.rows);
   const uploads = useYoutubeUpload(feed.rows);
+
+  // Action feedback belongs in the notification corner, not above the table.
+  useEffect(() => {
+    if (!notice) return;
+    toast(notice.text, notice.tone, 5_000, { key: "progress-action" });
+    setNotice(null);
+  }, [notice]);
+
+  useErrorToast(
+    feed.settingsError && !manualMode
+      ? "Image source mode is unavailable. Manual recovery stays hidden until settings load."
+      : null,
+    { key: "progress-settings", tone: "warning" },
+  );
 
   const visibleRows = useMemo(
     () => filterProgressRows(feed.rows, { activeOnly, stage, limit, pipeline: pipeline.snapshot }),
@@ -437,12 +453,6 @@ export function ProgressPage() {
           </div>
         ) : null}
 
-        {feed.settingsError && !manualMode ? (
-          <p className="text-meta text-warning" role="status">
-            Image source mode is unavailable. Manual recovery stays hidden until settings load.
-          </p>
-        ) : null}
-
         <ProgressStatCards stats={stats} loading={feed.loading && !feed.data} />
 
         <div className="grid items-start gap-4 min-[1600px]:grid-cols-[minmax(0,1fr)_300px]">
@@ -455,21 +465,6 @@ export function ProgressPage() {
                   void feed.refresh();
                 }}
               />
-            ) : null}
-
-            {notice ? (
-              <Card
-                className={
-                  notice.tone === "danger"
-                    ? "border-danger/30 bg-danger-soft px-4 py-2 text-body text-danger"
-                    : notice.tone === "success"
-                      ? "border-success/30 bg-success-soft px-4 py-2 text-body text-success"
-                      : "border-warning/30 bg-warning-soft px-4 py-2 text-body text-warning"
-                }
-                role="status"
-              >
-                {notice.text}
-              </Card>
             ) : null}
 
             <ProgressTable

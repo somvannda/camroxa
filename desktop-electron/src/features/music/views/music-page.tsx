@@ -866,7 +866,9 @@ export function MusicPage() {
         <div className="space-y-4 p-6">
           <MusicErrorBanner message={MUSIC_LOAD_ERROR_COPY} />
           <Card className="p-5">
-            <p className="text-body text-text-secondary">{errorMessage(query.error)}</p>
+            <p className="text-body text-text-secondary">
+              The music workspace could not load. Retry when the backend is reachable.
+            </p>
             <Button className="mt-3" onClick={() => void query.refetch()}>
               Retry
             </Button>
