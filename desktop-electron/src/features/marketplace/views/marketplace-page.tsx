@@ -103,6 +103,10 @@ export function MarketplacePage() {
     [installedVersions],
   );
 
+  const reinstallRecord = reinstallItem
+    ? (installed.data ?? []).find((template) => template.marketplaceItemId === reinstallItem.id)
+    : undefined;
+
   const items = catalog.data?.items ?? [];
   const total = catalog.data?.total ?? 0;
   const size = catalog.data?.page_size ?? 20;
@@ -413,6 +417,12 @@ export function MarketplacePage() {
             Reinstalling replaces the stored files and keeps the same local template identity. No
             duplicate record is created.
           </p>
+          {reinstallRecord?.edited ? (
+            <p className="mt-3 text-body text-warning">
+              You edited this template locally since installing it. Updating replaces those edits
+              with the catalog version — cancel if you want to keep your copy.
+            </p>
+          ) : null}
           <div className="mt-5 flex justify-end gap-2">
             <DialogClose asChild>
               <Button variant="secondary">Cancel</Button>

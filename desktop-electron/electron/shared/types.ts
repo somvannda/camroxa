@@ -128,6 +128,8 @@ export interface InstalledTemplate {
   marketplaceItemId: string | null;
   /** Catalog version recorded at install; null for local templates. */
   marketplaceVersion: string | null;
+  /** True when the project was edited locally after install. */
+  edited: boolean;
   createdAt: number;
   updatedAt: number;
 }

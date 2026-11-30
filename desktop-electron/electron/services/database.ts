@@ -10,6 +10,10 @@ export interface TemplateRecord {
   marketplaceItemId?: string | null;
   /** Catalog version recorded at install time, for "update available". */
   marketplaceVersion?: string | null;
+  /** sha256 of the installed project body, to detect local edits. */
+  projectHash?: string | null;
+  /** mtime of the project when it was installed (cheap edit check). */
+  projectMtimeMs?: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -191,6 +195,23 @@ const MIGRATIONS: Array<{ version: number; sql?: string; run?: (db: DatabaseSync
       }
     },
   },
+  {
+    version: 7,
+    run: (db) => {
+      // Detect local edits so an update never replaces them silently. The mtime
+      // is the cheap check; the hash is only recomputed when it moved.
+      const columns = db.prepare("PRAGMA table_info(templates)").all() as Array<{
+        name: string;
+      }>;
+      const add = (name: string, type: string) => {
+        if (!columns.some((column) => column.name === name)) {
+          db.exec(`ALTER TABLE templates ADD COLUMN ${name} ${type}`);
+        }
+      };
+      add("project_hash", "TEXT");
+      add("project_mtime_ms", "INTEGER");
+    },
+  },
 ];
 
 export class Store {
@@ -248,6 +269,8 @@ export class Store {
       thumbnailPath: row.thumbnail_path ? String(row.thumbnail_path) : null,
       marketplaceItemId: row.marketplace_item_id ? String(row.marketplace_item_id) : null,
       marketplaceVersion: row.marketplace_version ? String(row.marketplace_version) : null,
+      projectHash: row.project_hash ? String(row.project_hash) : null,
+      projectMtimeMs: row.project_mtime_ms === null || row.project_mtime_ms === undefined ? null : Number(row.project_mtime_ms),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     }));
@@ -267,6 +290,8 @@ export class Store {
       thumbnailPath: row.thumbnail_path ? String(row.thumbnail_path) : null,
       marketplaceItemId: row.marketplace_item_id ? String(row.marketplace_item_id) : null,
       marketplaceVersion: row.marketplace_version ? String(row.marketplace_version) : null,
+      projectHash: row.project_hash ? String(row.project_hash) : null,
+      projectMtimeMs: row.project_mtime_ms === null || row.project_mtime_ms === undefined ? null : Number(row.project_mtime_ms),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
@@ -275,8 +300,8 @@ export class Store {
   upsertTemplate(record: TemplateRecord): void {
     this.db
       .prepare(
-        `INSERT INTO templates (id, name, kind, schema_version, path, thumbnail_path, marketplace_item_id, marketplace_version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO templates (id, name, kind, schema_version, path, thumbnail_path, marketplace_item_id, marketplace_version, project_hash, project_mtime_ms, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            kind = excluded.kind,
@@ -285,6 +310,8 @@ export class Store {
            thumbnail_path = excluded.thumbnail_path,
            marketplace_item_id = excluded.marketplace_item_id,
            marketplace_version = excluded.marketplace_version,
+           project_hash = excluded.project_hash,
+           project_mtime_ms = excluded.project_mtime_ms,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -296,6 +323,8 @@ export class Store {
         record.thumbnailPath,
         record.marketplaceItemId ?? null,
         record.marketplaceVersion ?? null,
+        record.projectHash ?? null,
+        record.projectMtimeMs ?? null,
         record.createdAt,
         record.updatedAt,
       );

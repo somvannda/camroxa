@@ -119,6 +119,32 @@ function schemaForRecord(schemaVersion: number, templatePath: string): TemplateS
   return schemaVersion >= 2 ? "vizzy" : "legacy";
 }
 
+/** sha256 of a file; empty when it cannot be read (treated as "not edited"). */
+function digestFile(filePath: string): string {
+  try {
+    return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
+  } catch {
+    return "";
+  }
+}
+
+/** True when the installed project changed since it was recorded. */
+function templateEdited(record: TemplateRecord): boolean {
+  if (!record.projectHash) return false;
+  try {
+    const stat = fs.statSync(record.path);
+    if (
+      record.projectMtimeMs != null &&
+      Math.round(stat.mtimeMs) === Number(record.projectMtimeMs)
+    ) {
+      return false;
+    }
+    return digestFile(record.path) !== record.projectHash;
+  } catch {
+    return false;
+  }
+}
+
 function toInstalled(record: TemplateRecord): InstalledTemplate {
   return {
     id: record.id,
@@ -130,6 +156,7 @@ function toInstalled(record: TemplateRecord): InstalledTemplate {
     thumbnailPath: record.thumbnailPath,
     marketplaceItemId: record.marketplaceItemId ?? null,
     marketplaceVersion: record.marketplaceVersion ?? null,
+    edited: templateEdited(record),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -233,6 +260,13 @@ export async function installTemplate(request: InstallTemplateRequest): Promise<
   const thumbnailPath = archive.thumbnailEntry
     ? path.join(destination, archive.thumbnailEntry)
     : null;
+  const projectPath = path.join(destination, "template.json");
+  let projectMtimeMs: number | null = null;
+  try {
+    projectMtimeMs = Math.round(fs.statSync(projectPath).mtimeMs);
+  } catch {
+    projectMtimeMs = null;
+  }
 
   store.upsertTemplate({
     id: uid,
@@ -243,6 +277,8 @@ export async function installTemplate(request: InstallTemplateRequest): Promise<
     thumbnailPath,
     marketplaceItemId: request.itemId,
     marketplaceVersion: String(archive.manifest.version ?? "").trim() || null,
+    projectHash: digestFile(projectPath),
+    projectMtimeMs,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   });
