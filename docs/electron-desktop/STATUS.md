@@ -494,3 +494,9 @@ shell chunk is ~333 kB (103 kB gzip).
   2026-09-01). Retention is now permanent via `scripts/maintenance/camxora_maintenance.sh` +
   `camxora-maintenance.timer` (daily 04:30, Nice 10): audit prune in 50k batches, journal to 500 MB,
   dumps older than 7 days. Installed and active on production.
+
+- Upgrade rehearsal verified for real (2026-11-30): installed 1.7.1 from the published installer (elevated,
+  real Inno key `{A7C2E8D1-4F19-4B6A-9C31-CAMXORA2026}}_is1`, `C:\Program Files\Camxora`), then ran the
+  2.0.5 installer over it. Result: installer exit 0, `C:\Program Files\Camxora` removed, no HKLM
+  Camxora uninstall key left, and `Camxora 2.0.5` registered per user with its exe present. This
+  replaces the earlier stub-key verification with the actual Inno uninstaller + NSIS handoff.
