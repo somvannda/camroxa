@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
 from platform_api.services.streaming_config_service import StreamingStorageConfig
@@ -154,6 +154,79 @@ class StorageService:
             client.delete_object(Bucket=self._config.bucket, Key=key.lstrip("/"))
 
         await asyncio.to_thread(_delete)
+
+    async def object_exists(self, key: str) -> bool:
+        """Whether ``key`` currently has an object (HEAD, never guesses).
+
+        Only a 404 counts as "missing"; any other storage error is raised so the
+        caller does not silently re-upload over a transient outage.
+        """
+
+        def _head() -> bool:
+            from botocore.exceptions import ClientError
+
+            try:
+                self._client().head_object(Bucket=self._config.bucket, Key=key.lstrip("/"))
+                return True
+            except ClientError as exc:
+                code = str((exc.response.get("Error") or {}).get("Code") or "")
+                if code in {"404", "NoSuchKey", "NotFound"}:
+                    return False
+                raise
+
+        return await asyncio.to_thread(_head)
+
+    async def delete_versions_under(
+        self,
+        prefix: str,
+        *,
+        match: Callable[[str], bool] | None = None,
+    ) -> dict[str, int]:
+        """Permanently delete every version (and delete marker) under ``prefix``.
+
+        ``delete_object`` only adds a delete marker in a versioned bucket, so the
+        bytes survive until the non-current-version lifecycle rule expires them.
+        "Delete forever" must remove the versions themselves; this lists them and
+        deletes each by version id in batches of 1000.
+        """
+
+        def _purge() -> dict[str, int]:
+            client = self._client()
+            versions = 0
+            markers = 0
+            pending: list[dict[str, str]] = []
+
+            def flush() -> None:
+                while pending:
+                    chunk, pending[:] = pending[:1000], pending[1000:]
+                    if chunk:
+                        client.delete_objects(
+                            Bucket=self._config.bucket,
+                            Delete={"Objects": chunk, "Quiet": True},
+                        )
+
+            paginator = client.get_paginator("list_object_versions")
+            for page in paginator.paginate(Bucket=self._config.bucket, Prefix=prefix):
+                for version in page.get("Versions") or []:
+                    key = str(version.get("Key") or "")
+                    if match is not None and not match(key):
+                        continue
+                    pending.append({"Key": key, "VersionId": version["VersionId"]})
+                    versions += 1
+                    if len(pending) >= 1000:
+                        flush()
+                for marker in page.get("DeleteMarkers") or []:
+                    key = str(marker.get("Key") or "")
+                    if match is not None and not match(key):
+                        continue
+                    pending.append({"Key": key, "VersionId": marker["VersionId"]})
+                    markers += 1
+                    if len(pending) >= 1000:
+                        flush()
+            flush()
+            return {"versions": versions, "markers": markers}
+
+        return await asyncio.to_thread(_purge)
 
     async def list_objects(self, prefix: str) -> list[dict[str, Any]]:
         """Every object under ``prefix`` with its size and last-modified time."""

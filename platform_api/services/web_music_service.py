@@ -7480,6 +7480,61 @@ class WebMusicService:
             raise NotFoundError("Generation not found.")
         return await self.get_generation(user_id, task_id)
 
+    async def _purge_generation_objects(
+        self,
+        user_id: UUID,
+        task_id: UUID,
+        *,
+        variant: str | None = None,
+    ) -> None:
+        """Permanently remove one generation's objects (and all versions) from B2.
+
+        Hard-deleting the row used to leave the MP3, WAV, encrypted original,
+        packages and HLS segments in the bucket forever: an object delete only
+        writes a delete marker, and non-current versions live until the bucket's
+        lifecycle rule expires them. "Delete forever" must actually delete.
+        Best-effort: storage trouble must not block removing the row.
+        """
+        from platform_api.services.storage_service import StorageService
+        from platform_api.services.streaming_config_service import (
+            resolve_streaming_storage_config,
+        )
+
+        try:
+            config = await resolve_streaming_storage_config(self._pool)
+            if not config.configured:
+                logger.warning(
+                    "B2 purge skipped for task=%s: storage is not configured", task_id
+                )
+                return
+            prefix = f"web-music/{user_id}/{task_id}/"
+            clean_variant = str(variant or "")
+
+            def _matches_variant(key: str) -> bool:
+                tail = key[len(prefix):]
+                # Files live directly under the task dir (ok.mp3, ok.cxa,
+                # ok.cxa.hls/seg000.ts, ok.b.cxa, ...), so the variant prefix
+                # covers every artifact for that version.
+                return tail.startswith(f"{clean_variant}.")
+
+            counts = await StorageService.from_config(config).delete_versions_under(
+                prefix,
+                match=_matches_variant if variant in {"ok", "alt"} else None,
+            )
+            logger.info(
+                "Purged B2 objects for web-music task=%s variant=%s: %s",
+                task_id,
+                variant or "all",
+                counts,
+            )
+        except Exception:
+            logger.warning(
+                "B2 purge failed for web-music task=%s variant=%s",
+                task_id,
+                variant or "all",
+                exc_info=True,
+            )
+
     async def delete_generation(
         self,
         user_id: UUID,
@@ -7519,6 +7574,7 @@ class WebMusicService:
             )
         if permanent:
             if clean_variant is None:
+                await self._purge_generation_objects(user_id, task_id)
                 await self._pool.execute(
                     """
                     DELETE FROM suno_tasks
@@ -7530,6 +7586,7 @@ class WebMusicService:
                 )
                 return
             # Purge one version: hide it, clear it from Trash, keep the sibling.
+            await self._purge_generation_objects(user_id, task_id, variant=clean_variant)
             purged = await self._pool.fetchval(
                 """
                 UPDATE suno_tasks
@@ -7550,6 +7607,9 @@ class WebMusicService:
                 clean_variant,
             )
             if purged is not None and len(list(purged)) >= 2:
+                # Both versions are gone: drop whatever else sits under the task
+                # (the sibling's objects, SRT, leftover partial uploads).
+                await self._purge_generation_objects(user_id, task_id)
                 await self._pool.execute(
                     """
                     DELETE FROM suno_tasks
@@ -7685,6 +7745,8 @@ class WebMusicService:
             user_id,
             SUNO_TASK_SOURCE_WEB_MUSIC,
         )
+        for row in rows:
+            await self._purge_generation_objects(user_id, row["id"])
         return len(rows)
 
     async def _poll_pending_coalesced(self, external_task_id: str):
