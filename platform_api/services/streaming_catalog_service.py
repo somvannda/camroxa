@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 from uuid import UUID
 
 from platform_api.exceptions import NotFoundError
@@ -18,9 +19,20 @@ from platform_api.services.streaming_slug import slugify
 from platform_api.services.music_genre_utils import parse_genre_list
 from platform_api.services.ttl_cache import TTLCache
 
+logger = logging.getLogger(__name__)
+
 # Public catalog payloads are identical for every visitor and change slowly.
 # A short in-process TTL keeps the web player from rebuilding them per request.
 _catalog_cache = TTLCache()
+
+
+def _version_matcher(base: str) -> Callable[[str], bool]:
+    """Match ``base`` and its artifacts (``.mp3``, ``.cxa``, ``.b.cxa``, ``.cxa.hls/…``)."""
+
+    def matches(key: str) -> bool:
+        return key == base or key.startswith(base + ".")
+
+    return matches
 
 
 def _catalog_cache_ttl() -> float:
@@ -389,10 +401,74 @@ class StreamingCatalogService:
         return await self._repo.set_album_publish_status(album_id, "published")
 
     async def delete_track(self, track_id: UUID) -> bool:
-        return await self._repo.delete_track(track_id)
+        row = await self._repo.get_track_storage_keys(track_id)
+        deleted = await self._repo.delete_track(track_id)
+        if deleted and row:
+            await self._purge_track_objects([track_id], [row])
+        return deleted
 
     async def delete_album(self, album_id: UUID) -> bool:
-        return await self._repo.delete_album(album_id)
+        rows = await self._repo.list_album_track_storage_keys(album_id)
+        deleted = await self._repo.delete_album(album_id)
+        if deleted and rows:
+            await self._purge_track_objects([row["id"] for row in rows], rows)
+        return deleted
+
+    async def _purge_track_objects(
+        self,
+        track_ids: list[UUID],
+        rows: list[dict[str, Any]],
+    ) -> None:
+        """Permanently remove deleted library tracks' audio from B2.
+
+        ``DELETE FROM stream_tracks`` (and the album FK cascade) used to leave
+        the MP3, playback packages, encrypted original and HLS segments in the
+        bucket forever: an object delete only writes a delete marker, and B2
+        keeps non-current versions. Best-effort: storage trouble must not block
+        removing the rows.
+        """
+        columns = (
+            "storage_key",
+            "packaged_storage_key",
+            "packaged_storage_key_b",
+            "encrypted_original_storage_key",
+            "hls_storage_prefix",
+        )
+        keys = [
+            str(row.get(column) or "").strip()
+            for row in rows
+            for column in columns
+        ]
+        keys = [key for key in keys if key]
+        if not keys:
+            return
+        try:
+            if await self._repo.storage_keys_referenced_outside(track_ids, keys):
+                logger.info(
+                    "Skip B2 purge for %d deleted track(s): objects still referenced",
+                    len(track_ids),
+                )
+                return
+            storage = await self._storage_service()
+            if storage is None:
+                return
+            bases = sorted({key.rsplit(".", 1)[0] for key in keys if key})
+            # ``song-ok`` already covers ``song-ok.b.cxa`` / ``song-ok.cxa.hls``;
+            # only purge the shortest base for each object family.
+            roots = [
+                base
+                for base in bases
+                if not any(other != base and base.startswith(other + ".") for other in bases)
+            ]
+            for base in roots:
+                await storage.delete_versions_under(base, match=_version_matcher(base))
+            logger.info("Purged B2 objects for %d deleted track(s)", len(track_ids))
+        except Exception:
+            logger.warning(
+                "B2 purge failed for deleted track(s) %s",
+                track_ids,
+                exc_info=True,
+            )
 
     async def list_liked_track_ids(self, user_id: UUID) -> list[str]:
         ids = await self._repo.list_liked_track_ids(user_id)

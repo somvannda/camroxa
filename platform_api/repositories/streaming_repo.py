@@ -1230,6 +1230,57 @@ class StreamingRepository:
         )
         return result.endswith("1")
 
+    async def get_track_storage_keys(self, track_id: UUID) -> dict[str, Any] | None:
+        """Objects owned by one library track, read before the row is deleted."""
+        row = await self._pool.fetchrow(
+            """
+            SELECT id, storage_key, packaged_storage_key, packaged_storage_key_b,
+                   encrypted_original_storage_key, hls_storage_prefix
+            FROM stream_tracks
+            WHERE id = $1
+            """,
+            track_id,
+        )
+        return dict(row) if row else None
+
+    async def list_album_track_storage_keys(self, album_id: UUID) -> list[dict[str, Any]]:
+        """Every track's objects in an album (deleting the album cascades rows)."""
+        rows = await self._pool.fetch(
+            """
+            SELECT id, storage_key, packaged_storage_key, packaged_storage_key_b,
+                   encrypted_original_storage_key, hls_storage_prefix
+            FROM stream_tracks
+            WHERE album_id = $1
+            """,
+            album_id,
+        )
+        return [dict(row) for row in rows]
+
+    async def storage_keys_referenced_outside(
+        self,
+        track_ids: list[UUID],
+        storage_keys: list[str],
+    ) -> bool:
+        """Whether a track outside ``track_ids`` still points at one of these keys."""
+        if not storage_keys:
+            return False
+        found = await self._pool.fetchval(
+            """
+            SELECT 1 FROM stream_tracks
+            WHERE NOT (id = ANY($1::uuid[]))
+              AND (
+                storage_key = ANY($2::text[])
+                OR packaged_storage_key = ANY($2::text[])
+                OR packaged_storage_key_b = ANY($2::text[])
+                OR encrypted_original_storage_key = ANY($2::text[])
+              )
+            LIMIT 1
+            """,
+            list(track_ids),
+            list(storage_keys),
+        )
+        return bool(found)
+
     async def delete_track(self, track_id: UUID) -> bool:
         result = await self._pool.execute("DELETE FROM stream_tracks WHERE id = $1", track_id)
         return result.endswith("1")
