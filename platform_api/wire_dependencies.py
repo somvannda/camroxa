@@ -9,6 +9,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Header, Request
 
 from platform_api.dependencies import (
+    get_ai_studio_repo,
     get_auth_service,
     get_audit_service,
     get_batch_repo,
@@ -233,6 +234,16 @@ def wire_all_dependencies(app: FastAPI) -> None:
         return get_client_log_service()
 
     app.dependency_overrides[client_logs_get_svc] = real_client_log_service
+
+    # --- ai_studio.py ---
+    from platform_api.routers.ai_studio import (
+        _get_ai_studio_repo as ai_studio_get_repo,
+    )
+
+    async def real_ai_studio_repo():
+        return get_ai_studio_repo()
+
+    app.dependency_overrides[ai_studio_get_repo] = real_ai_studio_repo
 
     # --- youtube.py ---
     from platform_api.routers.youtube import (

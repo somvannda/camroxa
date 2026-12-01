@@ -838,6 +838,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from platform_api.routers import channel_setup
     from platform_api.routers import channel_prompts
     from platform_api.routers import ai_routing
+    from platform_api.routers import ai_studio
     from platform_api.routers import marketplace
     from platform_api.routers import (
         public_desktop,
@@ -912,6 +913,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         image_sample_packs.router,
         admin_image_sample_packs.router,
         admin_image_prompts.router,
+        ai_studio.router,
+        ai_studio.capabilities_router,
     admin_thumbnail_texts.router,
         channel_setup.router,
         channel_prompts.router,

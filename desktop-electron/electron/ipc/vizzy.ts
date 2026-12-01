@@ -84,6 +84,9 @@ const exportChunkSchema = z.object({
 
 const idSchema = z.object({ id: z.string().min(1).max(200) });
 
+const aiApplySchema = z.object({ batch: z.unknown() }).strict();
+const aiCancelSchema = z.object({ taskId: z.string().min(1).max(200) });
+
 const visibilitySchema = z.object({ visible: z.boolean() });
 
 const bindingSelectionSchema = z
@@ -367,6 +370,81 @@ export function registerVizzyIpc(host: VizzyHost): void {
       return fail("VIZZY_NOT_READY", "Open the Vizzy editor and wait for it to finish loading.");
     }
     return ok(host.newProject());
+  });
+
+  /* AI Visualizer Studio --------------------------------------------- */
+
+  const aiNotReady = (): string | null =>
+    !host.hasView() || !host.getState().ready
+      ? "Open the Vizzy editor and wait for it to finish loading."
+      : null;
+
+  ipcMain.handle("vizzy:ai:capabilities", async (event) => {
+    if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    const notReady = aiNotReady();
+    if (notReady) return fail("VIZZY_NOT_READY", notReady);
+    try {
+      return ok(await host.aiCapabilities());
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("vizzy:ai:snapshot", async (event) => {
+    if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    const notReady = aiNotReady();
+    if (notReady) return fail("VIZZY_NOT_READY", notReady);
+    try {
+      return ok(await host.aiSnapshot());
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("vizzy:ai:apply", async (event, payload: unknown) => {
+    if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    const notReady = aiNotReady();
+    if (notReady) return fail("VIZZY_NOT_READY", notReady);
+    try {
+      const { batch } = aiApplySchema.parse(payload);
+      return ok(await host.aiApply(batch));
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("vizzy:ai:validate", async (event) => {
+    if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    const notReady = aiNotReady();
+    if (notReady) return fail("VIZZY_NOT_READY", notReady);
+    try {
+      return ok(await host.aiValidate());
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  // View-originated AI Studio orchestration. The hosted editor asks the main
+  // process to start/cancel a backend task; events come back on vizzy:ai-event.
+  ipcMain.handle("vizzy:ai:start", async (event, payload: unknown) => {
+    if (!viewOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    const notReady = aiNotReady();
+    if (notReady) return fail("VIZZY_NOT_READY", notReady);
+    try {
+      return ok(await host.startAiStudio(payload));
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("vizzy:ai:cancel", async (event, payload: unknown) => {
+    if (!viewOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    try {
+      const { taskId } = aiCancelSchema.parse(payload);
+      return ok(await host.cancelAiStudio(taskId));
+    } catch (error) {
+      return toError(error);
+    }
   });
 
   ipcMain.handle("vizzy:template-options", async (event) => {

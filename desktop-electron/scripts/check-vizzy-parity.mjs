@@ -2,8 +2,9 @@
  * Guards the vendored Vizzy editor against silent drift from the decompiled
  * reference source.
  *
- * The port is intentionally 1:1 except for four shell patches. Any other
- * difference means an effect/analyzer/particle/shader file changed by accident.
+ * The port is intentionally 1:1 except for the shell patches and the
+ * Camxora-owned `src/ai/**` tree. Any other difference means an
+ * effect/analyzer/particle/shader file changed by accident.
  *
  * Usage:
  *   npm run vizzy:parity
@@ -22,10 +23,25 @@ const PATCHED = new Set([
   "renderer/renderer.ts",
   "ui/inspector.ts",
   "ui/timeline.ts",
+  // Intentional Camxora parity/performance patches applied by sync-vizzy.mjs.
+  "audio/spectrum.ts",
+  "domain/nodes.ts",
+  "export/webcodecs-exporter.ts",
+  "renderer/post-processing.ts",
 ]);
 
 /** Camxora-only host shims; they are not part of the decompiled editor. */
 const EXTRAS = new Set(["host/boot.ts", "host/bridge.ts", "host/host-adapter.ts"]);
+
+/**
+ * Camxora-owned source trees. They are not compared with Rea and are allowed
+ * to exist only in the vendored copy.
+ */
+const OWNED_PREFIXES = ["ai/"];
+
+function isOwned(relative) {
+  return OWNED_PREFIXES.some((prefix) => relative.startsWith(prefix));
+}
 
 function walk(root, prefix = "") {
   const out = [];
@@ -58,6 +74,7 @@ const patched = [];
 const missing = [];
 
 for (const rel of [...reference].sort()) {
+  if (isOwned(rel)) continue;
   if (!current.has(rel)) {
     missing.push(rel);
     continue;
@@ -70,6 +87,7 @@ for (const rel of [...reference].sort()) {
 }
 
 for (const rel of current) {
+  if (isOwned(rel)) continue;
   if (!reference.has(rel) && !EXTRAS.has(rel)) drift.push(`extra:${rel}`);
 }
 

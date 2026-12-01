@@ -61,6 +61,9 @@ const OPERATION_TYPES = [
   { value: 'album', label: 'Album' },
   { value: 'background_image', label: 'Background Image' },
   { value: 'thumbnail_image', label: 'Thumbnail Image' },
+  { value: 'ai_studio_text', label: 'AI Studio text call' },
+  { value: 'ai_studio_vision', label: 'AI Studio vision call' },
+  { value: 'visualizer_asset', label: 'AI Studio image asset' },
   { value: 'music', label: 'Music' },
 ] as const;
 

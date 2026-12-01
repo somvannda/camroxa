@@ -45,6 +45,9 @@ const OPERATION_LABELS: Record<string, string> = {
   channel_cover: 'Channel Cover',
   background_image: 'Background Image',
   thumbnail_image: 'Thumbnail Image',
+  ai_studio_text: 'AI Studio Text Call',
+  ai_studio_vision: 'AI Studio Vision Call',
+  visualizer_asset: 'AI Studio Image Asset',
   music: 'Music',
 };
 
@@ -58,6 +61,8 @@ const TEXT_OPERATION_ORDER = [
   'title',
   'album',
   'web_music_style',
+  'ai_studio_text',
+  'ai_studio_vision',
 ] as const;
 
 const SERVICE_TYPE_LABELS: Record<string, string> = {
@@ -903,6 +908,9 @@ const OPERATION_TO_SERVICE_TYPE: Record<string, ServiceType> = {
   channel_cover: 'image_generation',
   background_image: 'image_generation',
   thumbnail_image: 'image_generation',
+  visualizer_asset: 'image_generation',
+  ai_studio_text: 'text_generation',
+  ai_studio_vision: 'text_generation',
   music: 'music_generation',
 };
 

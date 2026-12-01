@@ -52,6 +52,11 @@ export function getApiBaseUrl(): string {
   return apiBaseUrl();
 }
 
+/** Current access token for long-lived streams that cannot use `apiRequest`. */
+export function getAccessToken(): string | null {
+  return sessionStore.load()?.accessToken ?? null;
+}
+
 export function portalBaseUrl(): string {
   return resolvePortalBaseUrl();
 }

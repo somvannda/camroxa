@@ -10,7 +10,11 @@ from types import MappingProxyType
 
 from platform_api.ai.models import ModelSpec
 
-from platform_api.ai.types import DEFAULT_PROVIDER, DEFAULT_SUB_MODEL, ServiceType
+from platform_api.ai.types import (
+    DEFAULT_PROVIDER as DEFAULT_PROVIDER,
+    DEFAULT_SUB_MODEL,
+    ServiceType,
+)
 
 # ---------------------------------------------------------------------------
 # Text model specs (provider → model id → spec)
@@ -20,16 +24,19 @@ OPENAI_TEXT_MODELS: dict[str, ModelSpec] = {
     "gpt-4o-mini": ModelSpec(
         api_id="gpt-4o-mini",
         supports_json_mode=True,
+        supports_vision=True,
         cost_tier="~$0.0006/1K",
     ),
     "gpt-4o": ModelSpec(
         api_id="gpt-4o",
         supports_json_mode=True,
+        supports_vision=True,
         cost_tier="~$0.01/1K",
     ),
     "gpt-4-turbo": ModelSpec(
         api_id="gpt-4-turbo",
         supports_json_mode=True,
+        supports_vision=True,
         cost_tier="~$0.03/1K",
     ),
 }
@@ -314,6 +321,38 @@ def get_text_model_spec(provider: str, model: str | None) -> ModelSpec | None:
     if provider_models is None:
         return None
     return provider_models.get(canonical)
+
+
+VISION_PROVIDER_DEFAULT: MappingProxyType[str, str] = MappingProxyType(
+    {
+        "openai": "gpt-4o-mini",
+    }
+)
+
+
+def supports_vision(provider: str, model: str | None) -> bool:
+    spec = get_text_model_spec(provider, model)
+    return bool(spec is not None and spec.supports_vision)
+
+
+def resolve_vision_model(
+    provider: str | None,
+    model: str | None,
+) -> tuple[str, str]:
+    """Resolve a provider/model pair that can accept image input."""
+    if provider and supports_vision(provider, model):
+        return provider, resolve_text_model_id(provider, model)
+
+    default_provider = (provider or "").strip().lower()
+    default_model = VISION_PROVIDER_DEFAULT.get(default_provider)
+    if default_model and supports_vision(default_provider, default_model):
+        return default_provider, default_model
+
+    for candidate_provider, default_model in VISION_PROVIDER_DEFAULT.items():
+        if supports_vision(candidate_provider, default_model):
+            return candidate_provider, default_model
+
+    raise LookupError("No vision-capable text model is registered.")
 
 
 def json_response_format(provider: str, model: str | None) -> dict[str, str] | None:

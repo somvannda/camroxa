@@ -145,7 +145,7 @@ class LlmClient:
     async def chat_completion(
         self,
         *,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         model: str = "deepseek-chat",
         temperature: float = 0.7,
         max_tokens: int = 2048,

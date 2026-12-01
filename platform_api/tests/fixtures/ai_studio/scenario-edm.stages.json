@@ -1,0 +1,323 @@
+{
+  "registryVersion": "editor:1:scenarios",
+  "stages": [
+    {
+      "id": "project",
+      "commands": [
+        {
+          "id": "plan-project",
+          "op": "project.update",
+          "patch": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 60,
+            "background": "#03040a"
+          }
+        }
+      ]
+    },
+    {
+      "id": "background",
+      "commands": [
+        {
+          "id": "layer-backdrop:create",
+          "op": "layer.create",
+          "ref": "layer-backdrop",
+          "name": "City"
+        },
+        {
+          "id": "node-backdrop:create",
+          "op": "node.create",
+          "ref": "node-backdrop",
+          "kind": "media",
+          "name": "City",
+          "layerId": "layer-backdrop",
+          "props": {
+            "channel.fitToScreen": true
+          },
+          "mapping": {
+            "transform.x": 0.0,
+            "transform.y": -0.0,
+            "transform.z": 0.0,
+            "behaviour.opacity": 100.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "hero",
+      "commands": [
+        {
+          "id": "layer-hero:create",
+          "op": "layer.create",
+          "ref": "layer-hero",
+          "name": "Hero"
+        },
+        {
+          "id": "node-hero:create",
+          "op": "node.create",
+          "ref": "node-hero",
+          "kind": "media",
+          "name": "Hero",
+          "layerId": "layer-hero",
+          "props": {
+            "channel.fitToScreen": false
+          },
+          "mapping": {
+            "transform.x": 0.0,
+            "transform.y": 110.0,
+            "transform.z": 0.0,
+            "behaviour.opacity": 100.0,
+            "behaviour.scale": 64.0
+          }
+        },
+        {
+          "id": "layer-sparks:create",
+          "op": "layer.create",
+          "ref": "layer-sparks",
+          "name": "Sparks"
+        },
+        {
+          "id": "node-sparks:create",
+          "op": "node.create",
+          "ref": "node-sparks",
+          "kind": "particles",
+          "name": "Sparks",
+          "layerId": "layer-sparks",
+          "props": {},
+          "mapping": {
+            "behaviour.opacity": 100.0
+          }
+        },
+        {
+          "id": "layer-title:create",
+          "op": "layer.create",
+          "ref": "layer-title",
+          "name": "Track title"
+        },
+        {
+          "id": "node-title:create",
+          "op": "node.create",
+          "ref": "node-title",
+          "kind": "skia-text",
+          "name": "Track title",
+          "layerId": "layer-title",
+          "props": {},
+          "mapping": {
+            "transform.x": 0.0,
+            "transform.y": -230.0,
+            "transform.z": 0.0,
+            "transform.scaleX": 80.0,
+            "transform.scaleY": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "spectrum",
+      "commands": [
+        {
+          "id": "spectrum-layer:create",
+          "op": "layer.create",
+          "ref": "spectrum-layer",
+          "name": "Main bars"
+        },
+        {
+          "id": "spectrum-node:create",
+          "op": "node.create",
+          "ref": "spectrum-node",
+          "kind": "effects",
+          "name": "Main bars",
+          "layerId": "spectrum-layer",
+          "props": {
+            "behaviour.type": "Bars",
+            "behaviour.draw": "Curve",
+            "behaviour.fillStyle": "Stroke",
+            "behaviour.mirror": true,
+            "channel.circleColor": "#F72585"
+          },
+          "mapping": {
+            "transform.x": 0.0,
+            "transform.y": -380.0,
+            "transform.z": 0,
+            "behaviour.opacity": 100,
+            "behaviour.bands": 128,
+            "behaviour.scale": 84.0,
+            "transform.width": 84.0,
+            "transform.height": 16.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "analysers",
+      "commands": [
+        {
+          "id": "analyzer-bass:create",
+          "op": "analyzer.create",
+          "ref": "analyzer-bass",
+          "name": "AI Bass",
+          "settings": {
+            "frequencyRange": [
+              20,
+              250
+            ],
+            "sampleOutCount": 64,
+            "sampleProvider": "filter bank",
+            "frequencyScale": "log"
+          },
+          "bind": [
+            "spectrum-node"
+          ]
+        },
+        {
+          "id": "analyzer-mid:create",
+          "op": "analyzer.create",
+          "ref": "analyzer-mid",
+          "name": "AI Mid",
+          "settings": {
+            "frequencyRange": [
+              250,
+              2000
+            ],
+            "sampleOutCount": 64,
+            "sampleProvider": "filter bank",
+            "frequencyScale": "log"
+          }
+        },
+        {
+          "id": "analyzer-treble:create",
+          "op": "analyzer.create",
+          "ref": "analyzer-treble",
+          "name": "AI Treble",
+          "settings": {
+            "frequencyRange": [
+              2000,
+              8000
+            ],
+            "sampleOutCount": 64,
+            "sampleProvider": "filter bank",
+            "frequencyScale": "log"
+          }
+        },
+        {
+          "id": "analyzer-overall:create",
+          "op": "analyzer.create",
+          "ref": "analyzer-overall",
+          "name": "AI Overall",
+          "settings": {
+            "frequencyRange": [
+              20,
+              16000
+            ],
+            "sampleOutCount": 32,
+            "sampleProvider": "filter bank",
+            "frequencyScale": "log"
+          }
+        }
+      ]
+    },
+    {
+      "id": "effects",
+      "commands": [
+        {
+          "id": "effect-bloom:create",
+          "op": "effect.create",
+          "type": "bloom",
+          "name": "Bloom",
+          "targets": [
+            "global"
+          ]
+        },
+        {
+          "id": "effect-glitch:create",
+          "op": "effect.create",
+          "type": "glitch",
+          "name": "Glitch",
+          "targets": [
+            "global"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "automations",
+      "commands": [
+        {
+          "id": "automation-bass-pulse:create",
+          "op": "automation.create",
+          "ref": "automation-bass-pulse",
+          "name": "Bass pulse",
+          "type": "audioImpact",
+          "target": {
+            "kind": "node",
+            "nodeId": "spectrum-node",
+            "propertyId": "behaviour.scale"
+          },
+          "audioAnalyzer": "analyzer-bass",
+          "impact": {
+            "min": 100.0,
+            "max": 112.0,
+            "sensitivity": 1.0,
+            "smoothing": 0.92,
+            "floor": 0.0,
+            "ceiling": 0.0,
+            "cumulative": false,
+            "deltaSmoothing": false,
+            "deltaDecay": 0.01,
+            "deltaThreshold": 0.0
+          }
+        },
+        {
+          "id": "automation-treble-shimmer:create",
+          "op": "automation.create",
+          "ref": "automation-treble-shimmer",
+          "name": "Treble shimmer",
+          "type": "audioImpact",
+          "target": {
+            "kind": "node",
+            "nodeId": "spectrum-node",
+            "propertyId": "behaviour.feather"
+          },
+          "audioAnalyzer": "analyzer-treble",
+          "impact": {
+            "min": 8.0,
+            "max": 24.0,
+            "sensitivity": 0.7,
+            "smoothing": 0.84,
+            "floor": 0.04,
+            "ceiling": 0.0,
+            "cumulative": false,
+            "deltaSmoothing": true,
+            "deltaDecay": 0.02,
+            "deltaThreshold": 0.01
+          }
+        },
+        {
+          "id": "automation-intro-fade:create",
+          "op": "automation.create",
+          "ref": "automation-intro-fade",
+          "name": "Intro fade",
+          "type": "property",
+          "target": {
+            "kind": "node",
+            "nodeId": "spectrum-node",
+            "propertyId": "behaviour.opacity"
+          },
+          "keyframes": [
+            {
+              "t": 0.0,
+              "value": 0.0,
+              "easing": "easeOutCubic"
+            },
+            {
+              "t": 0.7,
+              "value": 100.0,
+              "easing": "linear"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

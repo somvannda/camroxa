@@ -7,6 +7,7 @@ export interface AppPaths {
   downloads: string;
   renders: string;
   images: string;
+  aiAssets: string;
   templates: string;
   projects: string;
   cache: string;
@@ -20,6 +21,7 @@ export function getAppPaths(): AppPaths {
     downloads: path.join(userData, "downloads"),
     renders: path.join(userData, "renders"),
     images: path.join(userData, "images"),
+    aiAssets: path.join(userData, "ai-assets"),
     templates: path.join(userData, "templates"),
     projects: path.join(userData, "projects"),
     cache: path.join(userData, "cache"),

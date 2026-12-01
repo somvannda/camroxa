@@ -6,6 +6,7 @@
     <title>Studio — editor</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/ai/ai.css" />
   </head>
   <body>
     <div id="app">
@@ -41,6 +42,7 @@
       </header>
 
       <!-- Left: icon rail + compositor tree -->
+      <div id="left-column">
       <nav id="rail">
         <button class="rail-item active" data-panel="composition">
           <span class="rail-icon" data-icon="layers" data-icon-size="16"></span><span>Composition</span>
@@ -80,6 +82,20 @@
         </div>
         <div id="tree" class="tree"></div>
       </aside>
+
+      <aside id="ai-panel" aria-label="AI Studio">
+        <div class="panel-head">
+          <span class="panel-title">AI Studio</span>
+        </div>
+        <div class="ai-panel-body">
+          <p class="ai-panel-hint">
+            Describe the visualizer you want. The AI builds it in the preview while you watch.
+          </p>
+        </div>
+      </aside>
+
+      <div id="ai-split" class="splitter" title="Resize AI Studio"></div>
+      </div>
 
       <div id="split-left" class="splitter" title="Resize composition panel"></div>
 

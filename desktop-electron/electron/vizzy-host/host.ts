@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Production host for the Vizzy `WebContentsView`.
  *
  * One instance lives in the main process. The renderer attaches it to the
@@ -28,7 +28,25 @@ import type {
 import { logger } from "../services/logger";
 import { allowPickedFile, createMediaUrl } from "../services/media";
 import { VIZZY_INDEX_URL } from "./assets";
-import { createVizzyBridge, type VizzyBridge } from "./bridge";
+import {
+  createVizzyBridge,
+  type VizzyAiCommandKind,
+  type VizzyAiReply,
+  type VizzyBridge,
+} from "./bridge";
+import {
+  cancelAiStudioTask,
+  fetchAiStudioAsset,
+  startAiStudioTask,
+  subscribeAiStudioEvents,
+  type AiStudioEvent,
+  type AiStudioStartResult,
+  type AiStudioTaskRequest,
+} from "./ai-studio-client";
+import {
+  extensionForMime,
+  writeAiAssetToRoot,
+} from "../services/ai-assets";
 import { VizzyExportSession } from "./export-session";
 import {
   atomicWriteText,
@@ -51,11 +69,12 @@ import {
 const CRASH_RELOAD_WINDOW_MS = 60_000;
 const CRASH_RELOAD_BUDGET = 3;
 const ACK_TIMEOUT_MS = 8_000;
+const AI_REQUEST_TIMEOUT_MS = 90_000;
 /** Decoding and analysing a run track may take a little while on a long song. */
 const AUDIO_LOAD_TIMEOUT_MS = 180_000;
 /** How long a re-shown view gets to paint before `capturePage()`. */
 const THUMBNAIL_PAINT_TIMEOUT_MS = 2_000;
-/** `camxora-vizzy://vizzy` â€” the only origin the editor may navigate to. */
+/** `camxora-vizzy://vizzy` — the only origin the editor may navigate to. */
 const VIZZY_ORIGIN = new URL(VIZZY_INDEX_URL).origin;
 
 /**
@@ -88,6 +107,8 @@ export interface VizzyHostDeps {
   projectsDir: string;
   /** Managed `renders/` directory; the only place an export may write. */
   rendersDir: string;
+  /** Managed `ai-assets/` directory for generated AI images. */
+  aiAssetsDir: string;
   /** Shell strip updates. */
   onState: (state: VizzyState) => void;
   /** Export progress, forwarded to the shell as `vizzy:export:progress`. */
@@ -96,6 +117,12 @@ export interface VizzyHostDeps {
 
 interface PendingAck {
   resolve: (result: { ok: boolean; error?: string }) => void;
+  timer: NodeJS.Timeout;
+}
+
+interface PendingAi {
+  resolve: (data: unknown) => void;
+  reject: (error: Error) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -114,6 +141,8 @@ export class VizzyHost {
   private view: WebContentsView | null = null;
   private bridge: VizzyBridge | null = null;
   private pendingAcks = new Map<string, PendingAck>();
+  private pendingAi = new Map<string, PendingAi>();
+  private aiTasks = new Map<string, { controller: AbortController; sessionId: string }>();
   private crashTimes: number[] = [];
   private lastPath: string | null = null;
   private lastBounds: VizzyBounds | null = null;
@@ -298,6 +327,8 @@ export class VizzyHost {
    */
   detach(): void {
     this.clearPendingAcks("The Vizzy view was closed.");
+    this.clearPendingAi("The Vizzy view was closed.");
+    this.clearAiTasks();
     this.session.abort("The Vizzy editor was closed.");
     this.destroyView();
     this.update({ attached: false, visible: false, ready: false });
@@ -426,6 +457,245 @@ export class VizzyHost {
       throw new Error("The Vizzy editor is not ready to save yet.");
     }
     return value;
+  }
+
+  /** Editor capability registry + compact prompt digest. */
+  async aiCapabilities(): Promise<unknown> {
+    return this.requestAi("capabilities", undefined, AI_REQUEST_TIMEOUT_MS);
+  }
+
+  /** Current native snapshot and the revision a plan must target. */
+  async aiSnapshot(): Promise<unknown> {
+    return this.requestAi("snapshot", undefined, AI_REQUEST_TIMEOUT_MS);
+  }
+
+  /** Apply one command batch inside the editor's transaction. */
+  async aiApply(batch: unknown): Promise<unknown> {
+    return this.requestAi("apply", { batch }, AI_REQUEST_TIMEOUT_MS);
+  }
+
+  /** Validate the live composition without mutating it. */
+  async aiValidate(): Promise<unknown> {
+    return this.requestAi("validate", undefined, AI_REQUEST_TIMEOUT_MS);
+  }
+
+  /** Live audio state used to gate analysers and audio automations. */
+  async aiAudioStatus(): Promise<unknown> {
+    return this.requestAi("audio.status", undefined, AI_REQUEST_TIMEOUT_MS);
+  }
+
+  /** Optional frame-pacing probe for AI performance budgets. */
+  async aiRenderProbe(): Promise<unknown> {
+    return this.requestAi("render.probe", undefined, AI_REQUEST_TIMEOUT_MS);
+  }
+
+  /**
+   * Start a backend AI task with the live composition context. The editor only
+   * sends the prompt/options; this process owns auth, context and the SSE
+   * connection, then forwards sanitized events to the view.
+   */
+  async startAiStudio(input: unknown): Promise<AiStudioStartResult> {
+    const record =
+      input && typeof input === "object"
+        ? (input as Record<string, unknown>)
+        : {};
+    const mode: AiStudioTaskRequest["mode"] =
+      record.mode === "generate" || record.mode === "recreate"
+        ? record.mode
+        : "modify";
+    const prompt =
+      typeof record.prompt === "string" ? record.prompt.trim() : "";
+    if (!prompt) throw new Error("An AI Studio prompt is required.");
+    const options =
+      record.options && typeof record.options === "object"
+        ? (record.options as Record<string, unknown>)
+        : undefined;
+    const referenceImage =
+      typeof record.referenceImage === "string" &&
+      record.referenceImage.startsWith("data:image/")
+        ? record.referenceImage
+        : undefined;
+    const providedComposition =
+      record.composition &&
+      typeof record.composition === "object" &&
+      !Array.isArray(record.composition)
+        ? (record.composition as Record<string, unknown>)
+        : undefined;
+    const providedRevision =
+      typeof record.revision === "string" ? record.revision : undefined;
+
+    const context = (await this.aiSnapshot()) as {
+      snapshot?: unknown;
+      revision?: string;
+    } | null;
+    const capabilities = (await this.aiCapabilities()) as {
+      registry?: { registryVersion?: unknown };
+      digest?: unknown;
+    } | null;
+    const registryVersion =
+      typeof capabilities?.registry?.registryVersion === "string"
+        ? capabilities.registry.registryVersion
+        : undefined;
+    let audio: unknown = null;
+    try {
+      audio = await this.aiAudioStatus();
+    } catch {
+      audio = null;
+    }
+    let performance: unknown = null;
+    try {
+      performance = await this.aiRenderProbe();
+    } catch {
+      performance = null;
+    }
+
+    const result = await startAiStudioTask({
+      mode,
+      prompt,
+      options,
+      referenceImage,
+      composition: providedComposition ?? context?.snapshot,
+      revision: providedRevision ?? context?.revision,
+      registryVersion,
+      capabilities: capabilities?.digest,
+      audio,
+      performance,
+    });
+    const controller = new AbortController();
+    this.aiTasks.set(result.taskId, { controller, sessionId: result.sessionId });
+    void this.runAiStudioStream(result, controller);
+    return result;
+  }
+
+  /** Cancel a backend task and abort its local SSE reader. */
+  async cancelAiStudio(taskId: string): Promise<{ cancelled: boolean }> {
+    const task = this.aiTasks.get(taskId);
+    task?.controller.abort();
+    let cancelled = Boolean(task);
+    try {
+      await cancelAiStudioTask(taskId);
+      cancelled = true;
+    } catch (error) {
+      if (!task) throw error;
+      logger.warn("ai studio cancel failed; local stream aborted", {
+        taskId,
+        error: String(error),
+      });
+    }
+    this.aiTasks.delete(taskId);
+    if (task) {
+      this.emitAiStudioEvent(
+        { taskId, sessionId: task.sessionId },
+        { event: "task.cancelled", data: {} },
+      );
+    }
+    return { cancelled };
+  }
+
+  private async runAiStudioStream(
+    result: AiStudioStartResult,
+    controller: AbortController,
+  ): Promise<void> {
+    try {
+      await subscribeAiStudioEvents(
+        result.taskId,
+        (event) => this.handleAiStudioEvent(result, event),
+        controller.signal,
+      );
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        this.emitAiStudioEvent(result, {
+          event: "stream.failed",
+          data: {
+            message:
+              error instanceof Error ? error.message : "The AI event stream failed.",
+          },
+        });
+      }
+    } finally {
+      this.aiTasks.delete(result.taskId);
+    }
+  }
+
+  /**
+   * Generated assets are materialised in the user's `ai-assets/` directory
+   * before the next stage arrives, so the editor imports a stable local URL.
+   * Awaiting here also keeps the SSE stream ordered behind the download.
+   */
+  private async handleAiStudioEvent(
+    result: Pick<AiStudioStartResult, "taskId" | "sessionId">,
+    event: AiStudioEvent,
+  ): Promise<void> {
+    if (event.event !== "asset.ready") {
+      this.emitAiStudioEvent(result, event);
+      return;
+    }
+    const data =
+      event.data && typeof event.data === "object" && !Array.isArray(event.data)
+        ? (event.data as Record<string, unknown>)
+        : {};
+    const assetId = typeof data.assetId === "string" ? data.assetId : "";
+    const planAssetId =
+      typeof data.planAssetId === "string" ? data.planAssetId : assetId;
+    if (!assetId) {
+      this.emitAiStudioEvent(result, {
+        event: "asset.failed",
+        data: { planAssetId, assetId, message: "The asset id was missing." },
+      });
+      return;
+    }
+    try {
+      const downloaded = await fetchAiStudioAsset(assetId);
+      const extension =
+        typeof data.extension === "string" && data.extension
+          ? data.extension
+          : extensionForMime(downloaded.contentType);
+      const written = writeAiAssetToRoot(
+        this.deps.aiAssetsDir,
+        result.sessionId,
+        assetId,
+        extension,
+        downloaded.bytes,
+      );
+      this.emitAiStudioEvent(result, {
+        event: "asset.local",
+        data: {
+          ...data,
+          planAssetId,
+          url: written.url,
+          bytes: written.bytes,
+        },
+      });
+    } catch (error) {
+      logger.warn("ai studio asset download failed", {
+        assetId,
+        error: String(error),
+      });
+      this.emitAiStudioEvent(result, {
+        event: "asset.failed",
+        data: {
+          planAssetId,
+          assetId,
+          message:
+            error instanceof Error
+              ? error.message
+              : "The generated asset could not be saved.",
+        },
+      });
+    }
+  }
+
+  private emitAiStudioEvent(
+    result: Pick<AiStudioStartResult, "taskId" | "sessionId">,
+    event: AiStudioEvent,
+  ): void {
+    const contents = this.view?.webContents;
+    if (!contents || contents.isDestroyed()) return;
+    contents.send("vizzy:ai-event", {
+      taskId: result.taskId,
+      sessionId: result.sessionId,
+      event,
+    });
   }
 
   /** Write a snapshot to `projects/` atomically. Shared by shell and view saves. */
@@ -714,7 +984,7 @@ export class VizzyHost {
     return this.session.writeChunk(input);
   }
 
-  /** View progress â†’ shell event. Unknown or cancelled jobs are ignored. */
+  /** View progress → shell event. Unknown or cancelled jobs are ignored. */
   handleExportProgress(payload: { jobId: string; done: number; total: number; stage: string }): void {
     this.session.handleProgress(payload);
     this.renderer?.handleProgress(payload);
@@ -756,6 +1026,8 @@ export class VizzyHost {
 
   dispose(): void {
     this.clearPendingAcks("The Vizzy view was closed.");
+    this.clearPendingAi("The Vizzy view was closed.");
+    this.clearAiTasks();
     this.session.abort("The application is closing.");
     this.disposeRenderer();
     this.destroyView();
@@ -925,6 +1197,7 @@ export class VizzyHost {
       onDirty: (dirty) => this.update({ dirty }),
       onState: (state) => this.update(state),
       onAck: (payload) => this.resolveAck(payload),
+      onAiReply: (payload) => this.resolveAiReply(payload),
       onExportProgress: (payload) => this.handleExportProgress(payload),
       onExportFinished: (payload) => void this.handleExportFinished(payload),
     });
@@ -1005,6 +1278,66 @@ export class VizzyHost {
     clearTimeout(pending.timer);
     this.pendingAcks.delete(payload.requestId);
     pending.resolve({ ok: payload.ok, error: payload.error });
+  }
+
+  private requestAi(
+    command: VizzyAiCommandKind,
+    payload?: unknown,
+    timeoutMs = AI_REQUEST_TIMEOUT_MS,
+  ): Promise<unknown> {
+    const bridge = this.bridge;
+    const contents = this.view?.webContents;
+    if (!bridge || !contents || contents.isDestroyed()) {
+      return Promise.reject(new Error("The Vizzy editor is not attached."));
+    }
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingAi.delete(requestId);
+        reject(new Error("The editor did not answer the AI request."));
+      }, timeoutMs);
+      this.pendingAi.set(requestId, { resolve, reject, timer });
+      try {
+        bridge.send({
+          v: 1,
+          type: "vizzy:ai-command",
+          requestId,
+          command,
+          payload,
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        this.pendingAi.delete(requestId);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  private resolveAiReply(payload: VizzyAiReply): void {
+    const pending = this.pendingAi.get(payload.requestId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingAi.delete(payload.requestId);
+    if (payload.ok) {
+      pending.resolve(payload.data);
+      return;
+    }
+    pending.reject(
+      new Error(payload.error?.message ?? "The editor rejected the AI request."),
+    );
+  }
+
+  private clearPendingAi(reason: string): void {
+    for (const [, pending] of this.pendingAi) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error(reason));
+    }
+    this.pendingAi.clear();
+  }
+
+  private clearAiTasks(): void {
+    for (const [, task] of this.aiTasks) task.controller.abort();
+    this.aiTasks.clear();
   }
 
   private notifySaved(filePath: string): void {

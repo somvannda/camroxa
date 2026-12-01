@@ -53,6 +53,40 @@ interface VizzyExportSettings {
   end: number;
 }
 
+type VizzyAiCommandKind =
+  | "capabilities"
+  | "snapshot"
+  | "apply"
+  | "validate"
+  | "audio.status"
+  | "render.probe";
+
+interface VizzyAiCommand {
+  v: 1;
+  type: "ai-command";
+  requestId: string;
+  command: VizzyAiCommandKind;
+  payload?: unknown;
+}
+
+interface VizzyAiReply {
+  requestId: string;
+  ok: boolean;
+  data?: unknown;
+  error?: { code: string; message: string; details?: unknown };
+}
+
+interface VizzyAiStartResult {
+  sessionId: string;
+  taskId: string;
+}
+
+interface VizzyAiEventPayload {
+  taskId: string;
+  sessionId: string;
+  event: { event: string; data: unknown; id?: string };
+}
+
 type VizzyHostCommand =
   | {
       v: 1;
@@ -65,7 +99,8 @@ type VizzyHostCommand =
   | { v: 1; type: "project-saved"; path: string; name: string }
   | { v: 1; type: "load-audio"; requestId: string; name: string; url: string }
   | { v: 1; type: "export-run"; jobId: string; settings: VizzyExportSettings }
-  | { v: 1; type: "export-cancel"; jobId: string };
+  | { v: 1; type: "export-cancel"; jobId: string }
+  | VizzyAiCommand;
 
 interface HostMessage {
   v?: number;
@@ -77,6 +112,11 @@ interface HostMessage {
   json?: string;
   jobId?: string;
   settings?: Partial<VizzyExportSettings>;
+  command?: string;
+  payload?: unknown;
+  data?: unknown;
+  ok?: boolean;
+  error?: unknown;
 }
 
 function number(value: unknown, fallback: number): number {
@@ -148,6 +188,24 @@ function toCommand(message: HostMessage): VizzyHostCommand | null {
   }
   if (message.type === "vizzy:export-cancel" && typeof message.jobId === "string") {
     return { v: 1, type: "export-cancel", jobId: message.jobId };
+  }
+  if (
+    message.type === "vizzy:ai-command" &&
+    typeof message.requestId === "string" &&
+    (message.command === "capabilities" ||
+      message.command === "snapshot" ||
+      message.command === "apply" ||
+      message.command === "validate" ||
+      message.command === "audio.status" ||
+      message.command === "render.probe")
+  ) {
+    return {
+      v: 1,
+      type: "ai-command",
+      requestId: message.requestId,
+      command: message.command,
+      payload: message.payload,
+    };
   }
   return null;
 }
@@ -228,6 +286,57 @@ const bridge = {
       frames: Math.max(0, Math.round(Number(payload.frames) || 0)),
       ...(payload.error ? { error: payload.error.slice(0, 400) } : {}),
     });
+  },
+
+  aiReply(payload: VizzyAiReply): void {
+    if (!payload || typeof payload.requestId !== "string") return;
+    const error =
+      payload.error &&
+      typeof payload.error === "object" &&
+      typeof payload.error.code === "string" &&
+      typeof payload.error.message === "string"
+        ? {
+            code: payload.error.code.slice(0, 80),
+            message: payload.error.message.slice(0, 800),
+            details: payload.error.details,
+          }
+        : undefined;
+    ipcRenderer.send(BRIDGE_CHANNEL, {
+      v: 1,
+      type: "vizzy:ai-reply",
+      requestId: payload.requestId.slice(0, 120),
+      ok: payload.ok === true,
+      data: payload.data,
+      ...(error ? { error } : {}),
+    });
+  },
+
+  async aiStart(request: unknown): Promise<VizzyAiStartResult> {
+    const result = (await ipcRenderer.invoke("vizzy:ai:start", request)) as
+      | { ok: true; data: VizzyAiStartResult }
+      | { ok: false; error: { message: string } };
+    if (!result || result.ok !== true) {
+      throw new Error(result && result.ok === false ? result.error.message : "AI Studio could not start.");
+    }
+    return result.data;
+  },
+
+  async aiCancel(taskId: string): Promise<{ cancelled: boolean }> {
+    const result = (await ipcRenderer.invoke("vizzy:ai:cancel", { taskId })) as
+      | { ok: true; data: { cancelled: boolean } }
+      | { ok: false; error: { message: string } };
+    if (!result || result.ok !== true) {
+      throw new Error(result && result.ok === false ? result.error.message : "AI Studio could not cancel.");
+    }
+    return result.data;
+  },
+
+  onAiEvent(handler: (payload: VizzyAiEventPayload) => void): () => void {
+    const listener = (_event: unknown, payload: VizzyAiEventPayload) => handler(payload);
+    ipcRenderer.on("vizzy:ai-event", listener);
+    return () => {
+      ipcRenderer.removeListener("vizzy:ai-event", listener);
+    };
   },
 
   onCommand(handler: (command: VizzyHostCommand) => void): () => void {

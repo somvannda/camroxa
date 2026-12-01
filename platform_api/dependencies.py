@@ -865,6 +865,56 @@ def get_v2_topup_service():
     )
 
 
+def get_ai_studio_repo():
+    """AI Studio sessions, tasks, events, assets and change history."""
+    from platform_api.ai.studio.repository import AiStudioRepository
+
+    return AiStudioRepository(pool=get_db_pool())
+
+
+def get_text_provider_gateway():
+    """Shared text gateway for AI Studio agents, with key-pool routing."""
+    from platform_api.ai.providers.text.gateway import TextProviderGateway
+    from platform_api.clients.key_pool_client_wrapper import KeyPoolClientWrapper
+    from platform_api.config import get_settings
+
+    key_pool = get_key_pool_service()
+    settings = get_settings()
+    return TextProviderGateway(
+        llm_client=get_llm_client(),
+        openai_pool=KeyPoolClientWrapper(key_pool, provider="openai"),
+        deepseek_pool=KeyPoolClientWrapper(key_pool, provider="deepseek"),
+        slai_pool=KeyPoolClientWrapper(key_pool, provider="slai"),
+        slai_base_url=settings.slai_api_base_url,
+        default_llm_timeout_seconds=float(settings.llm_timeout_seconds),
+    )
+
+
+def get_image_provider_gateway():
+    """Shared image gateway for AI Studio generated assets."""
+    from platform_api.ai.providers.image.gateway import ImageProviderGateway
+    from platform_api.clients.key_pool_client_wrapper import KeyPoolClientWrapper
+
+    key_pool = get_key_pool_service()
+    return ImageProviderGateway(
+        fal_client=get_fal_client(),
+        slai_client=get_slai_client(),
+        kie_client=get_kie_client(),
+        fal_pool=KeyPoolClientWrapper(key_pool, provider="fal"),
+        slai_pool=KeyPoolClientWrapper(key_pool, provider="slai"),
+        kie_pool=KeyPoolClientWrapper(key_pool, provider="kie"),
+        openai_pool=KeyPoolClientWrapper(key_pool, provider="openai"),
+        key_pool_service=key_pool,
+    )
+
+
+def get_vision_provider_gateway():
+    """Vision adapter bound to the shared text gateway."""
+    from platform_api.ai.providers.vision.gateway import VisionProviderGateway
+
+    return VisionProviderGateway(get_text_provider_gateway())
+
+
 def get_v3_store():
     """Shared-DB store for credits-only v3 columns/tables."""
     from platform_api.services.v3.store import V3BillingStore

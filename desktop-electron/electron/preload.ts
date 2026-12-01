@@ -156,6 +156,12 @@ const bridge = {
     open: () => invoke("vizzy:open"),
     newProject: () => invoke("vizzy:new-project"),
     projectInfo: () => invoke("vizzy:project-info"),
+    ai: {
+      capabilities: () => invoke("vizzy:ai:capabilities"),
+      snapshot: () => invoke("vizzy:ai:snapshot"),
+      apply: (batch: unknown) => invoke("vizzy:ai:apply", { batch }),
+      validate: () => invoke("vizzy:ai:validate"),
+    },
     openPath: (path: string) => invoke("vizzy:open-path", { path }),
     export: (options: unknown) => invoke("vizzy:export", options ?? {}),
     cancelExport: (jobId: string) => invoke("vizzy:export:cancel", { jobId }),
