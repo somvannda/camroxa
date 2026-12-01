@@ -7,6 +7,7 @@ Version 1, `alt` = Version 2) or both. Stored in `trashed_variants`.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -66,11 +67,15 @@ async def test_permanent_delete_removes_row() -> None:
     pool = AsyncMock()
     pool.fetchrow = AsyncMock(return_value={"id": task_id, "status": "FAILED"})
     pool.execute = AsyncMock(return_value="DELETE 1")
+    service = _service(pool)
+    service._purge_generation_objects = AsyncMock()
 
-    await _service(pool).delete_generation(user_id, task_id, permanent=True)
+    await service.delete_generation(user_id, task_id, permanent=True)
 
     sql = pool.execute.await_args.args[0]
     assert "DELETE FROM suno_tasks" in sql
+    # "Delete forever" must also remove the bytes, not just the row.
+    service._purge_generation_objects.assert_awaited_once_with(user_id, task_id)
 
 
 @pytest.mark.asyncio
@@ -139,11 +144,82 @@ async def test_empty_trash_deletes_fully_trashed_songs() -> None:
     pool = AsyncMock()
     pool.fetch = AsyncMock(return_value=[{"id": uuid4()}, {"id": uuid4()}])
 
-    deleted = await _service(pool).empty_trash(uuid4())
+    service = _service(pool)
+    service._purge_generation_objects = AsyncMock()
+
+    deleted = await service.empty_trash(uuid4())
 
     assert deleted == 2
     sql = pool.fetch.await_args.args[0]
     assert "cardinality(trashed_variants) >= 2" in sql
+    assert service._purge_generation_objects.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_permanent_delete_purges_every_object_version(monkeypatch) -> None:
+    user_id = uuid4()
+    task_id = uuid4()
+    pool = AsyncMock()
+    pool.fetchrow = AsyncMock(return_value={"id": task_id, "status": "FAILED"})
+    pool.execute = AsyncMock(return_value="DELETE 1")
+
+    purge = AsyncMock(return_value={"versions": 12, "markers": 1})
+    fake_storage = SimpleNamespace(delete_versions_under=purge)
+
+    async def _config(_pool):
+        return SimpleNamespace(configured=True)
+
+    monkeypatch.setattr(
+        "platform_api.services.streaming_config_service.resolve_streaming_storage_config",
+        _config,
+    )
+    monkeypatch.setattr(
+        "platform_api.services.storage_service.StorageService.from_config",
+        staticmethod(lambda _cfg: fake_storage),
+    )
+
+    await _service(pool).delete_generation(user_id, task_id, permanent=True)
+
+    purge.assert_awaited_once()
+    args, kwargs = purge.await_args
+    assert args[0] == f"web-music/{user_id}/{task_id}/"
+    assert kwargs["match"] is None
+
+
+@pytest.mark.asyncio
+async def test_permanent_variant_delete_only_purges_that_variant(monkeypatch) -> None:
+    user_id = uuid4()
+    task_id = uuid4()
+    pool = AsyncMock()
+    pool.fetchrow = AsyncMock(return_value={"id": task_id, "status": "FAILED"})
+    pool.fetchval = AsyncMock(return_value=["ok"])
+    pool.execute = AsyncMock(return_value="UPDATE 1")
+
+    purge = AsyncMock(return_value={"versions": 8, "markers": 0})
+    fake_storage = SimpleNamespace(delete_versions_under=purge)
+
+    async def _config(_pool):
+        return SimpleNamespace(configured=True)
+
+    monkeypatch.setattr(
+        "platform_api.services.streaming_config_service.resolve_streaming_storage_config",
+        _config,
+    )
+    monkeypatch.setattr(
+        "platform_api.services.storage_service.StorageService.from_config",
+        staticmethod(lambda _cfg: fake_storage),
+    )
+
+    await _service(pool).delete_generation(user_id, task_id, variant="ok", permanent=True)
+
+    purge.assert_awaited_once()
+    match = purge.await_args.kwargs["match"]
+    prefix = f"web-music/{user_id}/{task_id}/"
+    assert match(prefix + "ok.mp3")
+    assert match(prefix + "ok.wav")
+    assert match(prefix + "ok.b.cxa")
+    assert match(prefix + "ok.cxa.hls/seg000.ts")
+    assert not match(prefix + "alt.mp3")
 
 @pytest.mark.asyncio
 async def test_set_trash_batches_clip_ids() -> None:

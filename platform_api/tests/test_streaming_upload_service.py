@@ -146,3 +146,93 @@ async def test_upload_mp3_variant_creates_job_when_no_duplicate(monkeypatch) -> 
 
     service._repo.create_upload_job.assert_awaited_once()
     service._repo.mark_upload_job.assert_awaited_once()
+
+
+def _web_music_context(task_id, user_id) -> dict:
+    return {
+        "user_id": str(user_id),
+        "suno_task_id": str(task_id),
+        "source": "web_music",
+        "audio_url_ok": "https://cdn/x.mp3",
+        "audio_url_alt": None,
+    }
+
+
+async def _run_web_music_upload(monkeypatch, *, stored: bool, package_status: str):
+    from platform_api.services.suno_audio_resolver import SunoTaskDownloadUrls
+
+    task_id = uuid4()
+    user_id = uuid4()
+    key = f"web-music/{user_id}/{task_id}/ok.mp3"
+
+    service = StreamingUploadService(AsyncMock())
+    service._repo = MagicMock()
+    service._repo.get_suno_stream_context = AsyncMock(
+        return_value=_web_music_context(task_id, user_id)
+    )
+    service._refresh_task_download_urls = AsyncMock(return_value=SunoTaskDownloadUrls())
+    service._pool = MagicMock()
+    service._pool.fetchrow = AsyncMock(
+        return_value={
+            "b2_storage_key_ok": key,
+            "b2_storage_key_alt": None,
+            "package_status_ok": package_status,
+            "package_status_alt": "none",
+        }
+    )
+    service._upload_web_music_variant = AsyncMock()
+    service._package_existing_web_music_mp3 = AsyncMock()
+
+    fake_storage = SimpleNamespace(object_exists=AsyncMock(return_value=stored))
+    monkeypatch.setattr(
+        svc_mod,
+        "resolve_streaming_storage_config",
+        AsyncMock(return_value=SimpleNamespace(configured=True)),
+    )
+    monkeypatch.setattr(
+        svc_mod.StorageService,
+        "from_config",
+        staticmethod(lambda _cfg: fake_storage),
+    )
+
+    await service._run_suno_streaming_upload(task_id)
+    return service
+
+
+async def test_web_music_upload_skips_when_object_already_stored(monkeypatch) -> None:
+    service = await _run_web_music_upload(monkeypatch, stored=True, package_status="ready")
+
+    service._upload_web_music_variant.assert_not_awaited()
+    service._package_existing_web_music_mp3.assert_not_awaited()
+
+
+async def test_web_music_upload_packages_existing_mp3_without_reupload(monkeypatch) -> None:
+    service = await _run_web_music_upload(monkeypatch, stored=True, package_status="none")
+
+    service._upload_web_music_variant.assert_not_awaited()
+    service._package_existing_web_music_mp3.assert_awaited_once()
+
+
+async def test_web_music_upload_repairs_when_object_is_missing(monkeypatch) -> None:
+    service = await _run_web_music_upload(monkeypatch, stored=False, package_status="ready")
+
+    service._upload_web_music_variant.assert_awaited_once()
+
+
+def test_schedule_suno_streaming_upload_dedupes_inflight(monkeypatch) -> None:
+    created: list[object] = []
+
+    def _capture_task(coro):
+        created.append(coro)
+        coro.close()
+        return MagicMock()
+
+    monkeypatch.setattr("asyncio.create_task", _capture_task)
+    service = StreamingUploadService(AsyncMock())
+    task_id = uuid4()
+
+    service.schedule_suno_streaming_upload(suno_task_id=task_id)
+    service.schedule_suno_streaming_upload(suno_task_id=task_id)
+
+    assert len(created) == 1
+

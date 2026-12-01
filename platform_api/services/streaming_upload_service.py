@@ -379,6 +379,11 @@ class StreamingUploadService:
         self._repo = StreamingRepository(pool)
         self._web_music_backfill_inflight: set[tuple[str, str]] = set()
         self._web_music_backfill_last: dict[tuple[str, str], float] = {}
+        # Callbacks, reconciles and the backfill sweep can all schedule the same
+        # task at once. Without this, each one re-downloaded and re-uploaded the
+        # same objects, and B2 versioning kept every copy (one WAV accumulated
+        # 702 versions). One in-flight upload per task is enough.
+        self._suno_upload_inflight: set[str] = set()
 
     async def _encrypt_ingested_mp3(
         self,
@@ -445,7 +450,25 @@ class StreamingUploadService:
             )
 
     def schedule_suno_streaming_upload(self, *, suno_task_id: UUID) -> None:
-        asyncio.create_task(self._run_suno_streaming_upload(suno_task_id))
+        token = str(suno_task_id)
+        if token in self._suno_upload_inflight:
+            return
+        self._suno_upload_inflight.add(token)
+
+        async def _run() -> None:
+            try:
+                await self._run_suno_streaming_upload(suno_task_id)
+            finally:
+                self._suno_upload_inflight.discard(token)
+
+        try:
+            task = asyncio.create_task(_run())
+        except RuntimeError:
+            # No running loop (e.g. called from a sync test/CLI): release the slot
+            # so a later schedule is not blocked forever.
+            self._suno_upload_inflight.discard(token)
+            raise
+        task.add_done_callback(_log_background_task_error)
 
     def schedule_web_music_b2_backfill(self, *, suno_task_id: UUID, variant: str | None = None) -> None:
         """Retry Backblaze upload when playback/download hits Suno fallback."""
@@ -566,30 +589,24 @@ class StreamingUploadService:
                     suno_task_id=suno_task_id,
                     refreshed=refreshed,
                 )
-            if audio_ok:
-                if is_web_music:
-                    await self._upload_web_music_variant(
-                        context=context,
-                        variant="ok",
-                        source_url=audio_ok,
-                        refreshed=refreshed,
-                    )
-                else:
+
+            if is_web_music:
+                await self._upload_missing_web_music_variants(
+                    context=context,
+                    suno_task_id=suno_task_id,
+                    refreshed=refreshed,
+                    audio_ok=audio_ok,
+                    audio_alt=audio_alt,
+                )
+            else:
+                if audio_ok:
                     await self._upload_mp3_variant(
                         context=context,
                         variant="ok",
                         source_url=audio_ok,
                         refreshed=refreshed,
                     )
-            if audio_alt:
-                if is_web_music:
-                    await self._upload_web_music_variant(
-                        context=context,
-                        variant="alt",
-                        source_url=audio_alt,
-                        refreshed=refreshed,
-                    )
-                else:
+                if audio_alt:
                     await self._upload_mp3_variant(
                         context=context,
                         variant="alt",
@@ -598,6 +615,96 @@ class StreamingUploadService:
                     )
         except Exception as exc:
             logger.exception("Streaming upload failed for suno_task_id=%s: %s", suno_task_id, exc)
+
+    async def _upload_missing_web_music_variants(
+        self,
+        *,
+        context: dict[str, Any],
+        suno_task_id: UUID,
+        refreshed: SunoTaskDownloadUrls,
+        audio_ok: str | None,
+        audio_alt: str | None,
+    ) -> None:
+        """Upload only web-music variants that are not already durable in B2.
+
+        The mp3 ingest used to run unconditionally on every callback, reconcile
+        and backfill pass, so the same key was rewritten repeatedly and B2
+        versioning kept every copy (observed: 702 versions of one WAV, 3,797 of
+        one library track). An existing key whose object still exists is final:
+        package it if that step is outstanding, otherwise skip.
+        """
+        state: dict[str, Any] = {}
+        try:
+            row = await self._pool.fetchrow(
+                """
+                SELECT b2_storage_key_ok, b2_storage_key_alt,
+                       package_status_ok, package_status_alt
+                FROM suno_tasks
+                WHERE id = $1
+                """,
+                suno_task_id,
+            )
+            state = dict(row) if row else {}
+        except Exception:
+            logger.warning(
+                "Could not read existing B2 keys for task=%s; treating as missing",
+                suno_task_id,
+                exc_info=True,
+            )
+
+        storage: Any | None = None
+        stored: dict[str, str | None] = {
+            variant: usable_web_music_b2_key(
+                state.get(f"b2_storage_key_{variant}"), suno_task_id
+            )
+            for variant in ("ok", "alt")
+        }
+        if any(stored.values()):
+            try:
+                config = await resolve_streaming_storage_config(self._pool)
+                if config.configured:
+                    storage = StorageService.from_config(config)
+            except Exception:
+                logger.warning(
+                    "Storage config unavailable for task=%s", suno_task_id, exc_info=True
+                )
+
+        for variant, source_url in (("ok", audio_ok), ("alt", audio_alt)):
+            if not source_url:
+                continue
+            key = stored.get(variant)
+            if key and storage is not None:
+                try:
+                    if await storage.object_exists(key):
+                        package_status = str(
+                            state.get(f"package_status_{variant}") or ""
+                        ).strip()
+                        if package_status != "ready":
+                            await self._package_existing_web_music_mp3(
+                                suno_task_id=suno_task_id,
+                                variant=variant,
+                                storage_key=key,
+                            )
+                        logger.info(
+                            "Skip duplicate web-music upload task=%s variant=%s (already stored)",
+                            suno_task_id,
+                            variant,
+                        )
+                        continue
+                except Exception:
+                    logger.warning(
+                        "B2 existence check failed task=%s variant=%s; re-uploading",
+                        suno_task_id,
+                        variant,
+                        exc_info=True,
+                    )
+            await self._upload_web_music_variant(
+                context=context,
+                variant=variant,
+                source_url=source_url,
+                refreshed=refreshed,
+            )
+
 
     async def _refresh_task_download_urls(self, context: dict[str, Any]) -> SunoTaskDownloadUrls:
         external_task_id = str(context.get("external_task_id") or "").strip()
@@ -924,6 +1031,31 @@ class StreamingUploadService:
                 logger.warning("Streaming storage not configured, skipping web music upload for task=%s", suno_task_id)
                 return
 
+            storage = StorageService.from_config(config)
+            # Defense in depth: callers already check the stored key, but a new
+            # caller must not resurrect the duplicate-upload loop. Only skip when
+            # the object is really there — a missing object is a repair case.
+            existing_key = await self._pool.fetchval(
+                f"SELECT b2_storage_key_{variant} FROM suno_tasks WHERE id = $1",
+                suno_task_id,
+            )
+            if usable_web_music_b2_key(existing_key, suno_task_id):
+                try:
+                    if await storage.object_exists(str(existing_key)):
+                        logger.info(
+                            "Skip duplicate web-music upload task=%s variant=%s (already stored)",
+                            suno_task_id,
+                            variant,
+                        )
+                        return
+                except Exception:
+                    logger.warning(
+                        "B2 existence check failed task=%s variant=%s; re-uploading",
+                        suno_task_id,
+                        variant,
+                        exc_info=True,
+                    )
+
             candidates = variant_url_candidates(
                 variant=variant,
                 stored_ok=normalize_http_download_url(context.get("audio_url_ok")),
@@ -956,7 +1088,6 @@ class StreamingUploadService:
                     )
                     return
             data = await ensure_mp3_duration_header_async(data)
-            storage = StorageService.from_config(config)
             await storage.upload_bytes(key=storage_key, data=data, content_type="audio/mpeg")
 
             if variant == "ok":
