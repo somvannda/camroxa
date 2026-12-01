@@ -184,6 +184,33 @@ class FakeAssetRepo:
         return row
 
 
+class FakeBilling:
+    def __init__(self) -> None:
+        self.charges: list[dict[str, Any]] = []
+
+    async def charge(self, **kwargs: Any) -> Any:
+        self.charges.append(kwargs)
+        return object()
+
+    async def refund(self, charge: Any, *, reason: str) -> None:
+        _ = charge, reason
+
+    async def refund_all(self, *, reason: str) -> None:
+        _ = reason
+
+    @property
+    def total_credits(self) -> int:
+        return len(self.charges) * 10
+
+    @property
+    def call_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for charge in self.charges:
+            operation = str(charge.get("operation") or "")
+            counts[operation] = counts.get(operation, 0) + 1
+        return counts
+
+
 class FakeStream:
     def __init__(self) -> None:
         self.events: list[tuple[str, dict[str, Any]]] = []
@@ -236,6 +263,7 @@ async def test_streams_plan_then_each_stage_commands(tmp_path) -> None:
     gateway = SequenceGateway([json.dumps(BRIEF), json.dumps(design_payload())])
     stream = FakeStream()
     stream.repo = FakeAssetRepo()
+    billing = FakeBilling()
     result = await run_generation_task(
         stream,
         task=make_task(),
@@ -244,7 +272,10 @@ async def test_streams_plan_then_each_stage_commands(tmp_path) -> None:
         gateway=gateway,
         image_gateway=FakeImageGateway(),
         asset_storage_root=str(tmp_path),
+        billing=billing,
     )
+    assert result["credits"]["total"] == 30
+    assert result["credits"]["calls"] == {"ai_studio_text": 2, "visualizer_asset": 1}
 
     types = [kind for kind in stream.types() if kind != "usage.updated"]
     assert types[:2] == ["stage.started", "stage.completed"]

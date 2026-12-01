@@ -194,6 +194,18 @@ def _vision_gateway():
     return get_vision_provider_gateway()
 
 
+def _studio_billing(user_id: UUID, task_id: UUID):
+    from platform_api.ai.studio.billing import StudioBilling
+    from platform_api.dependencies import get_credit_pricing_service, get_credit_service
+
+    return StudioBilling(
+        credit_service=get_credit_service(),
+        pricing_service=get_credit_pricing_service(),
+        user_id=user_id,
+        task_id=task_id,
+    )
+
+
 def _asset_storage_root() -> str:
     from platform_api.config import get_settings
 
@@ -278,8 +290,8 @@ async def _start(
                 vision_gateway = _vision_gateway()
             except Exception:
                 vision_gateway = None
-
         async def runner(stream):
+            billing = _studio_billing(user_id, task.id)
             return await run_generation_task(
                 stream,
                 task=task,
@@ -293,6 +305,7 @@ async def _start(
                 reference_image=request.reference_image,
                 vision_gateway=vision_gateway,
                 performance=request.performance,
+                billing=billing,
             )
 
         manager.start(

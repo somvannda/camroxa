@@ -42,7 +42,7 @@ failing summary.
 
 ## Expected counts (current branch)
 
-- Backend AI Studio: 184 tests.
+- Backend AI Studio: 190 tests.
 - Desktop unit: 482 tests; desktop AI: 40 tests.
 - Fixtures under `platform_api/tests/fixtures/ai_studio/`:
   - `scenario-basic.stages.json`

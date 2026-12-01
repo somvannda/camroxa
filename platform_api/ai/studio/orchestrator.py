@@ -23,6 +23,12 @@ from platform_api.ai.studio.agents.reference import (
     approximation_notes,
 )
 from platform_api.ai.studio.assets import mime_for_reference, save_asset_bytes
+from platform_api.ai.studio.billing import (
+    IMAGE_OPERATION,
+    VISION_OPERATION,
+    BillingTextGateway,
+    StudioBilling,
+)
 from platform_api.ai.studio.dedupe import build_dedupe_key, generate_with_retry
 from platform_api.ai.studio.limits import StudioLimits, get_studio_limits
 from platform_api.ai.studio.models import (
@@ -39,12 +45,14 @@ from platform_api.ai.studio.transparency import (
     request_transparency,
 )
 from platform_api.ai.studio.usage import UsageRecord, UsageTrackingGateway
+from platform_api.ai.registry import resolve_vision_model
 from platform_api.ai.types import (
     DEFAULT_PROVIDER,
     DEFAULT_SUB_MODEL,
     ServiceType,
 )
 from platform_api.exceptions import ExternalServiceError, QuotaExceededError
+from platform_api.services.credit_units import units_to_credits
 from platform_api.services.model_cost_estimates import estimate_cost_usd
 
 
@@ -219,6 +227,7 @@ async def _generate_assets(
     storage_root: str | None,
     limits: StudioLimits,
     tracker: UsageTrackingGateway,
+    billing: StudioBilling | None = None,
 ) -> None:
     """Generate every planned asset before any layer command streams."""
     if not plan.assets:
@@ -336,7 +345,15 @@ async def _generate_assets(
             "asset.generating",
             {"planAssetId": asset.id, "assetId": asset_id, "name": asset.name},
         )
+        image_charge = None
         try:
+            if billing is not None:
+                image_charge = await billing.charge(
+                    operation=IMAGE_OPERATION,
+                    provider=provider,
+                    model=model,
+                    reason="AI Studio image",
+                )
             started = time.perf_counter()
             generated = await generate_with_retry(
                 image_gateway,
@@ -409,6 +426,11 @@ async def _generate_assets(
                     },
                 )
         except Exception as error:
+            if billing is not None and image_charge is not None:
+                await billing.refund(
+                    image_charge,
+                    reason="ai_studio_image_failed",
+                )
             await stream.repo.update_asset(
                 getattr(row, "id", None) or asset_id,
                 stream.user_id,
@@ -521,7 +543,7 @@ async def _record_change(
     return str(getattr(row, "id", "") or "") or None
 
 
-async def run_generation_task(
+async def _run_generation_task(
     stream: TaskStream,
     *,
     task: AiStudioTaskRow,
@@ -535,6 +557,7 @@ async def run_generation_task(
     reference_image: str | None = None,
     vision_gateway: Any | None = None,
     performance: dict[str, Any] | None = None,
+    billing: StudioBilling | None = None,
 ) -> dict[str, Any]:
     """Understand, design and stream a native composition."""
     mode = AiStudioMode(task.task_type)
@@ -546,7 +569,7 @@ async def run_generation_task(
         await stream.record_usage(record, tracker.totals())
 
     tracker = UsageTrackingGateway(
-        gateway,
+        BillingTextGateway(gateway, billing) if billing is not None else gateway,
         limits=effective_limits,
         on_record=on_record,
     )
@@ -564,11 +587,28 @@ async def run_generation_task(
             "stage.started",
             {"stageId": "reference", "title": "Analysing reference"},
         )
-        reference_analysis = await analyze_reference(
-            gateway=vision_gateway,
-            image_data_url=reference_image,
-            prompt=task.prompt,
-        )
+        vision_charge = None
+        if billing is not None:
+            vision_provider, vision_model = resolve_vision_model(None, None)
+            vision_charge = await billing.charge(
+                operation=VISION_OPERATION,
+                provider=vision_provider,
+                model=vision_model,
+                reason="AI Studio vision",
+            )
+        try:
+            reference_analysis = await analyze_reference(
+                gateway=vision_gateway,
+                image_data_url=reference_image,
+                prompt=task.prompt,
+            )
+        except Exception:
+            if billing is not None and vision_charge is not None:
+                await billing.refund(
+                    vision_charge,
+                    reason="ai_studio_vision_failed",
+                )
+            raise
         reference_notes = approximation_notes(reference_analysis)
         context = dict(context or {})
         context["reference"] = analysis_to_context(reference_analysis)
@@ -673,6 +713,7 @@ async def run_generation_task(
                 storage_root=asset_storage_root,
                 limits=effective_limits,
                 tracker=tracker,
+                billing=billing,
             )
         if stage.commands:
             await stream.event(
@@ -712,6 +753,15 @@ async def run_generation_task(
             "outputTokens": usage.output_tokens,
             "cost": round(usage.cost, 6),
         },
+        "credits": (
+            {
+                "total": billing.total_credits,
+                "displayTotal": units_to_credits(billing.total_credits),
+                "calls": billing.call_counts,
+            }
+            if billing is not None
+            else None
+        ),
         "audio": _audio_payload(audio),
         "reference": (
             {
@@ -728,3 +778,18 @@ async def run_generation_task(
         ),
         "fake": False,
     }
+
+
+async def run_generation_task(stream: TaskStream, **kwargs: Any) -> dict[str, Any]:
+    """Run a build and refund every charge if it fails or is cancelled."""
+    billing = kwargs.get("billing")
+    try:
+        return await _run_generation_task(stream, **kwargs)
+    except asyncio.CancelledError:
+        if isinstance(billing, StudioBilling):
+            await billing.refund_all(reason="ai_studio_cancelled")
+        raise
+    except Exception:
+        if isinstance(billing, StudioBilling):
+            await billing.refund_all(reason="ai_studio_failed")
+        raise

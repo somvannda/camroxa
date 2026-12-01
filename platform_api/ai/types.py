@@ -31,6 +31,8 @@ class Operation(StrEnum):
     VISUALIZER_ASSET = "visualizer_asset"
     WEB_MUSIC_STYLE = "web_music_style"
     WEB_MUSIC_LYRICS = "web_music_lyrics"
+    AI_STUDIO_TEXT = "ai_studio_text"
+    AI_STUDIO_VISION = "ai_studio_vision"
     MUSIC = "music"
 
 
@@ -45,6 +47,8 @@ OPERATION_SERVICE_TYPE: MappingProxyType[Operation, ServiceType] = MappingProxyT
         Operation.ALBUM: ServiceType.TEXT_GENERATION,
         Operation.WEB_MUSIC_STYLE: ServiceType.TEXT_GENERATION,
         Operation.WEB_MUSIC_LYRICS: ServiceType.TEXT_GENERATION,
+        Operation.AI_STUDIO_TEXT: ServiceType.TEXT_GENERATION,
+        Operation.AI_STUDIO_VISION: ServiceType.TEXT_GENERATION,
         Operation.CHANNEL_LOGO: ServiceType.IMAGE_GENERATION,
         Operation.CHANNEL_COVER: ServiceType.IMAGE_GENERATION,
         Operation.BACKGROUND_IMAGE: ServiceType.IMAGE_GENERATION,

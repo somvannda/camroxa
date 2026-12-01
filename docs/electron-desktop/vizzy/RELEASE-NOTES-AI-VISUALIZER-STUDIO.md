@@ -4,7 +4,7 @@
 production `camxora.com` as of this branch).
 
 **Desktop version:** 2.1.0
-**Migration head:** `218`
+**Migration head:** `220`
 **Vendored Rea/Vizzy hash:** recorded in `desktop-electron/vizzy/UPSTREAM.md`
 
 ---
@@ -28,6 +28,8 @@ production `camxora.com` as of this branch).
 - Generated images stored on the backend, copied by the host into
   `userData/ai-assets`, imported into the Media panel through `asset.import`.
 - Dedupe/reuse by prompt hash + size + model per user.
+- Per-call credit billing for text, vision and image calls, with automatic
+  refunds on failed or cancelled builds.
 - Transparency requested only from capable models, with honest disclosure.
 
 ### Audio intelligence
@@ -61,6 +63,8 @@ production `camxora.com` as of this branch).
 | `216` | usage telemetry |
 | `217` | `visualizer_asset` pricing seed |
 | `218` | asset dedupe key |
+| `219` | per-call AI Studio text/vision pricing |
+| `220` | provider-wide image pricing fallback |
 
 Apply all four before enabling the feature.
 
@@ -69,7 +73,7 @@ Apply all four before enabling the feature.
 ## Upgrade steps
 
 1. Back up Postgres and the asset storage directory.
-2. Run `alembic upgrade head` (218).
+2. Run `alembic upgrade head` (220).
 3. Configure provider keys/key pool and `AI_STUDIO_ASSET_STORAGE_PATH`.
 4. Review `visualizer_asset` pricing rows in the admin console.
 5. Deploy `platform_api`, then rebuild/publish the desktop editor.
@@ -105,7 +109,7 @@ No production deployment is performed by this branch.
 
 ## Verification at release
 
-- Backend AI Studio tests: **184**
+- Backend AI Studio tests: **190**
 - Desktop unit tests: **482**
 - Desktop AI tests: **40**
 - UI E2E: layout, stages, audio, reference, assets, save/reopen, disclosure

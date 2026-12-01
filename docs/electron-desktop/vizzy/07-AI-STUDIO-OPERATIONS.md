@@ -106,7 +106,30 @@ The studio image operation is `visualizer_asset`.
 Text cost is an **estimate** derived from the registry cost tier
 (`~$0.0014/1K`). It is telemetry, not billing.
 
-### 3.2 Per-call telemetry
+### 3.2 Per-call credit billing
+
+AI Studio bills each provider call, so one build covers every model it uses:
+
+| Operation | Charged when | Source pricing |
+|---|---|---|
+| `ai_studio_text` | brief, design, each QA repair | cloned from `channel_name` |
+| `ai_studio_vision` | reference image analysis | cloned from `channel_description` |
+| `visualizer_asset` | each generated image (not reused assets) | cloned from `background_image` |
+
+A normal build uses two text calls plus one image per planned asset. Reference
+recreation adds one vision call. Failed provider calls are refunded immediately;
+failing or cancelling the task refunds every remaining charge.
+
+`task.completed.credits` reports:
+
+```json
+{ "total": 400240, "displayTotal": 40.024, "calls": { "ai_studio_text": 2, "visualizer_asset": 1 } }
+```
+
+Insufficient balance fails the build with `402 INSUFFICIENT_CREDITS` before the
+provider call. Admin pricing controls every operation; no credits are hardcoded.
+
+### 3.3 Per-call telemetry
 
 `ai_studio_usage` records one row per text or image call:
 
@@ -122,7 +145,7 @@ Text cost is an **estimate** derived from the registry cost tier
 Runs emit `usage.updated` and `task.completed.usage`. The panel shows the final
 estimate.
 
-### 3.3 Budgets
+### 3.4 Budgets
 
 - Call cap per task.
 - Task cost cap checked after every text/image call.
@@ -132,7 +155,7 @@ estimate.
 To raise a cap, set the environment variable and restart the API. No migration
 is needed.
 
-### 3.4 Cost report queries
+### 3.5 Cost report queries
 
 ```sql
 -- 30-day spend by user
@@ -174,6 +197,8 @@ AI Studio owns:
 | `216` | usage telemetry |
 | `217` | `visualizer_asset` pricing |
 | `218` | asset dedupe key |
+| `219` | per-call AI Studio text/vision pricing |
+| `220` | provider-wide image pricing fallback |
 
 Apply with the normal deployment migration step. Never edit an applied revision.
 

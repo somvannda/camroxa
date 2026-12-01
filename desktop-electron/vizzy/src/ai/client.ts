@@ -393,6 +393,15 @@ function install(): void {
           `Estimated model cost: $${cost.toFixed(4)} across ${calls} call${calls === 1 ? "" : "s"}.`,
         );
       }
+      const credits = objectValue(data.credits);
+      const displayCredits =
+        typeof credits?.displayTotal === "number" ? credits.displayTotal : 0;
+      if (displayCredits > 0) {
+        panel.addMessage(
+          "system",
+          `Credits used: ${displayCredits.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}.`,
+        );
+      }
       if (canUndo) {
         panel.setResultActions(true, {
           undo: () => {
