@@ -80,7 +80,22 @@ Every value has a safe default and is overridable:
 
 Invalid values fall back to defaults; numeric minimums are clamped.
 
-### 2.3 Provider model defaults
+### 2.3 Model routing
+
+AI Studio does **not** hardcode provider/model choices. It resolves three admin
+operations through AI Routing:
+
+| Operation | Used for | Fallback |
+|---|---|---|
+| `ai_studio_text` | brief, design, QA repair | configured text fallback chain |
+| `ai_studio_vision` | reference analysis | vision-capable models in the chain, then OpenAI default |
+| `visualizer_asset` | generated images | configured image fallback chain |
+
+Operators change models in **Admin → Settings → AI Routing** or set per-model USD
+costs in **Credits**, with no code deploy. Dashboard defaults below apply only
+when no assignment exists.
+
+### 2.4 Provider model defaults
 
 - Text: `deepseek/deepseek-v4-flash`
 - Vision: `openai/gpt-4o-mini` (`supports_vision` flag in the registry)

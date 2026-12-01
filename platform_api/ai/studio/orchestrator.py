@@ -44,6 +44,11 @@ from platform_api.ai.studio.transparency import (
     adjust_prompt_for_transparency,
     request_transparency,
 )
+from platform_api.ai.studio.routing import (
+    RoutedTextGateway,
+    RoutedVisionGateway,
+    StudioRouting,
+)
 from platform_api.ai.studio.usage import UsageRecord, UsageTrackingGateway
 from platform_api.ai.registry import resolve_vision_model
 from platform_api.ai.types import (
@@ -228,6 +233,7 @@ async def _generate_assets(
     limits: StudioLimits,
     tracker: UsageTrackingGateway,
     billing: StudioBilling | None = None,
+    routing: StudioRouting | None = None,
 ) -> None:
     """Generate every planned asset before any layer command streams."""
     if not plan.assets:
@@ -241,8 +247,13 @@ async def _generate_assets(
     total_bytes = 0
     finder = getattr(stream.repo, "find_reusable_asset", None)
     for asset in plan.assets:
-        provider = asset.provider or DEFAULT_PROVIDER[ServiceType.IMAGE_GENERATION]
-        model = asset.model or DEFAULT_SUB_MODEL.get(provider)
+        if routing is not None and not asset.provider:
+            image_route = await routing.image()
+            provider = image_route.provider
+            model = image_route.model
+        else:
+            provider = asset.provider or DEFAULT_PROVIDER[ServiceType.IMAGE_GENERATION]
+            model = asset.model or DEFAULT_SUB_MODEL.get(provider)
         width = asset.width or 1024
         height = asset.height or 1024
         transparency_params, actual_transparent, transparency_status = (
@@ -558,6 +569,7 @@ async def _run_generation_task(
     vision_gateway: Any | None = None,
     performance: dict[str, Any] | None = None,
     billing: StudioBilling | None = None,
+    routing: StudioRouting | None = None,
 ) -> dict[str, Any]:
     """Understand, design and stream a native composition."""
     mode = AiStudioMode(task.task_type)
@@ -569,7 +581,13 @@ async def _run_generation_task(
         await stream.record_usage(record, tracker.totals())
 
     tracker = UsageTrackingGateway(
-        BillingTextGateway(gateway, billing) if billing is not None else gateway,
+        RoutedTextGateway(
+            gateway=gateway,
+            routing=routing,
+            billing=billing,
+        )
+        if routing is not None
+        else (BillingTextGateway(gateway, billing) if billing is not None else gateway),
         limits=effective_limits,
         on_record=on_record,
     )
@@ -577,6 +595,13 @@ async def _run_generation_task(
     reference_analysis: ReferenceAnalysis | None = None
     reference_notes: list[str] = []
     template_match = None
+    routed_vision = routing is not None and vision_gateway is not None
+    if routed_vision:
+        vision_gateway = RoutedVisionGateway(
+            gateway=vision_gateway,
+            routing=routing,
+            billing=billing,
+        )
     if reference_image:
         if vision_gateway is None:
             raise ExternalServiceError(
@@ -588,7 +613,7 @@ async def _run_generation_task(
             {"stageId": "reference", "title": "Analysing reference"},
         )
         vision_charge = None
-        if billing is not None:
+        if billing is not None and not routed_vision:
             vision_provider, vision_model = resolve_vision_model(None, None)
             vision_charge = await billing.charge(
                 operation=VISION_OPERATION,
@@ -714,6 +739,7 @@ async def _run_generation_task(
                 limits=effective_limits,
                 tracker=tracker,
                 billing=billing,
+                routing=routing,
             )
         if stage.commands:
             await stream.event(

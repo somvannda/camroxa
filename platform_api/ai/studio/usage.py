@@ -162,6 +162,8 @@ class UsageTrackingGateway:
         started = time.perf_counter()
         response = await self._gateway.chat_completion(**kwargs)
         latency_ms = int((time.perf_counter() - started) * 1000)
+        provider = getattr(self._gateway, "last_provider", None) or provider
+        model = getattr(self._gateway, "last_model", None) or model
 
         input_tokens, output_tokens, estimated = _usage_counts(
             response if isinstance(response, dict) else {},

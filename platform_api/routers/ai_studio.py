@@ -206,6 +206,13 @@ def _studio_billing(user_id: UUID, task_id: UUID):
     )
 
 
+def _studio_routing():
+    from platform_api.ai.studio.routing import StudioRouting
+    from platform_api.dependencies import get_ai_routing_service
+
+    return StudioRouting(get_ai_routing_service())
+
+
 def _asset_storage_root() -> str:
     from platform_api.config import get_settings
 
@@ -292,6 +299,7 @@ async def _start(
                 vision_gateway = None
         async def runner(stream):
             billing = _studio_billing(user_id, task.id)
+            routing = _studio_routing()
             return await run_generation_task(
                 stream,
                 task=task,
@@ -306,6 +314,7 @@ async def _start(
                 vision_gateway=vision_gateway,
                 performance=request.performance,
                 billing=billing,
+                routing=routing,
             )
 
         manager.start(

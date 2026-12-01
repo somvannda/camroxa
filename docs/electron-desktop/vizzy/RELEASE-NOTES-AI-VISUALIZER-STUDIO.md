@@ -30,6 +30,8 @@ production `camxora.com` as of this branch).
 - Dedupe/reuse by prompt hash + size + model per user.
 - Per-call credit billing for text, vision and image calls, with automatic
   refunds on failed or cancelled builds.
+- Provider/model selection comes from the existing admin AI Routing assignments
+  (`ai_studio_text`, `ai_studio_vision`, `visualizer_asset`), not hardcoded IDs.
 - Transparency requested only from capable models, with honest disclosure.
 
 ### Audio intelligence
