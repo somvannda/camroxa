@@ -5,10 +5,18 @@ import {
   alignedLinesToLrc,
   alignedWordsToLrc,
   formatLrcTime,
+  hasLyricWords,
   lrcToSrt,
   parseLrcLines,
   parseLrcTimestamp,
 } from "../src/lrc.js";
+
+test("hasLyricWords rejects instrumentals and section-only prompts", () => {
+  assert.equal(hasLyricWords("[Instrumental]"), false);
+  assert.equal(hasLyricWords("[Verse]\n[Chorus]"), false);
+  assert.equal(hasLyricWords(""), false);
+  assert.equal(hasLyricWords("Hello world"), true);
+});
 
 test("formatLrcTime renders [mm:ss.xx]", () => {
   assert.equal(formatLrcTime(0), "[00:00.00]");

@@ -25,6 +25,20 @@ test("400/422 SunoHttpError stay terminal", () => {
   );
 });
 
+test("422 token_validation_failed retries with a fresh captcha", () => {
+  const err = new SunoHttpError(
+    "generate/v2 failed (422): We couldn't verify your request. Token validation failed.",
+    422,
+    "token_validation_failed",
+  );
+  assert.equal(isRetryableSunoError(err), true);
+  // The fallback message path covers the same body if it is not typed.
+  assert.equal(
+    isRetryableSunoError(new Error("We couldn't verify your request. Token validation failed.")),
+    true,
+  );
+});
+
 test("plain Error falls back to the message regex", () => {
   assert.equal(isRetryableSunoError(new Error("generate/v2 failed (429): Too many requests.")), true);
   assert.equal(isRetryableSunoError(new Error("captcha required")), true);

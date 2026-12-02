@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { AnalyticsDetailDialog, type DetailTarget } from "@/components/analytics/DetailDialog";
-import { dateTime } from "@/lib/format";
+import { dateTime, percentPrecise } from "@/lib/format";
 
 interface Agg {
   count: number;
@@ -47,8 +47,7 @@ function usd(n: number): string {
 }
 
 function rate(a: Agg): string {
-  if (a.count === 0) return "—";
-  return `${((a.success / a.count) * 100).toFixed(1)}%`;
+  return percentPrecise(a.success, a.count);
 }
 
 function successRate(a: Agg): number | null {
@@ -452,7 +451,11 @@ function BreakdownTable({
                       }`}
                     >
                       {r.success}
-                      {sr !== null && <span className="ml-1 opacity-70">{sr.toFixed(0)}%</span>}
+                      {sr !== null && (
+                        <span className="ml-1 opacity-70">
+                          {percentPrecise(r.success, r.count)}
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right text-red-300">{r.failed}</td>
