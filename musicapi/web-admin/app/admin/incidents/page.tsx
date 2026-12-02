@@ -7,6 +7,7 @@ import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, StatCard } from "@/components/ui/Card";
 import { ErrorState, LoadingState, PageHeader } from "@/components/ui/Feedback";
+import { AnalyticsDetailDialog, type DetailTarget } from "@/components/analytics/DetailDialog";
 import { dateTime, num, usd } from "@/lib/format";
 
 interface AlertItem {
@@ -79,34 +80,45 @@ export default function IncidentsPage() {
   const [stats, setStats] = useState<StatsInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [detail, setDetail] = useState<DetailTarget | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const load = useCallback(async () => {
+  // Loading/error are toggled by the reload handler, not synchronously inside
+  // the effect — a sync setState there would cascade renders.
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      apiFetch<AlertReport>("/admin/alerts"),
+      apiFetch<Analytics>("/admin/analytics?days=7"),
+      apiFetch<SystemInfo>("/admin/system"),
+      apiFetch<StatsInfo>("/admin/stats"),
+    ])
+      .then(([a, n, s, st]) => {
+        if (!active) return;
+        setReport(a);
+        setAnalytics(n);
+        setSystem(s);
+        setStats(st);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : "Failed to load incidents");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
+
+  const reload = useCallback(() => {
     setLoading(true);
     setError("");
-    try {
-      const [a, n, s, st] = await Promise.all([
-        apiFetch<AlertReport>("/admin/alerts"),
-        apiFetch<Analytics>("/admin/analytics?days=7"),
-        apiFetch<SystemInfo>("/admin/system"),
-        apiFetch<StatsInfo>("/admin/stats"),
-      ]);
-      setReport(a);
-      setAnalytics(n);
-      setSystem(s);
-      setStats(st);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load incidents");
-    } finally {
-      setLoading(false);
-    }
+    setReloadKey((k) => k + 1);
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   if (loading && !report) return <LoadingState />;
-  if (error && !report) return <ErrorState message={error} onRetry={load} />;
+  if (error && !report) return <ErrorState message={error} onRetry={reload} />;
 
   const s = report?.summary;
   const health = stats?.account_health;
@@ -121,13 +133,13 @@ export default function IncidentsPage() {
           report ? ` · checked ${dateTime(report.checked_at)}` : ""
         }`}
         actions={
-          <Button variant="secondary" onClick={load} disabled={loading}>
+          <Button variant="secondary" onClick={reload} disabled={loading}>
             {loading ? "Checking…" : "Re-check"}
           </Button>
         }
       />
 
-      {error && <ErrorState message={error} onRetry={load} />}
+      {error && <ErrorState message={error} onRetry={reload} />}
 
       {/* Current alerts */}
       <Card className="space-y-3 p-5">
@@ -201,13 +213,20 @@ export default function IncidentsPage() {
           ) : (
             <ul className="space-y-1.5">
               {topErrors.map((e, i) => (
-                <li key={i} className="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-1.5 last:border-0">
-                  <span className="break-all font-mono text-[11px] text-[var(--muted)]" title={e.reason}>
-                    {e.reason}
-                  </span>
-                  <span className="shrink-0 rounded-full bg-red-500/15 px-2 py-0.5 text-xs tabular-nums text-red-300">
-                    {num(e.count)}
-                  </span>
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => setDetail({ kind: "failure", reason: e.reason })}
+                    title="View failure details"
+                    className="flex w-full items-start justify-between gap-3 border-b border-[var(--border)] pb-1.5 text-left last:border-0 hover:bg-white/5"
+                  >
+                    <span className="break-all font-mono text-[11px] text-[var(--muted)]" title={e.reason}>
+                      {e.reason}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-red-500/15 px-2 py-0.5 text-xs tabular-nums text-red-300">
+                      {num(e.count)}
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -267,6 +286,13 @@ export default function IncidentsPage() {
           </div>
         </Card>
       </div>
+
+      <AnalyticsDetailDialog
+        target={detail}
+        days={7}
+        onClose={() => setDetail(null)}
+        onNavigate={setDetail}
+      />
     </div>
   );
 }
