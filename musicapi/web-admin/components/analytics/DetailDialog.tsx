@@ -5,7 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/Feedback";
 import { Modal } from "@/components/ui/Modal";
-import { dateTime, num, percent, usd } from "@/lib/format";
+import { dateTime, num, percentPrecise, usd } from "@/lib/format";
 
 export type DetailTarget =
   | { kind: "failure"; reason: string }
@@ -25,6 +25,7 @@ interface FailureRow {
   type: string;
   endpoint: string | null;
   model: string | null;
+  account_id: string | null;
   credits: number | null;
   created_at: string;
   updated_at: string;
@@ -66,7 +67,12 @@ interface DetailData {
   by_model: ModelAgg[];
   by_user: Array<Agg & { user_id: string; email: string }>;
   by_error: { reason: string; count: number }[];
-  recent_failures: Array<Pick<FailureRow, "id" | "endpoint" | "model" | "updated_at" | "error" | "email">>;
+  recent_failures: Array<
+    Pick<
+      FailureRow,
+      "id" | "endpoint" | "model" | "account_id" | "updated_at" | "error" | "email"
+    >
+  >;
 }
 
 function dayLabel(day: string): string {
@@ -259,6 +265,7 @@ function FailureView({
                 <th scope="col" className="px-2 py-2">User</th>
                 <th scope="col" className="px-2 py-2">Endpoint</th>
                 <th scope="col" className="px-2 py-2">Model</th>
+                <th scope="col" className="px-2 py-2">Suno account</th>
                 <th scope="col" className="px-2 py-2">Error</th>
               </tr>
             </thead>
@@ -271,6 +278,7 @@ function FailureView({
                   <td className="px-2 py-2">{r.email ?? "—"}</td>
                   <td className="px-2 py-2 font-mono">{r.endpoint ?? "—"}</td>
                   <td className="px-2 py-2">{modelLabel(r.model)}</td>
+                  <td className="px-2 py-2 text-[11px] text-[var(--muted)]">{r.account_id ?? "—"}</td>
                   <td className="max-w-sm px-2 py-2">
                     <span
                       className="line-clamp-2 break-all font-mono text-[11px] text-red-300"
@@ -288,7 +296,7 @@ function FailureView({
               ))}
               {data.rows.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-2 py-4 text-center text-[var(--muted)]">
+                  <td colSpan={6} className="px-2 py-4 text-center text-[var(--muted)]">
                     No occurrences in this period.
                   </td>
                 </tr>
@@ -335,7 +343,7 @@ function BreakdownView({
   target: DetailTarget;
   onNavigate: (target: DetailTarget) => void;
 }) {
-  const sr = percent(data.totals.success, data.totals.count);
+  const sr = percentPrecise(data.totals.success, data.totals.count);
 
   return (
     <div className="space-y-5">
@@ -418,6 +426,7 @@ function BreakdownView({
                 <th scope="col" className="px-2 py-2">User</th>
                 <th scope="col" className="px-2 py-2">Endpoint</th>
                 <th scope="col" className="px-2 py-2">Model</th>
+                <th scope="col" className="px-2 py-2">Suno account</th>
                 <th scope="col" className="px-2 py-2">Error</th>
               </tr>
             </thead>
@@ -430,6 +439,7 @@ function BreakdownView({
                   <td className="px-2 py-2">{r.email ?? "—"}</td>
                   <td className="px-2 py-2 font-mono">{r.endpoint ?? "—"}</td>
                   <td className="px-2 py-2">{modelLabel(r.model)}</td>
+                  <td className="px-2 py-2 text-[11px] text-[var(--muted)]">{r.account_id ?? "—"}</td>
                   <td className="max-w-sm px-2 py-2">
                     <span
                       className="line-clamp-2 break-all font-mono text-[11px] text-red-300"
@@ -442,7 +452,7 @@ function BreakdownView({
               ))}
               {data.recent_failures.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-2 py-4 text-center text-[var(--muted)]">
+                  <td colSpan={6} className="px-2 py-4 text-center text-[var(--muted)]">
                     No failures in this period.
                   </td>
                 </tr>

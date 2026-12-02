@@ -27,6 +27,15 @@ export interface AlignedLine {
 const LRC_LINE = /^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/;
 const LRC_HIT = /^\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/gm;
 
+/**
+ * Whether a lyric text has anything to time. Section tags such as
+ * `[Instrumental]` and `[Verse]` are stripped first; fewer than two word/number
+ * tokens means there is nothing an aligner can produce.
+ */
+export function hasLyricWords(lyrics: string): boolean {
+  return (lyrics.replace(/\[[^\]]*\]/g, " ").match(/[\p{L}\p{N}]+/gu) ?? []).length >= 2;
+}
+
 function pad(value: number, width: number): string {
   return String(Math.trunc(value)).padStart(width, "0");
 }

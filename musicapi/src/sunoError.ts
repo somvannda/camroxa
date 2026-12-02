@@ -47,7 +47,7 @@ export async function sunoHttpError(label: string, res: Response): Promise<SunoH
  * with the historical `RETRYABLE_ERROR` (issue #367).
  */
 const RETRYABLE_MESSAGE =
-  /captcha|timeout|timed out|rate[_ ]limits?|too many requests|not enough credits|insufficient credits|\((?:402|429)\)|5\d{2}|no healthy/i;
+  /captcha|timeout|timed out|rate[_ ]limits?|too many requests|not enough credits|insufficient credits|\((?:402|429)\)|5\d{2}|no healthy|token[_ ]validation[_ ]failed|couldn'?t verify your request/i;
 
 /**
  * Whether a failed submit should be retried on a different pooled account.
@@ -59,6 +59,11 @@ const RETRYABLE_MESSAGE =
 export function isRetryableSunoError(err: unknown): boolean {
   if (err instanceof SunoHttpError) {
     if (err.errorType && /rate[_ ]limit|too[_ ]many[_ ]requests/i.test(err.errorType)) return true;
+    // Suno's Turnstile gate rejects a stale/invalid captcha token with a 422
+    // `token_validation_failed` (and "retryable: false" in the body). The
+    // request itself is valid, and each retry solves a fresh token, so treat it
+    // as retryable instead of failing the song on the first attempt.
+    if (err.errorType && /token[_ ]validation[_ ]failed/i.test(err.errorType)) return true;
     if (err.status === 402 || err.status === 429) return true;
     if (err.status >= 500 && err.status < 600) return true;
     // Other statuses (400/422/…) fall through to the message check below.

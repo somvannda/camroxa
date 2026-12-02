@@ -89,6 +89,7 @@ import { JOB_OPS, isRunnableDescriptor, type JobDescriptor } from "./jobOps.js";
 import {
   alignedLinesToLrc,
   alignedWordsToLrc,
+  hasLyricWords,
   parseAlignedWordsPayload,
   type AlignedLine,
   type AlignedWord,
@@ -1694,7 +1695,13 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
   //     aligner can recover without the client retrying every few seconds.
   // Failures are cached briefly so a saturated aligner retries soon instead of
   // re-running on every poll; a usable result is cached for good (see below).
-  const LYRICS_REUSE_TTL_MS = Number(process.env.LYRICS_REUSE_TTL_MS ?? 2 * 60_000);
+  const LYRICS_REUSE_TTL_MS = Number(process.env.LYRICS_REUSE_TTL_MS ?? 15 * 60_000);
+  // Instrumentals / section-only clips have no words to time. Retrying can never
+  // change that, so keep the empty answer for a day instead of letting a
+  // polling client mint a fresh job (and usage row) every few minutes.
+  const LYRICS_NO_ALIGN_TTL_MS = Number(
+    process.env.LYRICS_NO_ALIGN_TTL_MS ?? 24 * 60 * 60_000,
+  );
 
   function isUsableLyricsResult(job: Job): boolean {
     if (job.status !== "complete") return false;
@@ -1702,9 +1709,16 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
     return r.aligned === true && typeof r.lrc === "string" && r.lrc.length > 0;
   }
 
+  function isPermanentlyUnalignableLyrics(job: Job): boolean {
+    if (job.status !== "complete") return false;
+    const r = (job.result ?? {}) as Record<string, unknown>;
+    return r.aligned !== true && r.lyrics_available === false;
+  }
+
   async function reusableLyricsJob(clipId: string, userId: string): Promise<Job | null> {
     if (!clipId) return null;
     const floor = Date.now() - LYRICS_REUSE_TTL_MS;
+    const noAlignFloor = Date.now() - LYRICS_NO_ALIGN_TTL_MS;
     const isInflight = (job: Job) =>
       job.status === "pending" || job.status === "running" || job.status === "streaming";
 
@@ -1726,8 +1740,11 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
         if (!usable || job.createdAt > usable.createdAt) usable = job;
       } else if (isInflight(job)) {
         if (!inflight || job.createdAt > inflight.createdAt) inflight = job;
-      } else if (job.createdAt >= floor) {
-        if (!recent || job.createdAt > recent.createdAt) recent = job;
+      } else {
+        const reuseFloor = isPermanentlyUnalignableLyrics(job) ? noAlignFloor : floor;
+        if (job.createdAt >= reuseFloor) {
+          if (!recent || job.createdAt > recent.createdAt) recent = job;
+        }
       }
     }
     if (usable) return usable;
@@ -1749,6 +1766,18 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
       [clipId, userId],
     );
     if (usableRow) return rowToJob(usableRow);
+    // A clip with no lyric words can never gain timings; reuse that answer for
+    // the long window instead of re-running the read on every client poll.
+    const noAlignRow = await queryOne<JobRow>(
+      `${base}
+         AND status = 'complete'
+         AND coalesce((result_json->>'lyrics_available')::boolean, true) = false
+         AND created_at > to_timestamp($3 / 1000.0)
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [clipId, userId, noAlignFloor],
+    );
+    if (noAlignRow) return rowToJob(noAlignRow);
     const fallbackRow = await queryOne<JobRow>(
       `${base}
          AND (status IN ('pending','running','streaming') OR created_at > to_timestamp($3 / 1000.0))
@@ -2693,8 +2722,7 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
     // Instrumentals and section-only prompts ("[Instrumental]", "[Verse]") carry
     // no words to time. Transcribing them burns ~a minute of CPU on the sidecar
     // and starves real vocal requests, so skip them (result: aligned:false).
-    const wordTokens = lyrics.replace(/\[[^\]]*\]/g, " ").match(/[\p{L}\p{N}]+/gu) ?? [];
-    if (wordTokens.length < 2) return null;
+    if (!hasLyricWords(lyrics)) return null;
     const audioKey = await ensureAudio(clipId, "mp3");
     if (!audioKey) return null;
 
@@ -2798,6 +2826,10 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
       job.result = {
         ...clip,
         lyrics,
+        // Distinguishes "this clip has no words to time" (instrumental or
+        // section-only) from "the aligner failed this time". The former can
+        // never become aligned, so the empty answer is cached for much longer.
+        lyrics_available: hasLyricWords(lyrics),
         aligned: Boolean(alignment && (alignment.lrc || alignment.words.length > 0)),
         lrc: alignment?.lrc ?? "",
         lrc_format: alignment?.lrc ? "lrc" : null,
@@ -7050,7 +7082,8 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
       params,
     );
     const rows = await query<Record<string, unknown>>(
-      `SELECT j.id, j.type, j.endpoint, j.model, j.credits, j.created_at, j.updated_at,
+      `SELECT j.id, j.type, j.endpoint, j.model, j.account_id, j.credits,
+              j.created_at, j.updated_at,
               left(j.error, 4000) AS error, length(j.error) AS error_length, u.email
        ${base}
        ORDER BY j.updated_at DESC
@@ -7184,7 +7217,7 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
       jobParams,
     );
     const recentFailures = await query<Record<string, unknown>>(
-      `SELECT j.id, j.endpoint, j.model, j.created_at, j.updated_at,
+      `SELECT j.id, j.endpoint, j.model, j.account_id, j.created_at, j.updated_at,
               left(j.error, 1000) AS error, u.email
        ${jobBase}
        ORDER BY j.updated_at DESC LIMIT 10`,
