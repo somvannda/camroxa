@@ -15,12 +15,14 @@ export function Modal({
   title,
   children,
   footer,
+  className = "max-w-md",
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -69,7 +71,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="glass max-h-[85vh] w-full max-w-md overflow-y-auto rounded-xl p-5"
+        className={`glass max-h-[85vh] w-full overflow-y-auto rounded-xl p-5 ${className}`}
       >
         <div className="mb-3 flex items-start justify-between gap-4">
           <h2 className="text-lg font-semibold">{title}</h2>

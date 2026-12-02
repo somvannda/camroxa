@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { AnalyticsDetailDialog, type DetailTarget } from "@/components/analytics/DetailDialog";
+import { dateTime } from "@/lib/format";
 
 interface Agg {
   count: number;
@@ -17,10 +19,16 @@ interface Analytics {
   totals: Agg;
   previous_totals?: Agg;
   by_endpoint: (Agg & { endpoint: string })[];
-  by_model: (Agg & { model: string })[];
+  by_model: (Agg & { model: string | null; endpoints?: string[] })[];
   by_user: (Agg & { user_id: string; email: string })[];
   series: (Agg & { day: string })[];
-  by_error: { reason: string; count: number }[];
+  by_error: {
+    reason: string;
+    count: number;
+    users?: number;
+    first_seen?: string | null;
+    last_seen?: string | null;
+  }[];
 }
 
 const RANGES = [7, 30, 90];
@@ -60,6 +68,14 @@ function metricValue(a: Agg, key: MetricKey): number {
 
 function formatMetric(n: number, key: MetricKey): string {
   return key === "revenue" ? usd(n) : compact(n);
+}
+
+/** Compact list of endpoints for the “No model” bucket's sub-label. */
+function endpointSummary(endpoints: string[] | undefined): string | undefined {
+  if (!endpoints || endpoints.length === 0) return undefined;
+  const sorted = [...endpoints].sort();
+  const head = sorted.slice(0, 6).join(" · ");
+  return sorted.length > 6 ? `${head} +${sorted.length - 6} more` : head;
 }
 
 function dayLabel(day: string): string {
@@ -287,16 +303,22 @@ const SORT_COLUMNS: Array<{ key: SortKey; label: string }> = [
   { key: "revenue", label: "Revenue" },
 ];
 
+type BreakdownRow = Agg & { label: string; hint?: string; detailValue?: string };
+
 function BreakdownTable({
   title,
   headLabel,
   rows,
   searchable = false,
+  hint,
+  onRowClick,
 }: {
   title: string;
   headLabel: string;
-  rows: Array<Agg & { label: string }>;
+  rows: BreakdownRow[];
   searchable?: boolean;
+  hint?: string;
+  onRowClick?: (row: BreakdownRow) => void;
 }) {
   const [q, setQ] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("revenue");
@@ -325,12 +347,15 @@ function BreakdownTable({
   return (
     <div className="glass overflow-hidden rounded-xl">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
-        <h2 className="text-sm font-semibold text-[var(--muted)]">
-          {title}
-          <span className="ml-2 font-normal opacity-70">
-            {rows.length} row{rows.length === 1 ? "" : "s"} · {usd(totalRevenue)}
-          </span>
-        </h2>
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--muted)]">
+            {title}
+            <span className="ml-2 font-normal opacity-70">
+              {rows.length} row{rows.length === 1 ? "" : "s"} · {usd(totalRevenue)}
+            </span>
+          </h2>
+          {hint && <p className="mt-0.5 text-[11px] text-[var(--muted)]">{hint}</p>}
+        </div>
         {searchable && rows.length > 0 && (
           <input
             value={q}
@@ -367,13 +392,51 @@ function BreakdownTable({
             {filtered.map((r, i) => {
               const sr = successRate(r);
               return (
-                <tr key={r.label || i} className="border-t border-[var(--border)] hover:bg-white/[0.03]">
+                <tr
+                  key={`${r.label}-${i}`}
+                  onClick={onRowClick ? () => onRowClick(r) : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onRowClick(r);
+                          }
+                        }
+                      : undefined
+                  }
+                  tabIndex={onRowClick ? 0 : undefined}
+                  role={onRowClick ? "button" : undefined}
+                  title={onRowClick ? `View details for ${r.label || "this row"}` : undefined}
+                  className={`group border-t border-[var(--border)] ${
+                    onRowClick
+                      ? "cursor-pointer hover:bg-white/[0.06] focus:bg-white/[0.06] focus:outline-none"
+                      : "hover:bg-white/[0.03]"
+                  }`}
+                >
                   <td className="relative px-4 py-3 font-medium">
                     <div
                       className="absolute inset-y-1 left-2 rounded bg-[var(--violet)]/10"
                       style={{ width: `${(r.revenue / maxRevenue) * 100}%` }}
                     />
-                    <span className="relative">{r.label || "—"}</span>
+                    <div className="relative flex items-start gap-2">
+                      <div className="min-w-0">
+                        <span>{r.label || "—"}</span>
+                        {r.hint && (
+                          <span className="mt-0.5 block text-[10px] font-normal text-[var(--muted)]">
+                            {r.hint}
+                          </span>
+                        )}
+                      </div>
+                      {onRowClick && (
+                        <span
+                          aria-hidden="true"
+                          className="ml-auto shrink-0 text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
+                        >
+                          ›
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-right">{r.count}</td>
                   <td className="px-4 py-3 text-right">
@@ -427,6 +490,7 @@ export default function AnalyticsPage() {
   const [data, setData] = useState<Analytics | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<DetailTarget | null>(null);
 
   // Loading is toggled by the handlers (range/refresh), not inside the effect:
   // a synchronous setState in an effect body triggers cascading renders, so the
@@ -517,20 +581,45 @@ export default function AnalyticsPage() {
       {
         title: "By endpoint",
         headLabel: "Endpoint",
-        rows: data.by_endpoint.map((r) => ({ ...r, label: r.endpoint })),
+        rows: data.by_endpoint.map((r) => ({
+          ...r,
+          label: r.endpoint,
+          detailValue: r.endpoint,
+        })),
         searchable: false,
+        hint: "Click a row for the daily trend, failure reasons and top users.",
+        onRowClick: (r: BreakdownRow) =>
+          setDetail({ kind: "endpoint", value: r.detailValue ?? r.label }),
       },
       {
         title: "By model",
         headLabel: "Model",
-        rows: data.by_model.map((r) => ({ ...r, label: r.model })),
+        rows: data.by_model.map((r) => ({
+          ...r,
+          label: r.model ?? "No model",
+          detailValue: r.model ?? "",
+          hint:
+            r.model === null
+              ? `endpoints without a model: ${endpointSummary(r.endpoints) ?? "—"}`
+              : undefined,
+        })),
         searchable: false,
+        hint: "“No model” groups endpoints that don’t select a model (lyrics, timestamped lyrics, wav, recovery audio). Click a row to see the endpoints behind it.",
+        onRowClick: (r: BreakdownRow) =>
+          setDetail({ kind: "model", value: r.detailValue ?? "" }),
       },
       {
         title: "By user",
         headLabel: "User",
-        rows: data.by_user.map((r) => ({ ...r, label: r.email })),
+        rows: data.by_user.map((r) => ({
+          ...r,
+          label: r.email,
+          detailValue: r.email,
+        })),
         searchable: true,
+        hint: "Click a row to see that user's endpoints, models and failure reasons.",
+        onRowClick: (r: BreakdownRow) =>
+          setDetail({ kind: "user", value: r.detailValue ?? r.label }),
       },
     ];
   }, [data]);
@@ -544,7 +633,7 @@ export default function AnalyticsPage() {
       `totals,,${data.totals.count},${data.totals.success},${data.totals.failed},${data.totals.credits},${data.totals.revenue.toFixed(4)}`,
     );
     data.by_endpoint.forEach((r) => push("endpoint", r.endpoint, r));
-    data.by_model.forEach((r) => push("model", r.model, r));
+    data.by_model.forEach((r) => push("model", r.model ?? "no model", r));
     data.by_user.forEach((r) => push("user", r.email, r));
     data.series.forEach((r) => push("day", r.day, r));
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
@@ -639,23 +728,50 @@ export default function AnalyticsPage() {
                     {data.by_error.length} reason{data.by_error.length === 1 ? "" : "s"}
                   </span>
                 </h2>
+                <p className="mt-0.5 text-[11px] text-[var(--muted)]">
+                  Click a reason to see when it happened, who was affected and the full error.
+                </p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-white/5 text-left text-xs text-[var(--muted)]">
                     <tr>
                       <th scope="col" className="px-4 py-3">Error</th>
+                      <th scope="col" className="px-4 py-3 text-right">Users</th>
+                      <th scope="col" className="px-4 py-3 text-right">Last seen</th>
                       <th scope="col" className="px-4 py-3 text-right">Count</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.by_error.map((e, i) => (
-                      <tr key={i} className="border-t border-[var(--border)]">
-                        <td
-                          className="px-4 py-3 align-top font-mono text-xs break-all"
-                          title={e.reason}
-                        >
-                          {e.reason}
+                      <tr
+                        key={i}
+                        onClick={() => setDetail({ kind: "failure", reason: e.reason })}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            setDetail({ kind: "failure", reason: e.reason });
+                          }
+                        }}
+                        tabIndex={0}
+                        role="button"
+                        title="View failure details"
+                        className="group cursor-pointer border-t border-[var(--border)] hover:bg-white/[0.06] focus:bg-white/[0.06] focus:outline-none"
+                      >
+                        <td className="px-4 py-3 align-top font-mono text-xs break-all" title={e.reason}>
+                          <span className="flex items-start gap-2">
+                            <span className="min-w-0">{e.reason}</span>
+                            <span
+                              aria-hidden="true"
+                              className="ml-auto shrink-0 text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
+                            >
+                              ›
+                            </span>
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">{e.users ?? "—"}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-xs text-[var(--muted)]">
+                          {e.last_seen ? dateTime(e.last_seen) : "—"}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums">{e.count}</td>
                       </tr>
@@ -671,6 +787,13 @@ export default function AnalyticsPage() {
           ))}
         </>
       ) : null}
+
+      <AnalyticsDetailDialog
+        target={detail}
+        days={days}
+        onClose={() => setDetail(null)}
+        onNavigate={setDetail}
+      />
     </div>
   );
 }

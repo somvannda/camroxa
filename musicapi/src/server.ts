@@ -6916,10 +6916,18 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
        WHERE created_at > now() - interval '${days} days'
        GROUP BY endpoint ORDER BY sum(credits_consumed) DESC NULLS LAST, count(*) DESC`,
     );
-    const byModel = await query<AggRow & { model: string }>(
-      `SELECT COALESCE(model, '(unset)') AS model, ${AGG} FROM usage_logs
+    // A NULL/empty model means the endpoint does not take a model at all
+    // (lyrics, timestamped lyrics, wav, recovery audio…), not that the model
+    // is missing. Keep it as NULL and carry the contributing endpoints so the
+    // console can label the bucket honestly instead of calling it "(unset)".
+    const byModel = await query<AggRow & { model: string | null; endpoints: string[] | null }>(
+      `SELECT NULLIF(model, '') AS model,
+              array_agg(DISTINCT COALESCE(endpoint, '(none)')) AS endpoints,
+              ${AGG}
+       FROM usage_logs
        WHERE created_at > now() - interval '${days} days'
-       GROUP BY model ORDER BY sum(credits_consumed) DESC NULLS LAST, count(*) DESC`,
+       GROUP BY NULLIF(model, '')
+       ORDER BY sum(credits_consumed) DESC NULLS LAST, count(*) DESC`,
     );
     const byUser = await query<AggRow & { user_id: string; email: string }>(
       `SELECT l.user_id, u.email, count(*)::text AS count,
@@ -6937,9 +6945,18 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
     );
     // Top terminal job errors in the window. Restart-interrupted jobs are
     // excluded — they are operator-caused, not generation failures.
-    const byError = await query<{ reason: string; count: string }>(
+    const byError = await query<{
+      reason: string;
+      count: string;
+      users: string;
+      first_seen: string | null;
+      last_seen: string | null;
+    }>(
       `SELECT COALESCE(NULLIF(left(error, 300), ''), 'unknown') AS reason,
-              count(*)::text AS count
+              count(*)::text AS count,
+              count(DISTINCT user_id)::text AS users,
+              min(updated_at) AS first_seen,
+              max(updated_at) AS last_seen
        FROM jobs
        WHERE status = 'error'
          AND error <> $1
@@ -6954,10 +6971,242 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
       totals: totals ? shape(totals) : { count: 0, success: 0, failed: 0, credits: 0, revenue: 0 },
       previous_totals: previous ? shape(previous) : { count: 0, success: 0, failed: 0, credits: 0, revenue: 0 },
       by_endpoint: byEndpoint.map((r) => ({ endpoint: r.endpoint, ...shape(r) })),
-      by_model: byModel.map((r) => ({ model: r.model, ...shape(r) })),
+      by_model: byModel.map((r) => ({
+        model: r.model,
+        endpoints: r.endpoints ?? [],
+        ...shape(r),
+      })),
       by_user: byUser.map((r) => ({ user_id: r.user_id, email: r.email, ...shape(r) })),
       series: series.map((r) => ({ day: r.day, ...shape(r) })),
+      by_error: byError.map((r) => ({
+        reason: r.reason,
+        count: Number(r.count),
+        users: Number(r.users),
+        first_seen: r.first_seen,
+        last_seen: r.last_seen,
+      })),
+    };
+  });
+
+  // Drill-down behind the "Top failures" table: one grouped reason expanded
+  // into the actual jobs, so an operator can see when it happened, which users
+  // and endpoints it hit, and the full error text.
+  app.get("/admin/analytics/failures", async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const q = (req.query ?? {}) as {
+      days?: string;
+      reason?: string;
+      page?: string;
+      pageSize?: string;
+    };
+    const days = Math.min(90, Math.max(7, Number(q.days) || 30));
+    const reason = (q.reason ?? "").trim();
+    if (!reason) return reply.code(400).send({ error: "reason is required." });
+    const page = Math.max(1, Math.floor(Number(q.page) || 1));
+    const pageSize = Math.min(100, Math.max(1, Math.floor(Number(q.pageSize) || 25)));
+    const offset = (page - 1) * pageSize;
+
+    // Same predicate as the grouped query above (`left(error, 300)` is the
+    // grouping key), parameterized so a reason containing quotes/newlines is
+    // safe.
+    const params = [RESTART_INTERRUPT_ERROR, reason];
+    const base = `FROM jobs j
+      LEFT JOIN users u ON u.id = j.user_id
+      WHERE j.status = 'error'
+        AND j.error <> $1
+        AND j.updated_at > now() - interval '${days} days'
+        AND COALESCE(NULLIF(left(j.error, 300), ''), 'unknown') = $2`;
+
+    const summary = await queryOne<{
+      count: string;
+      users: string;
+      first_seen: string | null;
+      last_seen: string | null;
+    }>(
+      `SELECT count(*)::text AS count,
+              count(DISTINCT j.user_id)::text AS users,
+              min(j.updated_at) AS first_seen,
+              max(j.updated_at) AS last_seen
+       ${base}`,
+      params,
+    );
+
+    const byEndpoint = await query<{ endpoint: string; count: string }>(
+      `SELECT COALESCE(j.endpoint, '(none)') AS endpoint, count(*)::text AS count
+       ${base}
+       GROUP BY 1 ORDER BY count(*) DESC LIMIT 10`,
+      params,
+    );
+    const byModel = await query<{ model: string | null; count: string }>(
+      `SELECT NULLIF(j.model, '') AS model, count(*)::text AS count
+       ${base}
+       GROUP BY 1 ORDER BY count(*) DESC LIMIT 10`,
+      params,
+    );
+    const series = await query<{ day: string; count: string }>(
+      `SELECT to_char(j.updated_at, 'YYYY-MM-DD') AS day, count(*)::text AS count
+       ${base}
+       GROUP BY 1 ORDER BY 1`,
+      params,
+    );
+    const rows = await query<Record<string, unknown>>(
+      `SELECT j.id, j.type, j.endpoint, j.model, j.credits, j.created_at, j.updated_at,
+              left(j.error, 4000) AS error, length(j.error) AS error_length, u.email
+       ${base}
+       ORDER BY j.updated_at DESC
+       LIMIT $3 OFFSET $4`,
+      [...params, pageSize, offset],
+    );
+
+    return {
+      range: { days },
+      reason,
+      totals: {
+        count: Number(summary?.count ?? 0),
+        users: Number(summary?.users ?? 0),
+        first_seen: summary?.first_seen ?? null,
+        last_seen: summary?.last_seen ?? null,
+      },
+      by_endpoint: byEndpoint.map((r) => ({
+        endpoint: r.endpoint,
+        count: Number(r.count),
+      })),
+      by_model: byModel.map((r) => ({ model: r.model, count: Number(r.count) })),
+      series: series.map((r) => ({ day: r.day, count: Number(r.count) })),
+      rows,
+      total: Number(summary?.count ?? 0),
+      page,
+      page_size: pageSize,
+    };
+  });
+
+  // Drill-down behind a breakdown row (endpoint, model or user). Aggregates
+  // come from usage_logs so they always match the parent table; failure
+  // reasons and recent failures come from jobs because that is where the full
+  // error text lives.
+  app.get("/admin/analytics/detail", async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const q = (req.query ?? {}) as {
+      days?: string;
+      dimension?: string;
+      value?: string;
+    };
+    const days = Math.min(90, Math.max(7, Number(q.days) || 30));
+    const dimension = q.dimension ?? "";
+    if (!["endpoint", "model", "user"].includes(dimension)) {
+      return reply.code(400).send({ error: "dimension must be endpoint, model or user." });
+    }
+    const value = q.value ?? "";
+    if (dimension !== "model" && !value) {
+      return reply.code(400).send({ error: "value is required." });
+    }
+
+    const creditsPerUsd = await creditsPerUsdRate();
+    const AGG = `count(*)::text AS count,
+                 count(*) FILTER (WHERE l.status = 'complete')::text AS success,
+                 count(*) FILTER (WHERE l.status <> 'complete')::text AS failed,
+                 COALESCE(sum(l.credits_consumed),0)::text AS credits`;
+    interface AggRow { count: string; success: string; failed: string; credits: string }
+    const shape = (r: AggRow) => ({
+      count: Number(r.count),
+      success: Number(r.success),
+      failed: Number(r.failed),
+      credits: Number(r.credits),
+      revenue: Number(r.credits) / creditsPerUsd,
+    });
+    const zero = { count: 0, success: 0, failed: 0, credits: 0, revenue: 0 };
+
+    // usage_logs needs to join users only for the email filter, but the join is
+    // cheap and keeps one query shape for every dimension.
+    const usageFilter =
+      dimension === "endpoint"
+        ? `COALESCE(l.endpoint, '(none)') = $1`
+        : dimension === "model"
+          ? `COALESCE(NULLIF(l.model, ''), '') = $1`
+          : `u.email = $1`;
+    const jobFilter =
+      dimension === "endpoint"
+        ? `COALESCE(j.endpoint, '(none)') = $1`
+        : dimension === "model"
+          ? `COALESCE(NULLIF(j.model, ''), '') = $1`
+          : `u.email = $1`;
+    const usageBase = `FROM usage_logs l
+      JOIN users u ON u.id = l.user_id
+      WHERE l.created_at > now() - interval '${days} days'
+        AND ${usageFilter}`;
+    const usageParams = [value];
+
+    const totals = await queryOne<AggRow>(`SELECT ${AGG} ${usageBase}`, usageParams);
+    const series = await query<AggRow & { day: string }>(
+      `SELECT to_char(l.created_at, 'YYYY-MM-DD') AS day, ${AGG}
+       ${usageBase}
+       GROUP BY day ORDER BY day`,
+      usageParams,
+    );
+    const byEndpoint = await query<AggRow & { endpoint: string }>(
+      `SELECT COALESCE(l.endpoint, '(none)') AS endpoint, ${AGG}
+       ${usageBase}
+       GROUP BY 1 ORDER BY count(*) DESC LIMIT 15`,
+      usageParams,
+    );
+    const byModel = await query<
+      AggRow & { model: string | null; endpoints: string[] | null }
+    >(
+      `SELECT NULLIF(l.model, '') AS model,
+              array_agg(DISTINCT COALESCE(l.endpoint, '(none)')) AS endpoints,
+              ${AGG}
+       ${usageBase}
+       GROUP BY NULLIF(l.model, '')
+       ORDER BY count(*) DESC LIMIT 15`,
+      usageParams,
+    );
+    const byUser = await query<AggRow & { user_id: string; email: string }>(
+      `SELECT l.user_id, u.email, ${AGG}
+       ${usageBase}
+       GROUP BY l.user_id, u.email ORDER BY count(*) DESC LIMIT 15`,
+      usageParams,
+    );
+
+    // Jobs, with a fresh parameter list ($1 = dimension value, $2 = the
+    // restart-interrupt sentinel excluded from failure reasons).
+    const jobParams = [value, RESTART_INTERRUPT_ERROR];
+    const jobBase = `FROM jobs j
+      LEFT JOIN users u ON u.id = j.user_id
+      WHERE j.status = 'error'
+        AND j.error <> $2
+        AND j.updated_at > now() - interval '${days} days'
+        AND ${jobFilter}`;
+    const byError = await query<{ reason: string; count: string }>(
+      `SELECT COALESCE(NULLIF(left(j.error, 300), ''), 'unknown') AS reason,
+              count(*)::text AS count
+       ${jobBase}
+       GROUP BY 1 ORDER BY count(*) DESC LIMIT 10`,
+      jobParams,
+    );
+    const recentFailures = await query<Record<string, unknown>>(
+      `SELECT j.id, j.endpoint, j.model, j.created_at, j.updated_at,
+              left(j.error, 1000) AS error, u.email
+       ${jobBase}
+       ORDER BY j.updated_at DESC LIMIT 10`,
+      jobParams,
+    );
+
+    return {
+      range: { days },
+      dimension,
+      value,
+      credits_per_usd: creditsPerUsd,
+      totals: totals ? shape(totals) : zero,
+      series: series.map((r) => ({ day: r.day, ...shape(r) })),
+      by_endpoint: byEndpoint.map((r) => ({ endpoint: r.endpoint, ...shape(r) })),
+      by_model: byModel.map((r) => ({
+        model: r.model,
+        endpoints: r.endpoints ?? [],
+        ...shape(r),
+      })),
+      by_user: byUser.map((r) => ({ user_id: r.user_id, email: r.email, ...shape(r) })),
       by_error: byError.map((r) => ({ reason: r.reason, count: Number(r.count) })),
+      recent_failures: recentFailures,
     };
   });
 
