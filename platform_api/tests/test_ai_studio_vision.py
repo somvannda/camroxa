@@ -39,12 +39,14 @@ class FakeGateway:
 def test_registry_marks_vision_models() -> None:
     assert supports_vision("openai", "gpt-4o") is True
     assert supports_vision("openai", "gpt-4o-mini") is True
+    assert supports_vision("slai", "gpt-5.6-sol") is True
     assert supports_vision("deepseek", "deepseek-v4-flash") is False
     assert supports_vision("mystery", "nope") is False
 
 
 def test_vision_resolution_falls_back_to_openai() -> None:
     assert resolve_vision_model("openai", "gpt-4o") == ("openai", "gpt-4o")
+    assert resolve_vision_model("slai", "gpt-5.6-sol") == ("slai", "gpt-5.6-sol")
     assert resolve_vision_model("openai", "unknown-model") == (
         "openai",
         "gpt-4o-mini",

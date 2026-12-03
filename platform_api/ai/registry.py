@@ -76,6 +76,7 @@ SLAI_TEXT_MODELS: dict[str, ModelSpec] = {
     "gpt-5.6-sol": ModelSpec(
         api_id="gpt-5.6-sol",
         supports_json_mode=False,
+        supports_vision=True,
         extra_payload={
             "stream": True,
             "thinking": {"type": "disabled"},
