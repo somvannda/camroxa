@@ -147,6 +147,78 @@ def test_background_and_hero_commands_use_native_shapes() -> None:
     assert hero_node["mapping"]["transform.x"] == 0
 
 
+def test_media_layers_without_asset_references_are_bound_by_role() -> None:
+    """Regression: a design that omits `asset` used to create blank media
+    nodes, so the whole preview rendered black even though the images existed."""
+    design = design_with_layers()
+    design.layers[0].asset = None
+    design.layers[1].asset = None
+
+    plan = build_plan(
+        session_id=uuid4(),
+        intent=AiStudioMode.GENERATE,
+        brief=brief(),
+        design=design,
+        capabilities=CAPABILITIES,
+    )
+    background = next(stage for stage in plan.stages if stage.id == BACKGROUND_STAGE)
+    hero = next(stage for stage in plan.stages if stage.id == HERO_STAGE)
+    background_node = next(c for c in background.commands if c["op"] == "node.create")
+    hero_node = next(
+        c for c in hero.commands if c.get("op") == "node.create" and c.get("kind") == "media"
+    )
+
+    assert background_node["assetId"] == plan.assets[0].id
+    assert hero_node["assetId"] == plan.assets[1].id
+    assert not [
+        issue
+        for issue in plan.validation.issues
+        if issue.code == "MEDIA_LAYER_WITHOUT_ASSET"
+    ]
+
+
+def test_overlay_media_layer_does_not_steal_the_hero_image() -> None:
+    design = design_with_layers()
+    design.layers[0].asset = None
+    design.layers[1].asset = None
+    design.layers[1].order = 2
+    design.layers[2].order = 3
+    design.layers[3].order = 4
+    design.layers.insert(
+        1,
+        DesignLayer(
+            id="shadow",
+            name="Contact shadow",
+            role="overlay",
+            node_kind="media",
+            order=1,
+            rect=NormalizedRect(x=0.1, y=0.6, width=0.8, height=0.3),
+        ),
+    )
+
+    plan = build_plan(
+        session_id=uuid4(),
+        intent=AiStudioMode.GENERATE,
+        brief=brief(),
+        design=design,
+        capabilities=CAPABILITIES,
+    )
+    nodes = {
+        command["ref"]: command
+        for stage in plan.stages
+        for command in stage.commands
+        if command.get("op") == "node.create"
+    }
+    hero = next(
+        command
+        for command in nodes.values()
+        if command.get("kind") == "media" and command.get("name") == "Hero"
+    )
+
+    assert nodes["node-shadow"].get("assetId") is None
+    assert hero["assetId"] == plan.assets[1].id
+
+
 def test_particles_do_not_receive_unsupported_transform_paths() -> None:
     plan = build_plan(
         session_id=uuid4(),
