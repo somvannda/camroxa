@@ -53,6 +53,28 @@ def _tokens(value: str) -> set[str]:
     }
 
 
+def _particle_color(palette: list[str] | None) -> str:
+    """Pick a bright cyan-ish palette entry; dark background colors vanish."""
+    best: str | None = None
+    best_score = -1.0
+    for color in palette or []:
+        text = str(color or "").strip().lstrip("#")
+        if len(text) != 6:
+            continue
+        try:
+            red, green, blue = (int(text[index : index + 2], 16) for index in (0, 2, 4))
+        except ValueError:
+            continue
+        luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+        if not 0.18 <= luminance <= 0.92:
+            continue
+        score = (blue + green) - red
+        if score > best_score:
+            best_score = score
+            best = str(color)
+    return best or "#00E5FF"
+
+
 def _pick_asset(
     plan: AiStudioPlan,
     layer: DesignLayer,
@@ -176,10 +198,7 @@ def _node_props(
             # The particle node has its own colour, count and sprite; without
             # them "plankton" is a default white particle field.
             if "appearance.color" in parameters:
-                accents = [color for color in (palette or []) if color]
-                props["appearance.color"] = (
-                    accents[1] if len(accents) > 1 else "#00E5FF"
-                )
+                props["appearance.color"] = _particle_color(palette)
             if "appearance.amount" in parameters:
                 props["appearance.amount"] = 120
             if "appearance.particleImage" in parameters:
