@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from platform_api.ai.studio.agents.design import CompositionDesign, DesignLayer
@@ -17,6 +18,22 @@ HERO_STAGE = "hero"
 SPECTRUM_ROLE = "spectrum"
 REFERENCE_UNIT = 1000.0
 
+_STOPWORDS = {
+    "a",
+    "an",
+    "and",
+    "at",
+    "by",
+    "for",
+    "from",
+    "in",
+    "of",
+    "on",
+    "the",
+    "to",
+    "with",
+}
+
 
 def _stage(plan: AiStudioPlan, stage_id: str) -> AiStudioPlanStage:
     for stage in plan.stages:
@@ -28,8 +45,56 @@ def _stage(plan: AiStudioPlan, stage_id: str) -> AiStudioPlanStage:
     )
 
 
-def _asset_lookup(plan: AiStudioPlan) -> dict[str, str]:
-    return {asset.name.casefold(): asset.id for asset in plan.assets}
+def _tokens(value: str) -> set[str]:
+    return {
+        token
+        for token in re.split(r"[^a-z0-9]+", value.casefold())
+        if token and token not in _STOPWORDS
+    }
+
+
+def _pick_asset(
+    plan: AiStudioPlan,
+    layer: DesignLayer,
+    used: set[str],
+) -> Any | None:
+    """Resolve the image for a media layer.
+
+    The design agent is supposed to copy an asset name from the brief, but it
+    often leaves ``asset`` empty or paraphrases it. Match explicitly first,
+    then by name tokens and role so a generated image is never silently
+    dropped (which used to leave blank media nodes and a black preview).
+    """
+    wanted = (layer.asset or "").strip().casefold()
+    if wanted:
+        for asset in plan.assets:
+            if asset.name.strip().casefold() == wanted:
+                return asset
+
+    candidates = [asset for asset in plan.assets if str(asset.id) not in used]
+    if not candidates:
+        if layer.role not in {"background", "hero"}:
+            return None
+        # A primary layer is better off reusing a planned image than rendering
+        # an empty media node; the role/category score below still filters it.
+        candidates = list(plan.assets)
+    if not candidates:
+        return None
+
+    wanted_tokens = _tokens(" ".join(filter(None, [layer.asset or "", layer.name or ""])))
+    role = (layer.role or "").casefold()
+
+    def score(asset: Any) -> int:
+        value = len(wanted_tokens & _tokens(asset.name)) * 10
+        category = str(getattr(asset, "category", "") or "").casefold()
+        if role == "background":
+            value += 6 if category == "background" else -4
+        else:
+            value += 6 if category != "background" else -4
+        return value
+
+    best = max(candidates, key=score)
+    return best if score(best) > 0 else None
 
 
 def _stage_for(layer: DesignLayer) -> str:
@@ -104,7 +169,7 @@ def attach_layer_commands(
     capabilities: dict[str, Any],
 ) -> AiStudioPlan:
     """Attach background/hero layer and node commands to their stages."""
-    assets = _asset_lookup(plan)
+    used_assets: set[str] = set()
     existing = {
         command.get("id")
         for stage in plan.stages
@@ -123,9 +188,33 @@ def attach_layer_commands(
         if layer_command_id in existing or node_command_id in existing:
             continue
 
-        asset_name = (layer.asset or "").casefold()
-        asset_id = assets.get(asset_name) if asset_name else None
-        if layer.asset and not asset_id:
+        explicit_asset = bool((layer.asset or "").strip())
+        should_bind = explicit_asset or layer.role in {"background", "hero"}
+        picked = (
+            _pick_asset(plan, layer, used_assets)
+            if layer.node_kind == "media" and should_bind
+            else None
+        )
+        asset_id = str(picked.id) if picked is not None else None
+        if asset_id is not None:
+            used_assets.add(asset_id)
+        if (
+            layer.role in {"background", "hero"}
+            and layer.node_kind == "media"
+            and not asset_id
+        ):
+            plan.validation.issues.append(
+                AiStudioValidationIssue(
+                    code="MEDIA_LAYER_WITHOUT_ASSET",
+                    severity="warning",
+                    message=(
+                        f"Design layer '{layer.name}' is a media layer but no "
+                        "planned image could be assigned to it."
+                    ),
+                    component_id=layer.id,
+                )
+            )
+        elif layer.asset and not asset_id:
             plan.validation.issues.append(
                 AiStudioValidationIssue(
                     code="ASSET_NOT_PLANNED",

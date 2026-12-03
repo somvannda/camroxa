@@ -26,6 +26,8 @@ the canvas, origin top-left. Layers are draw-order containers; order 0 is the
 back-most. Keep the hero and spectrum readable, avoid covering the subject with
 text, and use only node kinds and spectrum types present in CAPABILITIES.
 The composition must remain editable: each visual element is its own layer.
+Every media layer must set "asset" to the exact name of a planned asset from
+the brief's assetRequests; never leave it empty and never invent a new name.
 
 Schema:
 {
