@@ -34,6 +34,8 @@ Rules:
 - `behaviour.scale`, `channel.circleSize` and `behaviour.opacity` are percentages.
   To make a subject larger, increase scale (60-85); to make it smaller, decrease
   (40-60). Never use 10 to enlarge.
+- If the circular spectrum is not readable, increase its circleSize (85-95) and
+  keep opacity at 100; never shrink or fade the spectrum.
 - Use `node.property` only when the property appears in that node's `paths`.
 - Prefer small corrections over redesigns.
 - Only use the node properties and effect params listed in the user payload.
@@ -47,7 +49,7 @@ NODE_PROPERTY_RANGES: dict[str, tuple[float, float]] = {
     "behaviour.scale": (40.0, 100.0),
     "behaviour.bands": (32.0, 256.0),
     "behaviour.feather": (0.0, 100.0),
-    "channel.circleSize": (40.0, 90.0),
+    "channel.circleSize": (60.0, 95.0),
     "transform.x": (-500.0, 500.0),
     "transform.y": (-500.0, 500.0),
     "transform.z": (-500.0, 500.0),
@@ -164,6 +166,12 @@ def _filter_repairs(
             # Scale and circle size are percentages of the canvas. A value like
             # 10 is never an "enlarge" fix; drop destructive suggestions.
             if prop in {"behaviour.scale", "channel.circleSize"} and numeric < 40:
+                continue
+            if (
+                prop == "behaviour.opacity"
+                and "spectrum" in target.casefold()
+                and numeric < 100
+            ):
                 continue
             allowed = node_paths.get(target.casefold())
             if allowed is not None and prop not in allowed:
