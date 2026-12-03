@@ -525,6 +525,14 @@ try {
     copyable && copyable.userSelect === "text" && copyable.text.length > 0,
     "AI messages are not selectable",
   );
+  const copyButton = page.locator(".ai-message-copy").first();
+  assert(await copyButton.count(), "AI messages have no copy button");
+  await copyButton.click();
+  await page.waitForFunction(
+    () => document.querySelector(".ai-message-copy")?.textContent === "Copied",
+    undefined,
+    { timeout: 5000 },
+  );
 
   await page.click('#rail [data-panel="media"]');
   await page.waitForTimeout(100);
