@@ -149,6 +149,29 @@ async def test_design_agent_uses_brief_and_capabilities() -> None:
 
 
 @pytest.mark.asyncio
+async def test_design_agent_receives_recipes_and_applies_the_chosen_one() -> None:
+    payload = json.loads(json.dumps(VALID_DESIGN))
+    payload["recipe"] = "split_stage"
+    gateway = FakeGateway(json.dumps(payload))
+    brief = CreativeBrief(style="Cyberpunk EDM", subject="Car", spectrum="Circle")
+
+    design = await design_composition(
+        brief=brief,
+        capabilities=CAPABILITIES,
+        gateway=gateway,
+    )
+
+    assert design.recipe == "split_stage"
+    assert design.spectrum is not None
+    assert design.spectrum.type == "Bars"
+    assert design.spectrum.bands == 64
+    assert design.effects == ["Color correction", "Vignette", "Glow"]
+
+    user_payload = json.loads(gateway.calls[0]["messages"][1]["content"])
+    assert any(entry["id"] == "split_stage" for entry in user_payload["recipes"])
+
+
+@pytest.mark.asyncio
 async def test_modify_mode_asks_the_agent_to_reuse_existing_names() -> None:
     gateway = FakeGateway(json.dumps(VALID_DESIGN))
     brief = CreativeBrief(style="Cyberpunk EDM", subject="Car", spectrum="Circle")
