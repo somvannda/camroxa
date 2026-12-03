@@ -122,7 +122,7 @@ function openPage(): void {
   panel.focus();
 }
 
-function closePage(): void {
+function closePage(notifyHost = false): void {
   if (!panel || !isOpen()) return;
   panel.element.removeAttribute("data-layout");
   restore(panel.element, panelHome);
@@ -133,17 +133,23 @@ function closePage(): void {
   page.hidden = true;
   document.body.classList.remove("ai-page-open");
   requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  if (notifyHost) {
+    (
+      globalThis as { camxoraVizzy?: { aiStudioClosed?: () => void } }
+    ).camxoraVizzy?.aiStudioClosed?.();
+  }
 }
 
 openButton.addEventListener("click", openPage);
-closeButton.addEventListener("click", closePage);
+closeButton.addEventListener("click", () => closePage(true));
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && isOpen()) {
     event.preventDefault();
-    closePage();
+    closePage(true);
   }
 });
 
 // The editor publishes `openAiStudio` for menus and host shortcuts.
 (globalThis as { openAiStudio?: () => void }).openAiStudio = openPage;
+(globalThis as { closeAiStudio?: () => void }).closeAiStudio = () => closePage(false);

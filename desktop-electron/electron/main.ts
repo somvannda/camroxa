@@ -183,6 +183,11 @@ app.whenReady().then(() => {
         mainWindow.webContents.send("vizzy:export:progress", progress);
       }
     },
+    onAiStudioClosed: () => {
+      if (mainWindow && !mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send("vizzy:ai-studio-closed");
+      }
+    },
   });
 
   registerIpc(vizzyHost, { getWindow: () => mainWindow, updates });

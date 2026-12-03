@@ -247,6 +247,8 @@ export interface VizzyBridgeOptions {
   }) => void;
   /** The editor answered an AI command request. */
   onAiReply?: (payload: VizzyAiReply) => void;
+  /** The full-page AI Studio closed; the shell can return to the Vizzy editor. */
+  onAiStudioClosed?: () => void;
 }
 
 export interface VizzyBridge {
@@ -422,6 +424,10 @@ export function createVizzyBridge(options: VizzyBridgeOptions): VizzyBridge {
             data: raw.data,
             error,
           });
+          return;
+        }
+        case "vizzy:ai-studio-closed": {
+          options.onAiStudioClosed?.();
           return;
         }
         case "vizzy:log": {
