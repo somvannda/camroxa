@@ -71,7 +71,7 @@ def attach_analyser_commands(
     plan: AiStudioPlan,
     design: CompositionDesign,
 ) -> AiStudioPlan:
-    if not design.audio_reactive or design.spectrum is None:
+    if design.spectrum is None:
         return plan
     stage = _stage(plan)
     if stage.commands:

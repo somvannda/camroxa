@@ -607,7 +607,7 @@ async def test_audio_status_gates_audio_stages(tmp_path) -> None:
         for command in payload["commands"]
     ]
     ops = [command["op"] for command in commands]
-    assert "analyzer.create" not in ops
+    assert "analyzer.create" in ops
     assert not any(
         command.get("op") == "automation.create"
         and command.get("type") == "audioImpact"

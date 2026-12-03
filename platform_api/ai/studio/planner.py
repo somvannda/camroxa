@@ -219,8 +219,9 @@ def _build_full_plan(
                 code="AUDIO_NOT_LOADED",
                 severity="warning",
                 message=(
-                    "No audio track is loaded, so analysers and audio automations "
-                    "were skipped. Load a track and ask again to make it reactive."
+                    "No audio track is loaded, so audio-impact automations were "
+                    "skipped. The spectrum still runs on the synthetic source; "
+                    "load a track for a fully reactive build."
                 ),
             )
         )
@@ -258,8 +259,10 @@ def _build_full_plan(
     )
     attach_layer_commands(plan, design, capabilities)
     attach_spectrum_commands(plan, design, capabilities)
+    # The synthetic spectrum source still needs an analyser binding, otherwise
+    # the ring renders empty when a track has not been loaded yet.
+    attach_analyser_commands(plan, design)
     if audio_loaded is not False:
-        attach_analyser_commands(plan, design)
         attach_automation_commands(plan, design, options)
     attach_motion_commands(plan, design, options)
     attach_effect_commands(plan, design, capabilities)
