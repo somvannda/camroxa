@@ -54,7 +54,16 @@ BASE_NEGATIVE = (
     "deformed",
 )
 
-TRANSPARENT_NEGATIVE = ("background scenery", "backdrop", "floor")
+TRANSPARENT_NEGATIVE = (
+    "background scenery",
+    "backdrop",
+    "floor",
+    "ground shadow",
+    "cast shadow",
+    "reflection",
+    "pedestal",
+    "gradient background",
+)
 
 BACKGROUND_HINTS = (
     "wide background plate",
@@ -172,7 +181,10 @@ def build_prompt(
         segments.extend([brief.subject, brief.style, brief.mood or ""])
         segments.extend(SUBJECT_HINTS)
         if transparent:
-            segments.append("isolated on a transparent background")
+            segments.append(
+                "isolated on a transparent background, full subject visible, "
+                "clean cut edges, no shadow, no reflections"
+            )
     return ", ".join(_unique_segments(segments))
 
 

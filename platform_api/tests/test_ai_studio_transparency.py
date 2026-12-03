@@ -27,6 +27,19 @@ def test_openai_image_models_support_alpha() -> None:
         assert status == SUPPORTED
 
 
+def test_slai_gpt_image_supports_alpha() -> None:
+    support = resolve_transparency("slai", "cx/gpt-image-2.5")
+    assert support.supported is True
+    extra, actual, status = request_transparency(
+        provider="slai",
+        model="cx/gpt-image-2.5",
+        requested=True,
+    )
+    assert extra == {"background": "transparent"}
+    assert actual is True
+    assert status == SUPPORTED
+
+
 def test_fal_models_do_not_claim_alpha() -> None:
     for model in ("flux-schnell", "flux-dev", "flux-pro"):
         support = resolve_transparency("fal", model)
@@ -66,7 +79,7 @@ def test_prompt_stops_requesting_alpha_when_unsupported() -> None:
     prompt = "Hero car, isolated on a transparent background, studio lighting"
     adjusted = adjust_prompt_for_transparency(prompt, supported=False)
     assert "transparent" not in adjusted.casefold()
-    assert "plain neutral background" in adjusted
+    assert "solid dark studio background" in adjusted
     assert adjust_prompt_for_transparency(prompt, supported=True) == prompt
 
 
