@@ -122,6 +122,7 @@ def _layer_and_node_commands(
         for layer in composition.get("layers") or []
         if isinstance(layer, dict) and layer.get("id")
     ]
+    existing_layer_ids = {str(layer["id"]) for layer in layers}
     layer_by_name = {str(layer.get("name") or "").casefold(): layer for layer in layers}
     nodes = [
         node
@@ -173,6 +174,10 @@ def _layer_and_node_commands(
                     kept.append(updated)
                     if command.get("ref"):
                         affected.add(str(command["ref"]))
+                    # Adding a node to an existing layer changes that layer too;
+                    # scoped validation must see the parent as intentionally touched.
+                    if layer_id in existing_layer_ids:
+                        affected.add(layer_id)
                     asset_id = updated.get("assetId")
                     if asset_id and str(asset_id) in existing_assets:
                         updated.pop("assetId", None)

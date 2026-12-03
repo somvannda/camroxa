@@ -117,7 +117,9 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
 
   const headActions = element("div", "head-actions ai-head-actions");
   const newChat = iconButton("add", "New chat");
+  newChat.id = "ai-new-chat";
   const collapse = iconButton("expand_more", "Collapse AI Studio");
+  collapse.id = "ai-collapse";
   headActions.append(newChat, collapse);
   head.append(titleWrap, headActions);
 
@@ -349,9 +351,17 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
       stageList.append(row);
     }
     if (stages.length > 0) {
+      const active = stages.find((stage) => stage.status === "active");
+      const status = container.dataset.status;
       progressTitle.textContent =
-        stages.find((stage) => stage.status === "active")?.label ??
-        (done === stages.length ? "Build complete" : "Building");
+        active?.label ??
+        (status === "ready" && done === stages.length
+          ? "Build complete"
+          : status === "error"
+            ? "Build failed"
+            : status === "stopped"
+              ? "Stopped"
+              : "Building");
     }
   }
 

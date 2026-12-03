@@ -357,6 +357,20 @@ try {
       sessionId: "session-1",
       event: { event: "stage.completed", data: { stageId: "design" } },
     });
+  });
+  await page.waitForTimeout(50);
+
+  // A finished stage is not a finished build; the label must stay "Building"
+  // until the task itself completes or fails.
+  const midBuildTitle = await page.evaluate(
+    () => document.querySelector(".ai-progress-title")?.textContent ?? "",
+  );
+  assert(
+    midBuildTitle !== "Build complete",
+    `progress label claimed completion mid-build: ${midBuildTitle}`,
+  );
+
+  await page.evaluate(() => {
     window.__eventHandler({
       taskId: "task-1",
       sessionId: "session-1",
@@ -552,6 +566,73 @@ try {
   );
   assert(collapsed < 50, "AI panel did not collapse");
 
+  // Dedicated AI Studio page: promotes the panel and the live preview, then
+  // restores both into the editor grid when it closes.
+  await page.click("#ai-collapse");
+  await page.click("#rail-ai-studio");
+  await page.waitForTimeout(200);
+  const studioPage = await page.evaluate(() => {
+    const box = (selector) => {
+      const node = document.querySelector(selector);
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      return {
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+    };
+    return {
+      hidden: document.querySelector("#ai-studio-page")?.hidden,
+      panelParent: document.querySelector("#ai-panel")?.parentElement?.id,
+      stageParent: document.querySelector("#stage-wrap")?.parentElement?.id,
+      layout: document.querySelector("#ai-panel")?.dataset.layout,
+      panel: box("#ai-panel"),
+      stage: box("#stage-wrap"),
+      composer: box("#ai-panel .ai-composer"),
+    };
+  });
+  assert(studioPage.hidden === false, "AI Studio page did not open");
+  assert(
+    studioPage.panelParent === "ai-page-panel",
+    "AI panel was not moved into the page",
+  );
+  assert(
+    studioPage.stageParent === "ai-page-stage",
+    "preview was not moved into the page",
+  );
+  assert(studioPage.layout === "page", "page layout flag is missing");
+  assert(
+    studioPage.panel && studioPage.panel.width > 600,
+    `AI panel is still narrow on the page: ${JSON.stringify(studioPage.panel)}`,
+  );
+  assert(
+    studioPage.stage && studioPage.stage.width > 300 && studioPage.stage.height > 200,
+    `preview did not fill the page: ${JSON.stringify(studioPage.stage)}`,
+  );
+  assert(
+    studioPage.composer && studioPage.composer.width > 280,
+    `composer is too narrow: ${JSON.stringify(studioPage.composer)}`,
+  );
+
+  await page.click("#ai-page-close");
+  await page.waitForTimeout(200);
+  const closedPage = await page.evaluate(() => ({
+    hidden: document.querySelector("#ai-studio-page")?.hidden,
+    panelParent: document.querySelector("#ai-panel")?.parentElement?.id,
+    stageParent: document.querySelector("#stage-wrap")?.parentElement?.id,
+    layout: document.querySelector("#ai-panel")?.getAttribute("data-layout"),
+  }));
+  assert(closedPage.hidden === true, "AI Studio page did not close");
+  assert(
+    closedPage.panelParent === "left-column",
+    "AI panel was not restored to the editor",
+  );
+  assert(
+    closedPage.stageParent === "app",
+    "preview was not restored to the editor",
+  );
+  assert(closedPage.layout === null, "page layout flag was not cleared");
+
   assert(errors.length === 0, `browser errors: ${errors.join(" | ")}`);
   console.log(
     JSON.stringify({
@@ -561,6 +642,8 @@ try {
       completed,
       cancelled,
       collapsed,
+      studioPage,
+      closedPage,
       scenario4: { stableUrl: true, reopened: true, rendered: true },
     }),
   );

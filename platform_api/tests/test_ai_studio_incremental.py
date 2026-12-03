@@ -331,3 +331,23 @@ def test_scope_without_a_selection_emits_nothing() -> None:
     assert plan.affected_component_ids == []
     codes = {issue.code for issue in plan.validation.issues}
     assert "SCOPE_SELECTION_MISSING" in codes
+
+
+def test_new_node_in_an_existing_layer_is_in_scope() -> None:
+    """Regression: reusing an existing layer name while adding a node to it
+    must mark the parent layer as affected, otherwise scoped validation
+    rejects the plan with 'changes a component outside its scope' forever."""
+    composition_obj = composition()
+    composition_obj["layers"][0]["nodeIds"] = []
+    composition_obj["nodes"] = []
+
+    plan = plan_for(
+        design_obj=design(),
+        composition_obj=composition_obj,
+    )
+
+    spectrum = commands(plan, "spectrum")
+    assert [command["op"] for command in spectrum] == ["node.create"]
+    assert spectrum[0]["layerId"] == "layer-spectrum"
+    assert set(plan.affected_component_ids) == {"layer-spectrum", "spectrum-node"}
+
