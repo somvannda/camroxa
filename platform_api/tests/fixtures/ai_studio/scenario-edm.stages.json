@@ -227,7 +227,14 @@
           "name": "Bloom",
           "targets": [
             "global"
-          ]
+          ],
+          "params": {
+            "strength": 0.55,
+            "threshold": 0.7,
+            "radius": 0.25,
+            "renderBaseTexture": true,
+            "renderBaseAdditive": true
+          }
         },
         {
           "id": "effect-glitch:create",

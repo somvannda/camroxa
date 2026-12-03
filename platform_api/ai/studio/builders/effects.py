@@ -14,6 +14,65 @@ from platform_api.ai.studio.models import (
 from platform_api.exceptions import ValidationError
 
 EFFECTS_STAGE = "effects"
+MAX_EFFECTS = 3
+
+# Effect defaults are tuned for manual authoring and can destroy an AI build:
+# Gradient map defaults to a black-to-white ramp (grayscale frame), Glow's
+# threshold 0 blooms everything, and Streak Glow's brightness 5 adds white
+# rays. The planner therefore keeps a short, explicitly parameterised stack.
+SKIP_EFFECT_TYPES = {"gradient-map"}
+EFFECT_PRIORITY = (
+    "color-correction",
+    "vignette",
+    "glow-bloom",
+    "bloom",
+    "drop-shadow",
+    "streak-glow",
+)
+EFFECT_PARAMS: dict[str, dict[str, Any]] = {
+    "color-correction": {
+        "brightness": 1.0,
+        "contrast": 1.06,
+        "saturation": 1.08,
+        "vibrance": 0.3,
+    },
+    "vignette": {"size": 0.45, "smoothness": 0.6, "opacity": 0.55},
+    "glow-bloom": {
+        "strength": 0.55,
+        "threshold": 0.7,
+        "radius": 0.25,
+        "renderBaseTexture": True,
+        "renderBaseAdditive": True,
+    },
+    "bloom": {
+        "strength": 0.55,
+        "threshold": 0.7,
+        "radius": 0.25,
+        "renderBaseTexture": True,
+        "renderBaseAdditive": True,
+    },
+    "drop-shadow": {
+        "offsetX": 2,
+        "offsetY": 2,
+        "opacity": 0.22,
+        "size": 3,
+        "steps": 5,
+    },
+    "streak-glow": {
+        "range": 0.04,
+        "threshold": 0.82,
+        "brightness": 1.2,
+        "numRays": 4,
+        "renderInputOnTop": True,
+    },
+}
+
+
+def _priority(effect_type: str) -> int:
+    try:
+        return EFFECT_PRIORITY.index(effect_type)
+    except ValueError:
+        return len(EFFECT_PRIORITY)
 
 
 def _slug(value: str) -> str:
@@ -60,6 +119,7 @@ def attach_effect_commands(
         return plan
     stage = _stage(plan)
     catalogue = _catalogue(capabilities)
+    matched: list[tuple[int, dict[str, Any]]] = []
     seen: set[str] = set()
 
     for intent in design.effects:
@@ -74,16 +134,27 @@ def attach_effect_commands(
             )
             continue
         effect_type = str(entry.get("type") or "")
-        if not effect_type or effect_type in seen:
+        if (
+            not effect_type
+            or effect_type in SKIP_EFFECT_TYPES
+            or effect_type in seen
+        ):
             continue
         seen.add(effect_type)
-        stage.commands.append(
-            {
-                "id": f"effect-{_slug(effect_type)}:create",
-                "op": "effect.create",
-                "type": effect_type,
-                "name": str(entry.get("name") or effect_type),
-                "targets": ["global"],
-            }
-        )
+        matched.append((_priority(effect_type), entry))
+
+    matched.sort(key=lambda item: item[0])
+    for _, entry in matched[:MAX_EFFECTS]:
+        effect_type = str(entry.get("type") or "")
+        command: dict[str, Any] = {
+            "id": f"effect-{_slug(effect_type)}:create",
+            "op": "effect.create",
+            "type": effect_type,
+            "name": str(entry.get("name") or effect_type),
+            "targets": ["global"],
+        }
+        params = EFFECT_PARAMS.get(effect_type)
+        if params:
+            command["params"] = dict(params)
+        stage.commands.append(command)
     return plan
