@@ -18,7 +18,7 @@ SUPPORTED = "supported"
 UNSUPPORTED = "unsupported"
 
 _TRANSPARENT_BACKGROUND = re.compile(r"transparent\s+background", re.IGNORECASE)
-_OPAQUE_BACKGROUND = "plain neutral background"
+_OPAQUE_BACKGROUND = "solid dark studio background"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +42,9 @@ _BY_MODEL: dict[tuple[str, str], TransparencySupport] = {
     ("openai", "gpt-image-1"): _OPENAI_TRANSPARENT,
     ("openai", "gpt-image-1.5"): _OPENAI_TRANSPARENT,
     ("openai", "gpt-image-2"): _OPENAI_TRANSPARENT,
+    # SLAI exposes the same OpenAI image contract; verified to return RGBA PNGs
+    # when background=transparent is sent.
+    ("slai", "cx/gpt-image-2.5"): _OPENAI_TRANSPARENT,
 }
 
 _UNSUPPORTED = TransparencySupport(supported=False, note="no alpha output")

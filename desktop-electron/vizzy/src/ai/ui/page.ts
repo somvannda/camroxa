@@ -32,6 +32,7 @@ function buildPage(): {
   page: HTMLElement;
   panelSlot: HTMLElement;
   stageSlot: HTMLElement;
+  timelineSlot: HTMLElement;
   closeButton: HTMLButtonElement;
 } {
   const page = element("section");
@@ -59,11 +60,13 @@ function buildPage(): {
   panelSlot.id = "ai-page-panel";
   const stageSlot = element("div");
   stageSlot.id = "ai-page-stage";
-  body.append(panelSlot, stageSlot);
+  const timelineSlot = element("div");
+  timelineSlot.id = "ai-page-timeline";
+  body.append(panelSlot, stageSlot, timelineSlot);
 
   page.append(head, body);
   document.body.append(page);
-  return { page, panelSlot, stageSlot, closeButton };
+  return { page, panelSlot, stageSlot, timelineSlot, closeButton };
 }
 
 function buildRailButton(): HTMLButtonElement {
@@ -80,11 +83,13 @@ function buildRailButton(): HTMLButtonElement {
 
 const panel = getAiPanel();
 const stage = document.querySelector<HTMLElement>("#stage-wrap");
-const { page, panelSlot, stageSlot, closeButton } = buildPage();
+const timeline = document.querySelector<HTMLElement>("#timeline-wrap");
+const { page, panelSlot, stageSlot, timelineSlot, closeButton } = buildPage();
 const openButton = buildRailButton();
 
 let panelHome: RestorePoint | null = null;
 let stageHome: RestorePoint | null = null;
+let timelineHome: RestorePoint | null = null;
 
 function isOpen(): boolean {
   return !page.hidden;
@@ -106,6 +111,9 @@ function openPage(): void {
   if (stage?.parentElement) {
     stageHome = { parent: stage.parentElement, next: stage.nextSibling };
   }
+  if (timeline?.parentElement) {
+    timelineHome = { parent: timeline.parentElement, next: timeline.nextSibling };
+  }
   // A collapsed panel hides the composer; the page always needs it.
   if (panel.element.classList.contains("ai-collapsed")) {
     panel.element.querySelector<HTMLButtonElement>("#ai-collapse")?.click();
@@ -114,6 +122,7 @@ function openPage(): void {
   panel.element.dataset.layout = "page";
   panelSlot.append(panel.element);
   if (stage) stageSlot.append(stage);
+  if (timeline) timelineSlot.append(timeline);
 
   page.hidden = false;
   document.body.classList.add("ai-page-open");
@@ -127,8 +136,10 @@ function closePage(notifyHost = false): void {
   panel.element.removeAttribute("data-layout");
   restore(panel.element, panelHome);
   if (stage) restore(stage, stageHome);
+  if (timeline) restore(timeline, timelineHome);
   panelHome = null;
   stageHome = null;
+  timelineHome = null;
 
   page.hidden = true;
   document.body.classList.remove("ai-page-open");
