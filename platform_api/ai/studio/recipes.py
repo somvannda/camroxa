@@ -64,13 +64,13 @@ RECIPES: dict[str, Recipe] = {
             "Full-bleed environment, subject centred in the lower half, large "
             "circular spectrum behind it. The default for car/product prompts."
         ),
-        hero=(0.21, 0.38, 0.58, 0.48),
+        hero=(0.17, 0.38, 0.66, 0.50),
         spectrum=SpectrumRecipe(
             type="Circle",
             draw="Line",
             bands=128,
             mirror=True,
-            rect=(0.13, 0.06, 0.74, 0.74),
+            rect=(0.11, 0.05, 0.78, 0.78),
         ),
         effects=("Color correction", "Vignette", "Glow"),
     ),
@@ -149,13 +149,13 @@ RECIPES: dict[str, Recipe] = {
             "Tall subject centred with a large ring behind it, leaving the top "
             "and bottom for titles. Use for 9:16 or character prompts."
         ),
-        hero=(0.20, 0.31, 0.60, 0.54),
+        hero=(0.18, 0.32, 0.64, 0.52),
         spectrum=SpectrumRecipe(
             type="Circle",
             draw="Line",
             bands=128,
             mirror=True,
-            rect=(0.17, 0.07, 0.66, 0.66),
+            rect=(0.15, 0.06, 0.70, 0.70),
         ),
         effects=("Color correction", "Vignette", "Glow"),
     ),

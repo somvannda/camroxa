@@ -88,10 +88,10 @@
             },
             "mapping": {
               "transform.x": 0.0,
-              "transform.y": -120.0,
+              "transform.y": -130.0,
               "transform.z": 0.0,
               "behaviour.opacity": 100.0,
-              "behaviour.scale": 58.0
+              "behaviour.scale": 66.0
             },
             "assetId": "asset-black-supercar"
           }
@@ -123,11 +123,11 @@
             },
             "mapping": {
               "transform.x": 0.0,
-              "transform.y": 70.0,
+              "transform.y": 60.0,
               "behaviour.opacity": 100,
               "behaviour.bands": 128,
-              "behaviour.scale": 74.0,
-              "channel.circleSize": 74.0
+              "behaviour.scale": 78.0,
+              "channel.circleSize": 78.0
             }
           }
         ]
@@ -1776,7 +1776,7 @@
               "transform.y": -80.0,
               "transform.z": 0.0,
               "behaviour.opacity": 100.0,
-              "behaviour.scale": 60.0
+              "behaviour.scale": 64.0
             },
             "assetId": "asset-black-supercar"
           }
@@ -1808,11 +1808,11 @@
             },
             "mapping": {
               "transform.x": 0.0,
-              "transform.y": 100.0,
+              "transform.y": 90.0,
               "behaviour.opacity": 100,
               "behaviour.bands": 128,
-              "behaviour.scale": 66.0,
-              "channel.circleSize": 66.0
+              "behaviour.scale": 70.0,
+              "channel.circleSize": 70.0
             }
           }
         ]

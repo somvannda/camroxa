@@ -309,7 +309,11 @@ def trim_transparent_asset(
                 return data, extension, None, None
             rgba = image.convert("RGBA")
             width, height = rgba.size
-            bounds = rgba.getchannel("A").getbbox()
+            # Ignore faint glow/water alpha at the frame edges; keep the subject
+            # and its real tentacles, then trim the empty alpha around them.
+            alpha = rgba.getchannel("A")
+            mask = alpha.point(lambda value: 255 if value >= 8 else 0)
+            bounds = mask.getbbox()
             if not bounds:
                 return data, extension, None, None
             if bounds == (0, 0, width, height):
