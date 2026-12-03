@@ -331,6 +331,16 @@ const bridge = {
     return result.data;
   },
 
+  async aiCritique(request: unknown): Promise<unknown> {
+    const result = (await ipcRenderer.invoke("vizzy:ai:critique", request)) as
+      | { ok: true; data: unknown }
+      | { ok: false; error: { message: string } };
+    if (!result || result.ok !== true) {
+      throw new Error(result && result.ok === false ? result.error.message : "The quality review failed.");
+    }
+    return result.data;
+  },
+
   onAiEvent(handler: (payload: VizzyAiEventPayload) => void): () => void {
     const listener = (_event: unknown, payload: VizzyAiEventPayload) => handler(payload);
     ipcRenderer.on("vizzy:ai-event", listener);

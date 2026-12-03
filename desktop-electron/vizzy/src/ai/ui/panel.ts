@@ -39,6 +39,7 @@ export interface AiPromptPayload {
 export interface AiResultActions {
   undo?: () => void;
   saveTemplate?: () => void;
+  repair?: () => void;
 }
 
 export interface AiPanelHandle {
@@ -244,7 +245,10 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
   undo.type = "button";
   const saveTemplate = element("button", "ai-result-button", "Save as template");
   saveTemplate.type = "button";
-  resultActions.append(undo, saveTemplate);
+  const repair = element("button", "ai-result-button", "Apply AI fixes");
+  repair.type = "button";
+  repair.hidden = true;
+  resultActions.append(undo, saveTemplate, repair);
 
   const notice = element("div", "ai-notice");
   notice.id = "ai-notice";
@@ -264,6 +268,7 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
   let newChatHandler: (() => void) | null = null;
   let resultUndo: (() => void) | null = null;
   let resultSaveTemplate: (() => void) | null = null;
+  let resultRepair: (() => void) | null = null;
   let messageSeq = 0;
   let expanded = true;
 
@@ -396,11 +401,20 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
   }
 
   function setResultActions(visible: boolean, actions?: AiResultActions): void {
-    resultUndo = actions?.undo ?? resultUndo;
-    resultSaveTemplate = actions?.saveTemplate ?? resultSaveTemplate;
+    if (actions) {
+      resultUndo = actions.undo ?? resultUndo;
+      resultSaveTemplate = actions.saveTemplate ?? resultSaveTemplate;
+      resultRepair = actions.repair ?? resultRepair;
+    } else if (!visible) {
+      resultUndo = null;
+      resultSaveTemplate = null;
+      resultRepair = null;
+    }
     saveTemplate.hidden = !resultSaveTemplate;
     undo.hidden = !resultUndo;
-    resultActions.hidden = !visible || (!resultUndo && !resultSaveTemplate);
+    repair.hidden = !resultRepair;
+    resultActions.hidden =
+      !visible || (!resultUndo && !resultSaveTemplate && !resultRepair);
   }
 
   function clearMessages(): void {
@@ -530,7 +544,7 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
     setStatus("ready", "Reverted");
   });
   saveTemplate.addEventListener("click", () => resultSaveTemplate?.());
-
+  repair.addEventListener("click", () => resultRepair?.());
   try {
     const collapsed = localStorage.getItem("studio:aiPanelCollapsed") === "true";
     if (collapsed) {

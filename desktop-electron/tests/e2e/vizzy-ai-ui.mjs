@@ -146,6 +146,7 @@ await page.addInitScript(() => {
   window.__cancels = [];
   window.__acks = [];
   window.__commandHandlers = [];
+  window.__critiques = [];
   window.__sendCommand = (command) => {
     for (const handler of window.__commandHandlers) handler(command);
   };
@@ -173,6 +174,15 @@ await page.addInitScript(() => {
     aiCancel: async (taskId) => {
       window.__cancels.push(taskId);
       return { cancelled: true };
+    },
+    aiCritique: async (request) => {
+      window.__critiques.push(request);
+      return {
+        score: 6.5,
+        verdict: "Good structure",
+        issues: [],
+        repairs: [],
+      };
     },
     onAiEvent: (handler) => {
       window.__eventHandler = handler;
@@ -450,6 +460,26 @@ try {
     "usage estimate missing",
   );
   assert(completed.undoVisible, "undo action is not visible");
+
+  await page.waitForFunction(() => window.__critiques.length === 1, undefined, {
+    timeout: 15_000,
+  });
+  const critique = await page.evaluate(() => window.__critiques[0]);
+  assert(
+    critique.prompt === "Build a neon spectrum",
+    "quality review did not receive the build prompt",
+  );
+  assert(
+    typeof critique.image === "string" &&
+      critique.image.startsWith("data:image/jpeg"),
+    "quality review did not capture the rendered frame",
+  );
+  const qualityMessage = await page.evaluate(() =>
+    [...document.querySelectorAll(".ai-message-body")].some((node) =>
+      node.textContent?.includes("Quality 6.5/10"),
+    ),
+  );
+  assert(qualityMessage, "quality score was not shown in the panel");
 
   await page.click('#rail [data-panel="media"]');
   await page.waitForTimeout(100);

@@ -465,6 +465,17 @@ export function registerVizzyIpc(host: VizzyHost): void {
     }
   });
 
+  ipcMain.handle("vizzy:ai:critique", async (event, payload: unknown) => {
+    if (!viewOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    const notReady = aiNotReady();
+    if (notReady) return fail("VIZZY_NOT_READY", notReady);
+    try {
+      return ok(await host.critiqueAiStudio(payload));
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
   ipcMain.handle("vizzy:template-options", async (event) => {
     if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     if (!host.hasView() || !host.getState().ready) {
