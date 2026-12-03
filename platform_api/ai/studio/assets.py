@@ -15,6 +15,7 @@ import base64
 import binascii
 import re
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -284,6 +285,46 @@ def read_asset_bytes(root: str | Path, reference: str) -> bytes:
             "The AI Studio asset bytes are missing.",
             is_retryable=True,
         ) from error
+
+
+def trim_transparent_asset(
+    data: bytes,
+    extension: str,
+) -> tuple[bytes, str, int | None, int | None]:
+    """Crop transparent padding so a cut-out subject fills its own asset.
+
+    Image models frame 16:9 canvases with a lot of empty alpha around the
+    subject. Scaling that padded asset to 60% makes the visible subject much
+    smaller than the plan intends, so trim to the alpha bounds before storing.
+    """
+    if extension.lower() not in {".png", ".webp"}:
+        return data, extension, None, None
+    try:
+        from PIL import Image
+    except Exception:  # pragma: no cover - Pillow is part of the image stack
+        return data, extension, None, None
+    try:
+        with Image.open(BytesIO(data)) as image:
+            if image.mode not in {"RGBA", "LA"} and "transparency" not in image.info:
+                return data, extension, None, None
+            rgba = image.convert("RGBA")
+            width, height = rgba.size
+            bounds = rgba.getchannel("A").getbbox()
+            if not bounds:
+                return data, extension, None, None
+            if bounds == (0, 0, width, height):
+                return data, extension, None, None
+            margin = max(2, round(max(width, height) * 0.01))
+            left = max(0, bounds[0] - margin)
+            top = max(0, bounds[1] - margin)
+            right = min(width, bounds[2] + margin)
+            bottom = min(height, bounds[3] + margin)
+            cropped = rgba.crop((left, top, right, bottom))
+            output = BytesIO()
+            cropped.save(output, format="PNG")
+            return output.getvalue(), ".png", cropped.width, cropped.height
+    except Exception:
+        return data, extension, None, None
 
 
 def mime_for_reference(reference: str) -> str:

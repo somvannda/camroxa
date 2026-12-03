@@ -22,7 +22,7 @@ def request() -> AiStudioCritiqueRequest:
                 id="node-haze",
                 name="Atmospheric haze",
                 kind="noise",
-                paths=["behaviour.opacity", "transform.y"],
+                paths=["behaviour.opacity", "behaviour.scale", "transform.y"],
             )
         ],
         effects=[
@@ -51,6 +51,12 @@ def test_node_paths_reject_properties_the_node_does_not_expose() -> None:
                     "value": 50,
                 },
                 {
+                    "kind": "node.property",
+                    "target": "Atmospheric haze",
+                    "property": "behaviour.scale",
+                    "value": 10,
+                },
+                {
                     "kind": "effect.param",
                     "target": "Glow",
                     "param": "strength",
@@ -64,11 +70,14 @@ def test_node_paths_reject_properties_the_node_does_not_expose() -> None:
 
     assert [repair.kind for repair in report.repairs] == [
         "node.property",
+        "node.property",
         "effect.param",
     ]
     assert report.repairs[0].property == "behaviour.opacity"
     assert report.repairs[0].value == 12
-    assert report.repairs[1].value == 3
+    assert report.repairs[1].property == "behaviour.scale"
+    assert report.repairs[1].value == 50
+    assert report.repairs[2].value == 3
     assert report.provider is None
 
 
