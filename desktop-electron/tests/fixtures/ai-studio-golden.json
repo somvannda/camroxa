@@ -67,37 +67,6 @@
         ]
       },
       {
-        "id": "hero",
-        "title": "Create hero elements",
-        "commands": [
-          {
-            "id": "layer-hero:create",
-            "op": "layer.create",
-            "ref": "layer-hero",
-            "name": "Hero"
-          },
-          {
-            "id": "node-hero:create",
-            "op": "node.create",
-            "ref": "node-hero",
-            "kind": "media",
-            "name": "Hero",
-            "layerId": "layer-hero",
-            "props": {
-              "channel.fitToScreen": false
-            },
-            "mapping": {
-              "transform.x": 0.0,
-              "transform.y": -130.0,
-              "transform.z": 0.0,
-              "behaviour.opacity": 100.0,
-              "behaviour.scale": 66.0
-            },
-            "assetId": "asset-black-supercar"
-          }
-        ]
-      },
-      {
         "id": "spectrum",
         "title": "Create spectrum",
         "commands": [
@@ -129,6 +98,37 @@
               "behaviour.scale": 78.0,
               "channel.circleSize": 78.0
             }
+          }
+        ]
+      },
+      {
+        "id": "hero",
+        "title": "Create hero elements",
+        "commands": [
+          {
+            "id": "layer-hero:create",
+            "op": "layer.create",
+            "ref": "layer-hero",
+            "name": "Hero"
+          },
+          {
+            "id": "node-hero:create",
+            "op": "node.create",
+            "ref": "node-hero",
+            "kind": "media",
+            "name": "Hero",
+            "layerId": "layer-hero",
+            "props": {
+              "channel.fitToScreen": false
+            },
+            "mapping": {
+              "transform.x": 0.0,
+              "transform.y": -130.0,
+              "transform.z": 0.0,
+              "behaviour.opacity": 100.0,
+              "behaviour.scale": 66.0
+            },
+            "assetId": "asset-black-supercar"
           }
         ]
       },
@@ -407,37 +407,6 @@
         ]
       },
       {
-        "id": "hero",
-        "title": "Create hero elements",
-        "commands": [
-          {
-            "id": "layer-hero:create",
-            "op": "layer.create",
-            "ref": "layer-hero",
-            "name": "Hero"
-          },
-          {
-            "id": "node-hero:create",
-            "op": "node.create",
-            "ref": "node-hero",
-            "kind": "media",
-            "name": "Hero",
-            "layerId": "layer-hero",
-            "props": {
-              "channel.fitToScreen": false
-            },
-            "mapping": {
-              "transform.x": -200.0,
-              "transform.y": -60.0,
-              "transform.z": 0.0,
-              "behaviour.opacity": 100.0,
-              "behaviour.scale": 52.0
-            },
-            "assetId": "asset-black-supercar"
-          }
-        ]
-      },
-      {
         "id": "spectrum",
         "title": "Create spectrum",
         "commands": [
@@ -469,6 +438,37 @@
               "behaviour.scale": 44.0,
               "channel.circleSize": 44.0
             }
+          }
+        ]
+      },
+      {
+        "id": "hero",
+        "title": "Create hero elements",
+        "commands": [
+          {
+            "id": "layer-hero:create",
+            "op": "layer.create",
+            "ref": "layer-hero",
+            "name": "Hero"
+          },
+          {
+            "id": "node-hero:create",
+            "op": "node.create",
+            "ref": "node-hero",
+            "kind": "media",
+            "name": "Hero",
+            "layerId": "layer-hero",
+            "props": {
+              "channel.fitToScreen": false
+            },
+            "mapping": {
+              "transform.x": -200.0,
+              "transform.y": -60.0,
+              "transform.z": 0.0,
+              "behaviour.opacity": 100.0,
+              "behaviour.scale": 52.0
+            },
+            "assetId": "asset-black-supercar"
           }
         ]
       },
@@ -747,37 +747,6 @@
         ]
       },
       {
-        "id": "hero",
-        "title": "Create hero elements",
-        "commands": [
-          {
-            "id": "layer-hero:create",
-            "op": "layer.create",
-            "ref": "layer-hero",
-            "name": "Hero"
-          },
-          {
-            "id": "node-hero:create",
-            "op": "node.create",
-            "ref": "node-hero",
-            "kind": "media",
-            "name": "Hero",
-            "layerId": "layer-hero",
-            "props": {
-              "channel.fitToScreen": false
-            },
-            "mapping": {
-              "transform.x": 0.0,
-              "transform.y": -50.0,
-              "transform.z": 0.0,
-              "behaviour.opacity": 100.0,
-              "behaviour.scale": 60.0
-            },
-            "assetId": "asset-black-supercar"
-          }
-        ]
-      },
-      {
         "id": "spectrum",
         "title": "Create spectrum",
         "commands": [
@@ -809,6 +778,37 @@
               "behaviour.scale": 40.0,
               "channel.circleSize": 40.0
             }
+          }
+        ]
+      },
+      {
+        "id": "hero",
+        "title": "Create hero elements",
+        "commands": [
+          {
+            "id": "layer-hero:create",
+            "op": "layer.create",
+            "ref": "layer-hero",
+            "name": "Hero"
+          },
+          {
+            "id": "node-hero:create",
+            "op": "node.create",
+            "ref": "node-hero",
+            "kind": "media",
+            "name": "Hero",
+            "layerId": "layer-hero",
+            "props": {
+              "channel.fitToScreen": false
+            },
+            "mapping": {
+              "transform.x": 0.0,
+              "transform.y": -50.0,
+              "transform.z": 0.0,
+              "behaviour.opacity": 100.0,
+              "behaviour.scale": 60.0
+            },
+            "assetId": "asset-black-supercar"
           }
         ]
       },
@@ -1087,37 +1087,6 @@
         ]
       },
       {
-        "id": "hero",
-        "title": "Create hero elements",
-        "commands": [
-          {
-            "id": "layer-hero:create",
-            "op": "layer.create",
-            "ref": "layer-hero",
-            "name": "Hero"
-          },
-          {
-            "id": "node-hero:create",
-            "op": "node.create",
-            "ref": "node-hero",
-            "kind": "media",
-            "name": "Hero",
-            "layerId": "layer-hero",
-            "props": {
-              "channel.fitToScreen": false
-            },
-            "mapping": {
-              "transform.x": 0.0,
-              "transform.y": -200.0,
-              "transform.z": 0.0,
-              "behaviour.opacity": 100.0,
-              "behaviour.scale": 76.0
-            },
-            "assetId": "asset-black-supercar"
-          }
-        ]
-      },
-      {
         "id": "spectrum",
         "title": "Create spectrum",
         "commands": [
@@ -1150,6 +1119,37 @@
               "transform.width": 84.0,
               "transform.height": 34.0
             }
+          }
+        ]
+      },
+      {
+        "id": "hero",
+        "title": "Create hero elements",
+        "commands": [
+          {
+            "id": "layer-hero:create",
+            "op": "layer.create",
+            "ref": "layer-hero",
+            "name": "Hero"
+          },
+          {
+            "id": "node-hero:create",
+            "op": "node.create",
+            "ref": "node-hero",
+            "kind": "media",
+            "name": "Hero",
+            "layerId": "layer-hero",
+            "props": {
+              "channel.fitToScreen": false
+            },
+            "mapping": {
+              "transform.x": 0.0,
+              "transform.y": -200.0,
+              "transform.z": 0.0,
+              "behaviour.opacity": 100.0,
+              "behaviour.scale": 76.0
+            },
+            "assetId": "asset-black-supercar"
           }
         ]
       },
@@ -1428,37 +1428,6 @@
         ]
       },
       {
-        "id": "hero",
-        "title": "Create hero elements",
-        "commands": [
-          {
-            "id": "layer-hero:create",
-            "op": "layer.create",
-            "ref": "layer-hero",
-            "name": "Hero"
-          },
-          {
-            "id": "node-hero:create",
-            "op": "node.create",
-            "ref": "node-hero",
-            "kind": "media",
-            "name": "Hero",
-            "layerId": "layer-hero",
-            "props": {
-              "channel.fitToScreen": false
-            },
-            "mapping": {
-              "transform.x": 0.0,
-              "transform.y": -40.0,
-              "transform.z": 0.0,
-              "behaviour.opacity": 100.0,
-              "behaviour.scale": 40.0
-            },
-            "assetId": "asset-black-supercar"
-          }
-        ]
-      },
-      {
         "id": "spectrum",
         "title": "Create spectrum",
         "commands": [
@@ -1490,6 +1459,37 @@
               "behaviour.scale": 56.0,
               "channel.circleSize": 56.0
             }
+          }
+        ]
+      },
+      {
+        "id": "hero",
+        "title": "Create hero elements",
+        "commands": [
+          {
+            "id": "layer-hero:create",
+            "op": "layer.create",
+            "ref": "layer-hero",
+            "name": "Hero"
+          },
+          {
+            "id": "node-hero:create",
+            "op": "node.create",
+            "ref": "node-hero",
+            "kind": "media",
+            "name": "Hero",
+            "layerId": "layer-hero",
+            "props": {
+              "channel.fitToScreen": false
+            },
+            "mapping": {
+              "transform.x": 0.0,
+              "transform.y": -40.0,
+              "transform.z": 0.0,
+              "behaviour.opacity": 100.0,
+              "behaviour.scale": 40.0
+            },
+            "assetId": "asset-black-supercar"
           }
         ]
       },
@@ -1752,37 +1752,6 @@
         ]
       },
       {
-        "id": "hero",
-        "title": "Create hero elements",
-        "commands": [
-          {
-            "id": "layer-hero:create",
-            "op": "layer.create",
-            "ref": "layer-hero",
-            "name": "Hero"
-          },
-          {
-            "id": "node-hero:create",
-            "op": "node.create",
-            "ref": "node-hero",
-            "kind": "media",
-            "name": "Hero",
-            "layerId": "layer-hero",
-            "props": {
-              "channel.fitToScreen": false
-            },
-            "mapping": {
-              "transform.x": 0.0,
-              "transform.y": -80.0,
-              "transform.z": 0.0,
-              "behaviour.opacity": 100.0,
-              "behaviour.scale": 64.0
-            },
-            "assetId": "asset-black-supercar"
-          }
-        ]
-      },
-      {
         "id": "spectrum",
         "title": "Create spectrum",
         "commands": [
@@ -1814,6 +1783,37 @@
               "behaviour.scale": 70.0,
               "channel.circleSize": 70.0
             }
+          }
+        ]
+      },
+      {
+        "id": "hero",
+        "title": "Create hero elements",
+        "commands": [
+          {
+            "id": "layer-hero:create",
+            "op": "layer.create",
+            "ref": "layer-hero",
+            "name": "Hero"
+          },
+          {
+            "id": "node-hero:create",
+            "op": "node.create",
+            "ref": "node-hero",
+            "kind": "media",
+            "name": "Hero",
+            "layerId": "layer-hero",
+            "props": {
+              "channel.fitToScreen": false
+            },
+            "mapping": {
+              "transform.x": 0.0,
+              "transform.y": -80.0,
+              "transform.z": 0.0,
+              "behaviour.opacity": 100.0,
+              "behaviour.scale": 64.0
+            },
+            "assetId": "asset-black-supercar"
           }
         ]
       },
