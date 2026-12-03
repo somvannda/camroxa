@@ -339,6 +339,30 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
       "ai-message-meta",
       role === "user" ? "You" : role === "assistant" ? "AI Studio" : "System",
     );
+    const copy = element("button", "ai-message-copy", "Copy");
+    copy.type = "button";
+    copy.title = "Copy this message";
+    copy.addEventListener("click", () => {
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const area = element("textarea");
+          area.value = text;
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.append(area);
+          area.select();
+          document.execCommand("copy");
+          area.remove();
+        }
+        copy.textContent = "Copied";
+        window.setTimeout(() => {
+          copy.textContent = "Copy";
+        }, 1200);
+      })();
+    });
+    meta.append(copy);
     const body = element("div", "ai-message-body", text);
     row.append(meta, body);
     transcript.append(row);

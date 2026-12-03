@@ -317,6 +317,27 @@
   color: var(--muted);
   font-size: 9.5px;
   letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#ai-panel .ai-message-copy {
+  margin-left: auto;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+#ai-panel .ai-message-copy:hover,
+#ai-panel .ai-message-copy:focus-visible {
+  color: var(--text);
+  opacity: 1;
 }
 
 #ai-panel .ai-message-body {
