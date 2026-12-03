@@ -334,6 +334,24 @@ export function registerVizzyIpc(host: VizzyHost): void {
     }
   });
 
+  // The top-level AI Studio route promotes the editor's full-page workspace.
+  // Opening/closing runs inside the view so the React route only owns layout.
+  ipcMain.handle("vizzy:open-ai-studio", async (event) => {
+    if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    if (!host.hasView() || !host.getState().ready) {
+      return fail("VIZZY_NOT_READY", "Open the Vizzy editor and wait for it to finish loading.");
+    }
+    const opened = await host.openAiStudio();
+    return opened
+      ? ok(true)
+      : fail("VIZZY_NOT_READY", "The AI Studio page is not available yet.");
+  });
+
+  ipcMain.handle("vizzy:close-ai-studio", async (event) => {
+    if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    return ok(await host.closeAiStudio());
+  });
+
   // A transient shell overlay (the notifications dropdown) sits over the native
   // view. Capture the editor first, hide the view for as long as the overlay is
   // open, and hand the shell a frozen frame to display instead of its loading

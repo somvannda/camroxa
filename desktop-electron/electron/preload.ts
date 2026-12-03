@@ -171,6 +171,8 @@ const bridge = {
     renderUrl: (name: string) => invoke("vizzy:renders:url", { name }),
     setVisible: (visible: boolean) => invoke("vizzy:set-visible", { visible }),
     setObscured: (obscured: boolean) => invoke("vizzy:set-obscured", { obscured }),
+    openAiStudio: () => invoke("vizzy:open-ai-studio"),
+    closeAiStudio: () => invoke("vizzy:close-ai-studio"),
     templateOptions: () => invoke("vizzy:template-options"),
     saveTemplate: (input: unknown) => invoke("vizzy:save-template", input),
     previewTemplate: (id: string) => invoke("vizzy:preview-template", { id }),
@@ -185,6 +187,11 @@ const bridge = {
       const listener = (_event: unknown, payload: unknown) => callback(payload);
       ipcRenderer.on("vizzy:export:progress", listener);
       return () => ipcRenderer.removeListener("vizzy:export:progress", listener);
+    },
+    onAiStudioClosed: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on("vizzy:ai-studio-closed", listener);
+      return () => ipcRenderer.removeListener("vizzy:ai-studio-closed", listener);
     },
   },
 };

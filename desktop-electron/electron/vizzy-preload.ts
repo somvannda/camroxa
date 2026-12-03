@@ -339,6 +339,10 @@ const bridge = {
     };
   },
 
+  aiStudioClosed(): void {
+    ipcRenderer.send(BRIDGE_CHANNEL, { v: 1, type: "vizzy:ai-studio-closed" });
+  },
+
   onCommand(handler: (command: VizzyHostCommand) => void): () => void {
     const listener = (_event: unknown, message: HostMessage) => {
       const command = toCommand(message ?? {});

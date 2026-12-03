@@ -113,6 +113,8 @@ export interface VizzyHostDeps {
   onState: (state: VizzyState) => void;
   /** Export progress, forwarded to the shell as `vizzy:export:progress`. */
   onExportProgress?: (progress: VizzyExportProgress) => void;
+  /** The full-page AI Studio closed itself; the shell returns to Vizzy. */
+  onAiStudioClosed?: () => void;
 }
 
 interface PendingAck {
@@ -293,6 +295,26 @@ export class VizzyHost {
     // A transient shell overlay covers part of the view. Hide the native layer
     // while it is up, then restore only if the view was logically visible.
     view.setVisible(obscured ? false : this.viewVisible);
+  }
+
+  /** Open the editor's full-page AI Studio workspace (top-level shell route). */
+  async openAiStudio(): Promise<boolean> {
+    return this.runInEditor("window.openAiStudio?.(); true");
+  }
+
+  /** Restore the editor layout when leaving the AI Studio route. */
+  async closeAiStudio(): Promise<boolean> {
+    return this.runInEditor("window.closeAiStudio?.(); true");
+  }
+
+  private async runInEditor(script: string): Promise<boolean> {
+    const contents = this.viewContents();
+    if (!contents) return false;
+    try {
+      return (await contents.executeJavaScript(script, true)) === true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1200,6 +1222,7 @@ export class VizzyHost {
       onAiReply: (payload) => this.resolveAiReply(payload),
       onExportProgress: (payload) => this.handleExportProgress(payload),
       onExportFinished: (payload) => void this.handleExportFinished(payload),
+      onAiStudioClosed: () => this.deps.onAiStudioClosed?.(),
     });
 
     void contents.loadURL(VIZZY_INDEX_URL).catch((error: unknown) => {

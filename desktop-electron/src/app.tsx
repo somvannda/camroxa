@@ -39,6 +39,11 @@ const SettingsPage = lazy(() =>
 const VizzyPage = lazy(() =>
   import("./features/vizzy/vizzy-page").then((module) => ({ default: module.VizzyPage })),
 );
+const AiStudioPage = lazy(() =>
+  import("./features/ai-studio/ai-studio-page").then((module) => ({
+    default: module.AiStudioPage,
+  })),
+);
 const PlanPage = lazy(() =>
   import("./features/plan/plan-page").then((module) => ({ default: module.PlanPage })),
 );
@@ -50,6 +55,7 @@ const IMPLEMENTED_ROUTES = new Set([
   "progress",
   "music",
   "image",
+  "ai-studio",
   "vizzy",
   "marketplace",
   "settings",
@@ -74,6 +80,7 @@ export function App() {
                 <Route path="/progress" element={<ProgressPage />} />
                 <Route path="/music" element={<MusicPage />} />
                 <Route path="/image" element={<ImagePage />} />
+                <Route path="/ai-studio" element={<AiStudioPage />} />
                 <Route path="/vizzy" element={<VizzyPage />} />
                 <Route path="/marketplace" element={<MarketplacePage />} />
                 <Route path="/settings" element={<SettingsPage />} />

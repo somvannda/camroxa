@@ -204,6 +204,12 @@ export interface CamxoraBridge {
     setObscured(
       obscured: boolean,
     ): Promise<IpcResult<{ obscured: boolean; snapshot: string | null }>>;
+    /** Open the editor's full-page AI Studio workspace. */
+    openAiStudio(): Promise<IpcResult<boolean>>;
+    /** Restore the editor layout when leaving the AI Studio route. */
+    closeAiStudio(): Promise<IpcResult<boolean>>;
+    /** The in-editor AI Studio closed; the shell returns to the Vizzy page. */
+    onAiStudioClosed(callback: () => void): () => void;
     templateOptions(): Promise<IpcResult<VizzyTemplateDraftInfo>>;
     saveTemplate(input: VizzySaveTemplateInput): Promise<IpcResult<VideoTemplateInfo>>;
     previewTemplate(id: string): Promise<IpcResult<VizzyOpenResult>>;

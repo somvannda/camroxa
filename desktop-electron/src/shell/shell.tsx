@@ -10,9 +10,11 @@ function ShellFrame() {
   const { pathname } = useLocation();
 
   // The Vizzy editor is a native view above the DOM. Hide it the moment the
-  // shell leaves /vizzy; the page's own attach re-shows it on return.
+  // shell leaves both editor surfaces; each page's own attach re-shows it.
   useEffect(() => {
-    if (!pathname.startsWith("/vizzy")) {
+    const keepsEditor =
+      pathname.startsWith("/vizzy") || pathname.startsWith("/ai-studio");
+    if (!keepsEditor) {
       void window.camxora?.vizzy?.setVisible(false);
     }
   }, [pathname]);

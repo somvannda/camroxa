@@ -156,5 +156,7 @@ export interface VizzyHostBridge {
   aiCancel(taskId: string): Promise<{ cancelled: boolean }>;
   /** Host-forwarded task events (stage/progress/result). */
   onAiEvent(handler: (payload: VizzyAiStudioEventPayload) => void): () => void;
+  /** The full-page AI Studio closed; the shell can return to the Vizzy editor. */
+  aiStudioClosed(): void;
   onCommand(handler: (command: VizzyHostCommand) => void): () => void;
 }

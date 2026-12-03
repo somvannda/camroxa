@@ -5,6 +5,7 @@ export type ShellRouteKey =
   | "progress"
   | "music"
   | "image"
+  | "ai-studio"
   | "vizzy"
   | "marketplace"
   | "settings";
@@ -56,6 +57,14 @@ const ROUTES: Record<ShellRouteKey, ShellRoute> = {
     phase: "P5",
     description: "Image job queue, previews and prompt settings.",
     icon: "fa-image",
+  },
+  "ai-studio": {
+    key: "ai-studio",
+    path: "/ai-studio",
+    label: "AI Studio",
+    phase: "P7",
+    description: "Prompt-first visualizer building with a live preview.",
+    icon: "fa-wand-magic-sparkles",
   },
   vizzy: {
     key: "vizzy",
@@ -110,7 +119,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Create",
-    routes: [ROUTES.progress, ROUTES.music, ROUTES.image, ROUTES.vizzy],
+    routes: [ROUTES.progress, ROUTES.music, ROUTES.image, ROUTES["ai-studio"], ROUTES.vizzy],
   },
   {
     label: "Discover",
