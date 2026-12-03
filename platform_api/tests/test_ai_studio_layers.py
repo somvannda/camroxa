@@ -53,6 +53,21 @@ CAPABILITIES = {
             "animatablePaths": ["behaviour.opacity"],
             "parameters": [],
         },
+        {
+            "id": "noise",
+            "animatablePaths": [
+                "behaviour.opacity",
+                "transform.x",
+                "transform.y",
+                "transform.scaleX",
+                "transform.scaleY",
+            ],
+            "parameters": [
+                {"id": "blending.opacity"},
+                {"id": "behaviour.animate"},
+                {"id": "behaviour.animateSpeed"},
+            ],
+        },
     ],
     "spectrums": {"types": ["Circle", "Bars"]},
 }
@@ -175,6 +190,38 @@ def test_media_layers_without_asset_references_are_bound_by_role() -> None:
         for issue in plan.validation.issues
         if issue.code == "MEDIA_LAYER_WITHOUT_ASSET"
     ]
+
+
+def test_noise_layers_are_kept_faint() -> None:
+    design = design_with_layers()
+    design.layers.append(
+        DesignLayer(
+            id="haze",
+            name="Atmospheric haze",
+            role="overlay",
+            node_kind="noise",
+            order=4,
+            rect=NormalizedRect(x=0.1, y=0.3, width=0.8, height=0.4),
+        )
+    )
+
+    plan = build_plan(
+        session_id=uuid4(),
+        intent=AiStudioMode.GENERATE,
+        brief=brief(),
+        design=design,
+        capabilities=CAPABILITIES,
+    )
+    noise = next(
+        command
+        for stage in plan.stages
+        for command in stage.commands
+        if command.get("op") == "node.create" and command.get("kind") == "noise"
+    )
+
+    assert noise["mapping"]["behaviour.opacity"] == 12
+    assert noise["props"]["blending.opacity"] == 12
+    assert noise["props"]["behaviour.animate"] is True
 
 
 def test_overlay_media_layer_does_not_steal_the_hero_image() -> None:
