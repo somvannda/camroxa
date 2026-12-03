@@ -869,7 +869,7 @@ def get_ai_studio_repo():
     """AI Studio sessions, tasks, events, assets and change history."""
     from platform_api.ai.studio.repository import AiStudioRepository
 
-    return AiStudioRepository(pool=get_db_pool())
+    return AiStudioRepository(db=get_db_pool())
 
 
 def get_text_provider_gateway():
