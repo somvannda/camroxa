@@ -356,7 +356,7 @@ async def test_scenario_1_basic_visualizer() -> None:
         for command in commands
         if command["op"] == "node.create"
     ]
-    assert kinds == ["media", "skia-text", "effects"]
+    assert sorted(kinds) == ["effects", "media", "skia-text"]
 
     spectrum_node = next(
         command

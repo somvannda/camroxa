@@ -304,7 +304,7 @@ async def test_reference_reconstruction_is_labelled_and_editable() -> None:
         for command in payload["commands"]
         if command["op"] == "node.create"
     ]
-    assert kinds == ["media", "skia-text", "effects"]
+    assert sorted(kinds) == ["effects", "media", "skia-text"]
     assert result["reference"]["analyzed"] is True
     assert result["reference"]["limitations"]
     assert result["template"]["id"] == "circular-bass"

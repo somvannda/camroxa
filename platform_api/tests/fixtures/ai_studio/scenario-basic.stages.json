@@ -45,33 +45,6 @@
       ]
     },
     {
-      "id": "hero",
-      "commands": [
-        {
-          "id": "layer-title:create",
-          "op": "layer.create",
-          "ref": "layer-title",
-          "name": "Artist name"
-        },
-        {
-          "id": "node-title:create",
-          "op": "node.create",
-          "ref": "node-title",
-          "kind": "skia-text",
-          "name": "Artist name",
-          "layerId": "layer-title",
-          "props": {},
-          "mapping": {
-            "transform.x": 0.0,
-            "transform.y": -290.0,
-            "transform.z": 0.0,
-            "transform.scaleX": 60.0,
-            "transform.scaleY": 14.0
-          }
-        }
-      ]
-    },
-    {
       "id": "spectrum",
       "commands": [
         {
@@ -102,6 +75,33 @@
             "behaviour.bands": 64,
             "behaviour.scale": 50.0,
             "channel.circleSize": 50.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "hero",
+      "commands": [
+        {
+          "id": "layer-title:create",
+          "op": "layer.create",
+          "ref": "layer-title",
+          "name": "Artist name"
+        },
+        {
+          "id": "node-title:create",
+          "op": "node.create",
+          "ref": "node-title",
+          "kind": "skia-text",
+          "name": "Artist name",
+          "layerId": "layer-title",
+          "props": {},
+          "mapping": {
+            "transform.x": 0.0,
+            "transform.y": -290.0,
+            "transform.z": 0.0,
+            "transform.scaleX": 60.0,
+            "transform.scaleY": 14.0
           }
         }
       ]

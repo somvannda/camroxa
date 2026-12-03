@@ -14,10 +14,6 @@
       "commands": []
     },
     {
-      "id": "hero",
-      "commands": []
-    },
-    {
       "id": "spectrum",
       "commands": [
         {
@@ -33,6 +29,10 @@
           }
         }
       ]
+    },
+    {
+      "id": "hero",
+      "commands": []
     },
     {
       "id": "analysers",
