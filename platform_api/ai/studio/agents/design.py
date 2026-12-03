@@ -11,6 +11,7 @@ from pydantic.alias_generators import to_camel
 from platform_api.ai.parsing.response_parser import extract_chat_content
 from platform_api.ai.registry import DEFAULT_PROVIDER, DEFAULT_SUB_MODEL
 from platform_api.ai.studio.agents.prompt import CreativeBrief, TextGatewayProtocol
+from platform_api.ai.studio.recipes import apply_recipe, recipe_payload
 from platform_api.ai.types import ServiceType
 from platform_api.exceptions import ExternalServiceError
 
@@ -28,9 +29,13 @@ text, and use only node kinds and spectrum types present in CAPABILITIES.
 The composition must remain editable: each visual element is its own layer.
 Every media layer must set "asset" to the exact name of a planned asset from
 the brief's assetRequests; never leave it empty and never invent a new name.
+Choose "recipe" from the RECIPES list in the user payload; the recipe owns the
+hero placement, spectrum geometry and effect chain, so do not fight it with
+extreme rects or extra global effects.
 
 Schema:
 {
+  "recipe": string,
   "canvas": {"width": 1920, "height": 1080, "aspect": "16:9", "fps": 30},
   "background": "#05070d",
   "layers": [
@@ -112,6 +117,7 @@ class DesignCanvas(_DesignBase):
 
 
 class CompositionDesign(_DesignBase):
+    recipe: str | None = None
     canvas: DesignCanvas = Field(default_factory=DesignCanvas)
     background: str = "#05070d"
     layers: list[DesignLayer] = Field(default_factory=list)
@@ -277,6 +283,7 @@ async def design_composition(
         "options": options or {},
         "compositionContext": context or {},
         "capabilities": capabilities,
+        "recipes": recipe_payload(),
     }
     response = await gateway.chat_completion(
         provider=chosen_provider,
@@ -309,4 +316,7 @@ async def design_composition(
             "The design agent returned an empty response.",
             is_retryable=True,
         )
-    return validate_design(parse_design_content(content), capabilities)
+    design = parse_design_content(content)
+    if mode != "modify":
+        design = apply_recipe(design)
+    return validate_design(design, capabilities)

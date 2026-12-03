@@ -24,6 +24,7 @@ from platform_api.ai.studio.builders.layers import attach_layer_commands
 from platform_api.ai.studio.builders.motion import attach_motion_commands
 from platform_api.ai.studio.builders.spectrum import attach_spectrum_commands
 from platform_api.ai.studio.limits import StudioLimits, enforce_plan_limits, get_studio_limits
+from platform_api.ai.studio.recipes import apply_recipe
 from platform_api.ai.studio.models import (
     AiStudioAssetTask,
     AiStudioMode,
@@ -168,6 +169,8 @@ def _build_full_plan(
     audio: dict[str, Any] | None = None,
     performance: dict[str, Any] | None = None,
 ) -> AiStudioPlan:
+    if intent is not AiStudioMode.MODIFY:
+        design = apply_recipe(design)
     validate_design(design, capabilities)
     assets = plan_assets(brief=brief, design=design, options=options)
 
