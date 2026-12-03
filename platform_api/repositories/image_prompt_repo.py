@@ -313,6 +313,194 @@ class ImagePromptStyleRepository:
                 counts[kind] = int(row.get("active") or 0)
         return counts
 
+    # ------------------------------------------------------------------
+    # Usage reporting
+    # ------------------------------------------------------------------
+
+    _REPORT_USES_CTE = """
+        WITH prompt_uses AS (
+            SELECT
+                ij.profile_id,
+                ij.prompt_style_id,
+                ij.created_at,
+                cp.name AS profile_name,
+                cp.logo_path,
+                u.email AS user_email,
+                u.display_name AS user_display_name,
+                s.kind AS kind,
+                s.name AS style_name
+            FROM image_jobs ij
+            JOIN image_prompt_styles s ON s.id = ij.prompt_style_id
+            JOIN channel_profiles cp ON cp.id = ij.profile_id
+            JOIN users u ON u.id = cp.user_id
+            WHERE ij.prompt_style_id IS NOT NULL
+              AND ij.profile_id IS NOT NULL
+              AND ($1::text IS NULL OR lower(s.kind) = lower($1::text))
+              AND ($2::timestamptz IS NULL OR ij.created_at >= $2::timestamptz)
+        )
+    """
+
+    async def report_totals(
+        self,
+        *,
+        kind: str | None = None,
+        since: datetime | None = None,
+    ) -> dict[str, Any]:
+        row = await self._db.fetchrow(
+            self._REPORT_USES_CTE
+            + """
+            SELECT
+                COUNT(*)::int AS prompt_uses,
+                COUNT(DISTINCT profile_id)::int AS profiles,
+                COUNT(DISTINCT prompt_style_id)::int AS prompts_used,
+                (
+                    COUNT(*) - COUNT(DISTINCT (profile_id, prompt_style_id))
+                )::int AS repeat_uses,
+                MIN(created_at) AS first_used_at,
+                MAX(created_at) AS last_used_at
+            FROM prompt_uses
+            """,
+            kind,
+            since,
+        )
+        return dict(row) if row else {}
+
+    async def report_profiles(
+        self,
+        *,
+        kind: str | None = None,
+        since: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            self._REPORT_USES_CTE
+            + """
+            SELECT
+                profile_id,
+                profile_name,
+                user_email,
+                user_display_name,
+                (logo_path IS NOT NULL AND logo_path <> '') AS logo_available,
+                COUNT(*)::int AS prompt_uses,
+                COUNT(DISTINCT prompt_style_id)::int AS distinct_prompts,
+                (
+                    COUNT(*) - COUNT(DISTINCT prompt_style_id)
+                )::int AS repeat_uses,
+                MIN(created_at) AS first_used_at,
+                MAX(created_at) AS last_used_at
+            FROM prompt_uses
+            GROUP BY
+                profile_id, profile_name, user_email, user_display_name, logo_path
+            ORDER BY prompt_uses DESC, lower(profile_name) ASC
+            """,
+            kind,
+            since,
+        )
+        return [dict(row) for row in rows]
+
+    async def report_profile_styles(
+        self,
+        *,
+        kind: str | None = None,
+        since: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            self._REPORT_USES_CTE
+            + """
+            SELECT
+                profile_id,
+                prompt_style_id AS style_id,
+                kind,
+                style_name AS name,
+                COUNT(*)::int AS uses,
+                COUNT(DISTINCT date_trunc('day', created_at))::int AS days_used,
+                MIN(created_at) AS first_used_at,
+                MAX(created_at) AS last_used_at
+            FROM prompt_uses
+            GROUP BY profile_id, prompt_style_id, kind, style_name
+            ORDER BY profile_id, uses DESC, lower(style_name) ASC
+            """,
+            kind,
+            since,
+        )
+        return [dict(row) for row in rows]
+
+    async def report_styles(
+        self,
+        *,
+        kind: str | None = None,
+        since: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            self._REPORT_USES_CTE
+            + """
+            SELECT
+                prompt_style_id AS style_id,
+                kind,
+                style_name AS name,
+                COUNT(*)::int AS uses,
+                COUNT(DISTINCT profile_id)::int AS profile_count,
+                MIN(created_at) AS first_used_at,
+                MAX(created_at) AS last_used_at
+            FROM prompt_uses
+            GROUP BY prompt_style_id, kind, style_name
+            ORDER BY uses DESC, lower(style_name) ASC
+            """,
+            kind,
+            since,
+        )
+        return [dict(row) for row in rows]
+
+    async def report_style_profiles(
+        self,
+        *,
+        kind: str | None = None,
+        since: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            self._REPORT_USES_CTE
+            + """
+            SELECT
+                prompt_style_id AS style_id,
+                profile_id,
+                profile_name,
+                user_email,
+                user_display_name,
+                (logo_path IS NOT NULL AND logo_path <> '') AS logo_available,
+                COUNT(*)::int AS uses,
+                MIN(created_at) AS first_used_at,
+                MAX(created_at) AS last_used_at
+            FROM prompt_uses
+            GROUP BY
+                prompt_style_id, profile_id, profile_name, user_email,
+                user_display_name, logo_path
+            ORDER BY style_id, uses DESC, lower(profile_name) ASC
+            """,
+            kind,
+            since,
+        )
+        return [dict(row) for row in rows]
+
+    async def report_by_day(
+        self,
+        *,
+        kind: str | None = None,
+        since: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            self._REPORT_USES_CTE
+            + """
+            SELECT
+                date_trunc('day', created_at)::date AS usage_date,
+                COUNT(*)::int AS uses
+            FROM prompt_uses
+            GROUP BY 1
+            ORDER BY 1 ASC
+            """,
+            kind,
+            since,
+        )
+        return [dict(row) for row in rows]
+
     @staticmethod
     def _row_to_record(row: dict[str, Any]) -> ImagePromptStyleRecord:
         return ImagePromptStyleRecord(

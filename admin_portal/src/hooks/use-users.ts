@@ -142,6 +142,22 @@ export function useChannelProfileLogoBlob(profileId: string) {
   });
 }
 
+export function useChannelProfileLogoThumbBlob(profileId: string, size = 96) {
+  return useQuery({
+    queryKey: ['channel-profiles', profileId, 'logo-thumb-blob', size],
+    queryFn: async () => {
+      const resp = await apiClient.get(
+        `/api/v3/media/channel-profiles/${profileId}/logo-thumb`,
+        { params: { size }, responseType: 'blob' },
+      );
+      return resp.data as Blob;
+    },
+    enabled: !!profileId,
+    retry: false,
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
 export function useChannelProfileCoverBlob(profileId: string, index: number) {
   return useQuery({
     queryKey: ['channel-profiles', profileId, 'cover-blob', index],

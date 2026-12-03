@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   ChevronDown,
   Download,
   Edit3,
@@ -66,6 +67,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ImagePromptReportsDialog } from './reports-dialog';
 
 const PROMPT_MAX_CHARS = 20000;
 
@@ -145,6 +147,7 @@ export default function ImagePromptsPage() {
   const [kindTab, setKindTab] = useState<ImagePromptKind>('background');
   const [form, setForm] = useState<FormState>(() => emptyForm());
   const [createOpen, setCreateOpen] = useState(false);
+  const [reportsOpen, setReportsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editRecord, setEditRecord] = useState<ImagePromptStyleRecord | null>(null);
   const [deleteRecord, setDeleteRecord] = useState<ImagePromptStyleRecord | null>(null);
@@ -521,6 +524,10 @@ export default function ImagePromptsPage() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <Button variant="outline" onClick={() => setReportsOpen(true)}>
+            <BarChart3 className="h-4 w-4" />
+            Reports
+          </Button>
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
             New Prompt
@@ -690,6 +697,8 @@ export default function ImagePromptsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ImagePromptReportsDialog open={reportsOpen} onOpenChange={setReportsOpen} />
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="max-w-lg">

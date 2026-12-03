@@ -4,7 +4,9 @@ import csv
 import io
 import json
 import re
-from typing import Annotated
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from typing import Annotated, Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -48,6 +50,80 @@ class ImagePromptStyleListResponse(BaseModel):
 class DeleteAllImagePromptsResponse(BaseModel):
     deleted: int
     kind: str
+
+
+class ImagePromptReportProfileStyle(BaseModel):
+    style_id: str
+    kind: str
+    name: str
+    uses: int
+    days_used: int
+    first_used_at: datetime | None = None
+    last_used_at: datetime | None = None
+
+
+class ImagePromptReportProfile(BaseModel):
+    profile_id: str
+    profile_name: str
+    user_email: str | None = None
+    user_display_name: str | None = None
+    logo_available: bool = False
+    prompt_uses: int
+    distinct_prompts: int
+    repeat_uses: int
+    first_used_at: datetime | None = None
+    last_used_at: datetime | None = None
+    styles: list[ImagePromptReportProfileStyle] = Field(default_factory=list)
+
+
+class ImagePromptReportStyleProfile(BaseModel):
+    profile_id: str
+    profile_name: str
+    user_email: str | None = None
+    user_display_name: str | None = None
+    logo_available: bool = False
+    uses: int
+    first_used_at: datetime | None = None
+    last_used_at: datetime | None = None
+
+
+class ImagePromptReportStyle(BaseModel):
+    style_id: str
+    kind: str
+    name: str
+    uses: int
+    profile_count: int
+    first_used_at: datetime | None = None
+    last_used_at: datetime | None = None
+    profiles: list[ImagePromptReportStyleProfile] = Field(default_factory=list)
+
+
+class ImagePromptReportByDay(BaseModel):
+    usage_date: date
+    uses: int
+
+
+class ImagePromptReportTotals(BaseModel):
+    prompt_uses: int = 0
+    profiles: int = 0
+    prompts_used: int = 0
+    repeat_uses: int = 0
+    first_used_at: datetime | None = None
+    last_used_at: datetime | None = None
+
+
+class ImagePromptReportFilters(BaseModel):
+    kind: str | None = None
+    days: int | None = None
+
+
+class ImagePromptReportResponse(BaseModel):
+    generated_at: datetime
+    filters: ImagePromptReportFilters
+    totals: ImagePromptReportTotals
+    profiles: list[ImagePromptReportProfile] = Field(default_factory=list)
+    styles: list[ImagePromptReportStyle] = Field(default_factory=list)
+    by_day: list[ImagePromptReportByDay] = Field(default_factory=list)
 
 
 class ImagePromptStyleCreateRequest(BaseModel):
@@ -132,6 +208,127 @@ def _item(record: object) -> ImagePromptStyleItem:
     )
 
 
+def _as_int(value: object) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _as_date(value: object) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _build_image_prompt_report(
+    *,
+    totals: dict[str, Any],
+    profiles: list[dict[str, Any]],
+    profile_styles: list[dict[str, Any]],
+    styles: list[dict[str, Any]],
+    style_profiles: list[dict[str, Any]],
+    by_day: list[dict[str, Any]],
+    generated_at: datetime,
+    kind: str | None,
+    days: int | None,
+) -> ImagePromptReportResponse:
+    styles_by_profile: dict[str, list[ImagePromptReportProfileStyle]] = defaultdict(list)
+    for row in profile_styles:
+        styles_by_profile[str(row.get("profile_id") or "")].append(
+            ImagePromptReportProfileStyle(
+                style_id=str(row.get("style_id") or ""),
+                kind=str(row.get("kind") or ""),
+                name=str(row.get("name") or ""),
+                uses=_as_int(row.get("uses")),
+                days_used=_as_int(row.get("days_used")),
+                first_used_at=row.get("first_used_at"),
+                last_used_at=row.get("last_used_at"),
+            )
+        )
+
+    profiles_by_style: dict[str, list[ImagePromptReportStyleProfile]] = defaultdict(list)
+    for row in style_profiles:
+        profiles_by_style[str(row.get("style_id") or "")].append(
+            ImagePromptReportStyleProfile(
+                profile_id=str(row.get("profile_id") or ""),
+                profile_name=str(row.get("profile_name") or ""),
+                user_email=row.get("user_email"),
+                user_display_name=row.get("user_display_name"),
+                logo_available=bool(row.get("logo_available")),
+                uses=_as_int(row.get("uses")),
+                first_used_at=row.get("first_used_at"),
+                last_used_at=row.get("last_used_at"),
+            )
+        )
+
+    profile_items = [
+        ImagePromptReportProfile(
+            profile_id=str(row.get("profile_id") or ""),
+            profile_name=str(row.get("profile_name") or ""),
+            user_email=row.get("user_email"),
+            user_display_name=row.get("user_display_name"),
+            logo_available=bool(row.get("logo_available")),
+            prompt_uses=_as_int(row.get("prompt_uses")),
+            distinct_prompts=_as_int(row.get("distinct_prompts")),
+            repeat_uses=_as_int(row.get("repeat_uses")),
+            first_used_at=row.get("first_used_at"),
+            last_used_at=row.get("last_used_at"),
+            styles=styles_by_profile.get(str(row.get("profile_id") or ""), []),
+        )
+        for row in profiles
+    ]
+
+    style_items = [
+        ImagePromptReportStyle(
+            style_id=str(row.get("style_id") or ""),
+            kind=str(row.get("kind") or ""),
+            name=str(row.get("name") or ""),
+            uses=_as_int(row.get("uses")),
+            profile_count=_as_int(row.get("profile_count")),
+            first_used_at=row.get("first_used_at"),
+            last_used_at=row.get("last_used_at"),
+            profiles=profiles_by_style.get(str(row.get("style_id") or ""), []),
+        )
+        for row in styles
+    ]
+
+    day_items: list[ImagePromptReportByDay] = []
+    for row in by_day:
+        usage_date = _as_date(row.get("usage_date"))
+        if usage_date is None:
+            continue
+        day_items.append(
+            ImagePromptReportByDay(
+                usage_date=usage_date,
+                uses=_as_int(row.get("uses")),
+            )
+        )
+
+    return ImagePromptReportResponse(
+        generated_at=generated_at,
+        filters=ImagePromptReportFilters(kind=kind, days=days),
+        totals=ImagePromptReportTotals(
+            prompt_uses=_as_int(totals.get("prompt_uses")),
+            profiles=_as_int(totals.get("profiles")),
+            prompts_used=_as_int(totals.get("prompts_used")),
+            repeat_uses=_as_int(totals.get("repeat_uses")),
+            first_used_at=totals.get("first_used_at"),
+            last_used_at=totals.get("last_used_at"),
+        ),
+        profiles=profile_items,
+        styles=style_items,
+        by_day=day_items,
+    )
+
+
 @router.get("", response_model=ImagePromptStyleListResponse)
 async def list_image_prompts(
     _ctx: AdminDep,
@@ -144,6 +341,49 @@ async def list_image_prompts(
         _handle_storage_error(exc)
         raise
     return ImagePromptStyleListResponse(items=[_item(style) for style in styles])
+
+
+@router.get("/reports", response_model=ImagePromptReportResponse)
+async def get_image_prompt_reports(
+    _ctx: AdminDep,
+    repo: RepoDep,
+    kind: str | None = None,
+    days: int | None = None,
+) -> ImagePromptReportResponse:
+    """Library-prompt usage by channel profile, prompt, and day."""
+    kind_value = _validate_kind(kind) if kind else None
+    days_value: int | None = None
+    if days is not None:
+        if days <= 0:
+            raise HTTPException(status_code=422, detail="days must be greater than 0.")
+        days_value = min(int(days), 3650)
+    since = (
+        datetime.now(timezone.utc) - timedelta(days=days_value)
+        if days_value is not None
+        else None
+    )
+    generated_at = datetime.now(timezone.utc)
+    try:
+        totals = await repo.report_totals(kind=kind_value, since=since)
+        profiles = await repo.report_profiles(kind=kind_value, since=since)
+        profile_styles = await repo.report_profile_styles(kind=kind_value, since=since)
+        styles = await repo.report_styles(kind=kind_value, since=since)
+        style_profiles = await repo.report_style_profiles(kind=kind_value, since=since)
+        by_day = await repo.report_by_day(kind=kind_value, since=since)
+    except Exception as exc:
+        _handle_storage_error(exc)
+        raise
+    return _build_image_prompt_report(
+        totals=totals,
+        profiles=profiles,
+        profile_styles=profile_styles,
+        styles=styles,
+        style_profiles=style_profiles,
+        by_day=by_day,
+        generated_at=generated_at,
+        kind=kind_value,
+        days=days_value,
+    )
 
 
 @router.delete("", response_model=DeleteAllImagePromptsResponse)

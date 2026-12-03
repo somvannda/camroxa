@@ -5,6 +5,7 @@ import type {
   ImagePromptDeleteAllResponse,
   ImagePromptImportResponse,
   ImagePromptKind,
+  ImagePromptReportsResponse,
   ImagePromptStyleCreateRequest,
   ImagePromptStyleListResponse,
   ImagePromptStyleRecord,
@@ -14,6 +15,8 @@ import type {
 const imagePromptKeys = {
   all: ['image-prompts'] as const,
   list: (kind?: string) => ['image-prompts', 'list', kind ?? 'all'] as const,
+  reports: (kind: string | undefined, days: number | undefined) =>
+    ['image-prompts', 'reports', kind ?? 'all', days ?? 'all'] as const,
 };
 
 export function useImagePrompts(kind?: string) {
@@ -24,6 +27,27 @@ export function useImagePrompts(kind?: string) {
         '/api/v3/admin/image-prompts',
         kind ? { kind } : undefined,
       ),
+  });
+}
+
+export function useImagePromptReports(
+  {
+    kind,
+    days,
+  }: {
+    kind?: ImagePromptKind;
+    days?: number;
+  },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: imagePromptKeys.reports(kind, days),
+    queryFn: () =>
+      httpClient.get<ImagePromptReportsResponse>('/api/v3/admin/image-prompts/reports', {
+        ...(kind ? { kind } : {}),
+        ...(days ? { days } : {}),
+      }),
+    enabled,
   });
 }
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -95,6 +96,36 @@ class TestMedia:
                 logo_abs.unlink()
             except Exception:
                 pass
+
+    async def test_admin_logo_thumbnail_is_cached_webp(self, app, client: AsyncClient):
+        from PIL import Image
+
+        profile_id = uuid4()
+        logo_rel = os.path.join("uploads", "logos", str(profile_id), "logo.png")
+        logo_abs = (project_root() / logo_rel).resolve()
+        logo_abs.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (200, 120), (220, 60, 180, 255)).save(logo_abs)
+        cache_dir = (project_root() / "uploads" / ".cache" / "profile-logos").resolve()
+
+        try:
+            set_db_pool(FakePool({"id": profile_id, "user_id": OTHER_USER_ID, "logo_path": logo_rel, "image_config": {}}))
+            app.dependency_overrides[get_current_user] = lambda: AuthContext(user_id=str(USER_ID), email="admin@x.com", role="admin")
+
+            resp = await client.get(
+                f"/api/v1/media/channel-profiles/{profile_id}/logo-thumb?size=48"
+            )
+            assert resp.status_code == 200
+            assert resp.headers["content-type"].startswith("image/webp")
+            with Image.open(io.BytesIO(resp.content)) as thumb:
+                assert max(thumb.size) <= 48
+            assert list(cache_dir.glob(f"{profile_id}-*.webp"))
+        finally:
+            try:
+                logo_abs.unlink()
+            except Exception:
+                pass
+            for cached in cache_dir.glob(f"{profile_id}-*"):
+                cached.unlink(missing_ok=True)
 
     async def test_cover_index_bounds(self, app, client: AsyncClient):
         cover_rel = os.path.join("uploads", "covers", str(USER_ID), "cover-0.png")
