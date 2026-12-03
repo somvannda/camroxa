@@ -159,6 +159,18 @@ def _node_props(
     else:
         put("transform.scaleX", layer.rect.width * 100)
         put("transform.scaleY", layer.rect.height * 100)
+        if layer.node_kind == "noise":
+            # Noise renders a full-frame static field. The design agent likes to
+            # use it for "haze"/"grain"; at its default opacity it becomes a
+            # white TV-static rectangle that hides the composition. Keep it as a
+            # faint, animated texture instead.
+            put("behaviour.opacity", 12.0)
+            if not parameters or "blending.opacity" in parameters:
+                props["blending.opacity"] = 12
+            if not parameters or "behaviour.animate" in parameters:
+                props["behaviour.animate"] = True
+            if not parameters or "behaviour.animateSpeed" in parameters:
+                props["behaviour.animateSpeed"] = 0.2
 
     return props, mapping
 

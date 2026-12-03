@@ -31,6 +31,7 @@ Return ONE JSON object only:
 Rules:
 - At most 4 repairs. If the frame is good, return an empty repairs list.
 - Never change structure, assets, text or add/remove layers.
+- Use `node.property` only when the property appears in that node's `paths`.
 - Prefer small corrections over redesigns.
 - Only use the node properties and effect params listed in the user payload.
 """
@@ -136,6 +137,14 @@ def _filter_repairs(
             effect_types[entry.name.casefold()] = entry.type.casefold()
             effect_types[entry.type.casefold()] = entry.type.casefold()
 
+    node_paths: dict[str, set[str]] = {}
+    for entry in request.nodes:
+        if not entry.paths:
+            continue
+        paths = set(entry.paths)
+        node_paths[entry.name.casefold()] = paths
+        node_paths[entry.id.casefold()] = paths
+
     kept: list[AiStudioCritiqueRepair] = []
     seen: set[tuple[str, str, str]] = set()
     for repair in repairs:
@@ -147,6 +156,9 @@ def _filter_repairs(
             prop = (repair.property or "").strip()
             bounds = NODE_PROPERTY_RANGES.get(prop)
             if bounds is None or not isinstance(repair.value, (int, float)) or isinstance(repair.value, bool):
+                continue
+            allowed = node_paths.get(target.casefold())
+            if allowed is not None and prop not in allowed:
                 continue
             value: Any = _clamp(float(repair.value), *bounds)
             key = (kind, target.casefold(), prop)

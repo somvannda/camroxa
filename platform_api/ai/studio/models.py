@@ -124,6 +124,7 @@ class AiStudioCritiqueNode(AiStudioBaseModel):
     id: str = Field(max_length=120)
     name: str = Field(max_length=200)
     kind: str | None = Field(default=None, max_length=80)
+    paths: list[str] = Field(default_factory=list, max_length=80)
 
 
 class AiStudioCritiqueEffect(AiStudioBaseModel):
