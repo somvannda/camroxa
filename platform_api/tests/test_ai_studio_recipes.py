@@ -204,7 +204,7 @@ def test_every_recipe_passes_structural_quality_gates(recipe_id: str) -> None:
     assert 0 < rect[2] <= 0.9, f"{recipe_id}: spectrum too wide"
     assert 0 < rect[3] <= 0.9, f"{recipe_id}: spectrum too tall"
     if recipe.spectrum.type == "Circle":
-        assert 40 <= spectrum_node["mapping"]["behaviour.scale"] <= 70
+        assert 40 <= spectrum_node["mapping"]["behaviour.scale"] <= 80
     assert MIN_BANDS <= spectrum_node["mapping"]["behaviour.bands"] <= MAX_BANDS
     assert len(effects.commands) <= 3
     assert all(command["type"] not in SKIP_EFFECT_TYPES for command in effects.commands)

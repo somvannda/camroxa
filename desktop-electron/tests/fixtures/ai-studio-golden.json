@@ -123,11 +123,11 @@
             },
             "mapping": {
               "transform.x": 0.0,
-              "transform.y": 80.0,
+              "transform.y": 70.0,
               "behaviour.opacity": 100,
               "behaviour.bands": 128,
-              "behaviour.scale": 68.0,
-              "channel.circleSize": 68.0
+              "behaviour.scale": 74.0,
+              "channel.circleSize": 74.0
             }
           }
         ]
@@ -1808,11 +1808,11 @@
             },
             "mapping": {
               "transform.x": 0.0,
-              "transform.y": 120.0,
+              "transform.y": 100.0,
               "behaviour.opacity": 100,
               "behaviour.bands": 128,
-              "behaviour.scale": 60.0,
-              "channel.circleSize": 60.0
+              "behaviour.scale": 66.0,
+              "channel.circleSize": 66.0
             }
           }
         ]

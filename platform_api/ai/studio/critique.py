@@ -31,6 +31,9 @@ Return ONE JSON object only:
 Rules:
 - At most 4 repairs. If the frame is good, return an empty repairs list.
 - Never change structure, assets, text or add/remove layers.
+- `behaviour.scale`, `channel.circleSize` and `behaviour.opacity` are percentages.
+  To make a subject larger, increase scale (60-85); to make it smaller, decrease
+  (40-60). Never use 10 to enlarge.
 - Use `node.property` only when the property appears in that node's `paths`.
 - Prefer small corrections over redesigns.
 - Only use the node properties and effect params listed in the user payload.
@@ -41,10 +44,10 @@ MAX_ISSUES = 8
 
 NODE_PROPERTY_RANGES: dict[str, tuple[float, float]] = {
     "behaviour.opacity": (0.0, 100.0),
-    "behaviour.scale": (10.0, 100.0),
+    "behaviour.scale": (40.0, 100.0),
     "behaviour.bands": (32.0, 256.0),
     "behaviour.feather": (0.0, 100.0),
-    "channel.circleSize": (10.0, 90.0),
+    "channel.circleSize": (40.0, 90.0),
     "transform.x": (-500.0, 500.0),
     "transform.y": (-500.0, 500.0),
     "transform.z": (-500.0, 500.0),
@@ -157,10 +160,15 @@ def _filter_repairs(
             bounds = NODE_PROPERTY_RANGES.get(prop)
             if bounds is None or not isinstance(repair.value, (int, float)) or isinstance(repair.value, bool):
                 continue
+            numeric = float(repair.value)
+            # Scale and circle size are percentages of the canvas. A value like
+            # 10 is never an "enlarge" fix; drop destructive suggestions.
+            if prop in {"behaviour.scale", "channel.circleSize"} and numeric < 40:
+                continue
             allowed = node_paths.get(target.casefold())
             if allowed is not None and prop not in allowed:
                 continue
-            value: Any = _clamp(float(repair.value), *bounds)
+            value: Any = _clamp(numeric, *bounds)
             key = (kind, target.casefold(), prop)
             repair = repair.model_copy(update={"value": value, "property": prop})
         elif kind == "effect.param":

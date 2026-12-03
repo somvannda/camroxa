@@ -22,7 +22,12 @@ from platform_api.ai.studio.agents.reference import (
     analyze_reference,
     approximation_notes,
 )
-from platform_api.ai.studio.assets import mime_for_reference, save_asset_bytes
+from platform_api.ai.studio.assets import (
+    mime_for_reference,
+    read_asset_bytes,
+    save_asset_bytes,
+    trim_transparent_asset,
+)
 from platform_api.ai.studio.billing import (
     IMAGE_OPERATION,
     VISION_OPERATION,
@@ -308,6 +313,39 @@ async def _generate_assets(
                 dedupe_key=dedupe_key,
             )
             asset_id = str(getattr(row, "id", row))
+            reference = reusable.storage_reference
+            asset_width, asset_height = asset.width, asset.height
+            if actual_transparent:
+                try:
+                    raw = read_asset_bytes(storage_root, reference)
+                    trimmed, trimmed_ext, trim_w, trim_h = trim_transparent_asset(
+                        raw,
+                        Path(reference).suffix or ".png",
+                    )
+                    if trim_w and trim_h:
+                        reference = save_asset_bytes(
+                            storage_root,
+                            session_id=plan.session_id,
+                            asset_id=asset_id,
+                            extension=trimmed_ext,
+                            data=trimmed,
+                        )
+                        asset_width, asset_height = trim_w, trim_h
+                        await stream.repo.update_asset(
+                            getattr(row, "id", None) or asset_id,
+                            stream.user_id,
+                            storage_reference=reference,
+                            metadata={
+                                **metadata,
+                                "reusedFrom": str(reusable.id),
+                                "trimmed": True,
+                                "width": trim_w,
+                                "height": trim_h,
+                            },
+                        )
+                except Exception:
+                    reference = reusable.storage_reference
+                    asset_width, asset_height = asset.width, asset.height
             await stream.event(
                 "asset.reused",
                 {
@@ -324,10 +362,10 @@ async def _generate_assets(
                     "assetId": asset_id,
                     "sessionId": str(plan.session_id),
                     "name": asset.name,
-                    "mime": mime_for_reference(reusable.storage_reference),
-                    "extension": Path(reusable.storage_reference).suffix or ".png",
-                    "width": asset.width,
-                    "height": asset.height,
+                    "mime": mime_for_reference(reference),
+                    "extension": Path(reference).suffix or ".png",
+                    "width": asset_width,
+                    "height": asset_height,
                     "cost": 0.0,
                     "reused": True,
                     "transparent": actual_transparent,
@@ -403,6 +441,28 @@ async def _generate_assets(
                 extension=generated.extension,
                 data=generated.data,
             )
+            asset_width, asset_height = asset.width, asset.height
+            if actual_transparent:
+                trimmed, trimmed_ext, trim_w, trim_h = trim_transparent_asset(
+                    generated.data,
+                    generated.extension,
+                )
+                if trim_w and trim_h:
+                    reference = save_asset_bytes(
+                        storage_root,
+                        session_id=plan.session_id,
+                        asset_id=asset_id,
+                        extension=trimmed_ext,
+                        data=trimmed,
+                    )
+                    asset_width, asset_height = trim_w, trim_h
+                    metadata.update(
+                        {
+                            "trimmed": True,
+                            "width": trim_w,
+                            "height": trim_h,
+                        }
+                    )
             cost = (
                 estimate_cost_usd(
                     ai_service=provider,
@@ -417,6 +477,7 @@ async def _generate_assets(
                 status="ready",
                 storage_reference=reference,
                 cost=cost,
+                metadata=metadata,
             )
             image_usage = UsageRecord(
                 provider=provider,
@@ -471,10 +532,10 @@ async def _generate_assets(
                 "assetId": asset_id,
                 "sessionId": str(plan.session_id),
                 "name": asset.name,
-                "mime": generated.mime,
-                "extension": generated.extension,
-                "width": asset.width,
-                "height": asset.height,
+                "mime": mime_for_reference(reference),
+                "extension": Path(reference).suffix or generated.extension,
+                "width": asset_width,
+                "height": asset_height,
                 "cost": cost,
                 "transparent": actual_transparent,
                 "transparency": transparency_status,

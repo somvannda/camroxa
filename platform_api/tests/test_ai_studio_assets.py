@@ -16,6 +16,7 @@ from platform_api.ai.studio.assets import (
     normalise_extension,
     read_asset_bytes,
     save_asset_bytes,
+    trim_transparent_asset,
 )
 from platform_api.exceptions import ExternalServiceError
 
@@ -116,3 +117,43 @@ def test_extension_validation() -> None:
 async def test_download_rejects_non_http_urls() -> None:
     with pytest.raises(ExternalServiceError):
         await download_image("file:///etc/passwd")
+
+
+def test_transparent_asset_is_trimmed_to_the_subject() -> None:
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((50, 20, 149, 79), fill=(255, 0, 255, 255))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+
+    trimmed, extension, width, height = trim_transparent_asset(
+        buffer.getvalue(),
+        ".png",
+    )
+
+    assert extension == ".png"
+    assert (width, height) == (104, 64)
+    with Image.open(BytesIO(trimmed)) as result:
+        assert result.mode == "RGBA"
+        assert result.size == (104, 64)
+
+
+def test_opaque_asset_is_not_trimmed() -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.new("RGB", (64, 32), (10, 20, 30))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    original = buffer.getvalue()
+
+    trimmed, extension, width, height = trim_transparent_asset(original, ".png")
+
+    assert trimmed == original
+    assert extension == ".png"
+    assert width is None and height is None
