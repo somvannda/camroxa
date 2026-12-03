@@ -45,42 +45,6 @@
       ]
     },
     {
-      "id": "spectrum",
-      "commands": [
-        {
-          "id": "spectrum-layer:create",
-          "op": "layer.create",
-          "ref": "spectrum-layer",
-          "name": "Main bars"
-        },
-        {
-          "id": "spectrum-node:create",
-          "op": "node.create",
-          "ref": "spectrum-node",
-          "kind": "effects",
-          "name": "Main bars",
-          "layerId": "spectrum-layer",
-          "props": {
-            "behaviour.type": "Bars",
-            "behaviour.draw": "Curve",
-            "behaviour.fillStyle": "Stroke",
-            "behaviour.mirror": true,
-            "channel.circleColor": "#F72585"
-          },
-          "mapping": {
-            "transform.x": 0.0,
-            "transform.y": -380.0,
-            "transform.z": 0,
-            "behaviour.opacity": 100,
-            "behaviour.bands": 128,
-            "behaviour.scale": 84.0,
-            "transform.width": 84.0,
-            "transform.height": 16.0
-          }
-        }
-      ]
-    },
-    {
       "id": "hero",
       "commands": [
         {
@@ -145,6 +109,42 @@
             "transform.z": 0.0,
             "transform.scaleX": 80.0,
             "transform.scaleY": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "spectrum",
+      "commands": [
+        {
+          "id": "spectrum-layer:create",
+          "op": "layer.create",
+          "ref": "spectrum-layer",
+          "name": "Main bars"
+        },
+        {
+          "id": "spectrum-node:create",
+          "op": "node.create",
+          "ref": "spectrum-node",
+          "kind": "effects",
+          "name": "Main bars",
+          "layerId": "spectrum-layer",
+          "props": {
+            "behaviour.type": "Bars",
+            "behaviour.draw": "Curve",
+            "behaviour.fillStyle": "Stroke",
+            "behaviour.mirror": true,
+            "channel.circleColor": "#F72585"
+          },
+          "mapping": {
+            "transform.x": 0.0,
+            "transform.y": -380.0,
+            "transform.z": 0,
+            "behaviour.opacity": 100,
+            "behaviour.bands": 128,
+            "behaviour.scale": 84.0,
+            "transform.width": 84.0,
+            "transform.height": 16.0
           }
         }
       ]

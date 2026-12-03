@@ -178,10 +178,12 @@ def _build_full_plan(
         _stage(PROJECT_STAGE, [], _project_commands(brief=brief, design=design)),
         _stage(ASSETS_STAGE, [PROJECT_STAGE]),
         _stage(BACKGROUND_STAGE, [PROJECT_STAGE, ASSETS_STAGE]),
-        # Spectrum first, hero last: the ring is drawn behind the subject and the
-        # bell/tentacles partially cover it, as the reference compositions do.
-        _stage(SPECTRUM_STAGE, [PROJECT_STAGE, BACKGROUND_STAGE, ASSETS_STAGE]),
-        _stage(HERO_STAGE, [PROJECT_STAGE, ASSETS_STAGE, SPECTRUM_STAGE]),
+        _stage(HERO_STAGE, [PROJECT_STAGE, ASSETS_STAGE]),
+        # Generated "cut-outs" can come back as full scenes with an opaque
+        # background (the jellyfish did). Draw the spectrum after the hero so it
+        # is always visible; the ring overlaps the subject instead of vanishing
+        # behind an opaque asset.
+        _stage(SPECTRUM_STAGE, [PROJECT_STAGE, BACKGROUND_STAGE, HERO_STAGE]),
         _stage(ANALYSER_STAGE, [SPECTRUM_STAGE, HERO_STAGE]),
         _stage(AUTOMATION_STAGE, [ANALYSER_STAGE, SPECTRUM_STAGE, HERO_STAGE]),
         _stage(
