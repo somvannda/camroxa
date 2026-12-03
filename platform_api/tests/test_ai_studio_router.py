@@ -666,3 +666,125 @@ def test_revert_rejects_already_reverted_changes(monkeypatch) -> None:
 
     response = client.post(f"/ai/studio/history/{change.id}/revert")
     assert response.status_code == 409
+
+
+class _CritiqueRouting:
+    async def vision(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(provider="test", model="vision")
+
+
+class _CritiqueVision:
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+    async def describe(self, **_kwargs):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(content=self.content, provider="test", model="vision")
+
+
+class _CritiqueBilling:
+    def __init__(self) -> None:
+        self.charges: list[dict[str, Any]] = []
+        self.refunds: list[dict[str, Any]] = []
+
+    async def charge(self, **kwargs: Any):
+        self.charges.append(kwargs)
+        return object()
+
+    async def refund(self, _charge, **kwargs: Any) -> None:
+        self.refunds.append(kwargs)
+
+
+def _succeeded_task(client: TestClient, repo: FakeRepo) -> UUID:
+    response = client.post(
+        "/ai/studio/generate",
+        json={"mode": "generate", "prompt": "Build a neon spectrum"},
+    )
+    assert response.status_code == 202
+    task_id = UUID(response.json()["taskId"])
+    repo.tasks[task_id].status = "succeeded"
+    return task_id
+
+
+def _critique_payload(task_id: UUID) -> dict[str, Any]:
+    return {
+        "taskId": str(task_id),
+        "prompt": "Cyberpunk supercar visualizer",
+        "summary": "7 layers",
+        "image": "data:image/jpeg;base64," + "A" * 64,
+        "nodes": [{"id": "node-glow", "name": "Glow ring", "kind": "effects"}],
+        "effects": [{"id": "effect-glow", "name": "Glow", "type": "glow-bloom"}],
+    }
+
+
+def test_critique_filters_and_clamps_repairs(monkeypatch) -> None:
+    import json
+
+    repo = FakeRepo()
+    client = make_client(repo, monkeypatch)
+    task_id = _succeeded_task(client, repo)
+    report = {
+        "score": 6.5,
+        "verdict": "Good structure, blown highlights",
+        "issues": [
+            {"code": "BLOWN_HIGHLIGHTS", "severity": "error", "message": "The glow clips white."}
+        ],
+        "repairs": [
+            {
+                "kind": "node.property",
+                "target": "Glow ring",
+                "property": "behaviour.opacity",
+                "value": 180,
+            },
+            {
+                "kind": "node.property",
+                "target": "Glow ring",
+                "property": "behaviour.unknown",
+                "value": 1,
+            },
+            {
+                "kind": "effect.param",
+                "target": "Glow",
+                "param": "strength",
+                "value": 99,
+            },
+            {"kind": "layer.create", "target": "x", "value": 1},
+        ],
+    }
+    billing = _CritiqueBilling()
+    monkeypatch.setattr(ai_studio, "_studio_routing", lambda: _CritiqueRouting())
+    monkeypatch.setattr(ai_studio, "_vision_gateway", lambda: _CritiqueVision(json.dumps(report)))
+    monkeypatch.setattr(ai_studio, "_studio_billing", lambda *_args: billing)
+
+    response = client.post("/ai/studio/critique", json=_critique_payload(task_id))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["score"] == 6.5
+    assert [repair["kind"] for repair in body["repairs"]] == [
+        "node.property",
+        "effect.param",
+    ]
+    assert body["repairs"][0]["value"] == 100
+    assert body["repairs"][1]["value"] == 3
+    assert len(billing.charges) == 1
+    assert billing.charges[0]["operation"] == "ai_studio_vision"
+    assert billing.refunds == []
+
+
+def test_critique_rejects_unfinished_tasks(monkeypatch) -> None:
+    repo = FakeRepo()
+    client = make_client(repo, monkeypatch)
+    response = client.post(
+        "/ai/studio/generate",
+        json={"mode": "generate", "prompt": "Build a neon spectrum"},
+    )
+    task_id = UUID(response.json()["taskId"])
+
+    result = client.post("/ai/studio/critique", json=_critique_payload(task_id))
+
+    assert result.status_code == 409
+    assert result.json()["error"]["code"] == "CONFLICT"

@@ -120,6 +120,51 @@ class EditorCapabilityVersionResponse(AiStudioBaseModel):
     created_at: datetime
 
 
+class AiStudioCritiqueNode(AiStudioBaseModel):
+    id: str = Field(max_length=120)
+    name: str = Field(max_length=200)
+    kind: str | None = Field(default=None, max_length=80)
+
+
+class AiStudioCritiqueEffect(AiStudioBaseModel):
+    id: str = Field(max_length=120)
+    name: str = Field(max_length=200)
+    type: str | None = Field(default=None, max_length=80)
+
+
+class AiStudioCritiqueRequest(AiStudioBaseModel):
+    task_id: UUID
+    prompt: str = Field(min_length=1, max_length=8_000)
+    summary: str | None = Field(default=None, max_length=4_000)
+    image: str = Field(min_length=32, max_length=16_500_000)
+    nodes: list[AiStudioCritiqueNode] = Field(default_factory=list, max_length=200)
+    effects: list[AiStudioCritiqueEffect] = Field(default_factory=list, max_length=100)
+
+
+class AiStudioCritiqueIssue(AiStudioBaseModel):
+    code: str = Field(max_length=80)
+    severity: str = Field(default="warning", max_length=20)
+    message: str = Field(max_length=600)
+
+
+class AiStudioCritiqueRepair(AiStudioBaseModel):
+    kind: str = Field(max_length=40)
+    target: str = Field(max_length=200)
+    property: str | None = Field(default=None, max_length=120)
+    param: str | None = Field(default=None, max_length=120)
+    value: bool | int | float | str | None = None
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class AiStudioCritiqueResponse(AiStudioBaseModel):
+    score: float = Field(ge=0.0, le=10.0)
+    verdict: str = Field(max_length=600)
+    issues: list[AiStudioCritiqueIssue] = Field(default_factory=list)
+    repairs: list[AiStudioCritiqueRepair] = Field(default_factory=list)
+    provider: str | None = None
+    model: str | None = None
+
+
 class AiStudioEventResponse(AiStudioBaseModel):
     sequence: int
     task_id: UUID

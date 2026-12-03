@@ -12,6 +12,12 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 
 from platform_api.ai.studio.assets import mime_for_reference, read_asset_bytes
+from platform_api.ai.studio.billing import VISION_OPERATION
+from platform_api.ai.studio.critique import (
+    CRITIQUE_SYSTEM_PROMPT,
+    build_critique_prompt,
+    parse_critique_content,
+)
 from platform_api.ai.studio.limits import (
     enforce_payload_limits,
     get_studio_limits,
@@ -22,6 +28,8 @@ from platform_api.ai.studio.models import (
     AiStudioCancelResponse,
     AiStudioChangeResponse,
     AiStudioChangeStatus,
+    AiStudioCritiqueRequest,
+    AiStudioCritiqueResponse,
     AiStudioMode,
     AiStudioRevertResponse,
     AiStudioSessionDetail,
@@ -352,6 +360,56 @@ async def recreate(
     repo: RepoDep,
 ) -> AiStudioStartResponse:
     return await _start(AiStudioMode.RECREATE, request, ctx, repo)
+
+
+@router.post("/critique", response_model=AiStudioCritiqueResponse)
+async def critique(
+    request: AiStudioCritiqueRequest,
+    ctx: CurrentUserDep,
+    repo: RepoDep,
+) -> AiStudioCritiqueResponse:
+    """Review a rendered frame and return bounded, safe repair suggestions."""
+    user_id = _user_id(ctx)
+    task = await repo.get_task(request.task_id, user_id)
+    if task is None:
+        raise NotFoundError(f"AI Studio task '{request.task_id}' was not found.")
+    if task.status != AiStudioTaskStatus.SUCCEEDED.value:
+        # `task.completed` is emitted just before the status flips to succeeded;
+        # accept the event as the source of truth so the client can start the
+        # quality review immediately without racing the status update.
+        events = await repo.list_events(request.task_id, user_id, limit=500)
+        if not any(event.event_type == "task.completed" for event in events):
+            raise ConflictError("Only a completed AI Studio build can be reviewed.")
+
+    route = await _studio_routing().vision()
+    gateway = _vision_gateway()
+    billing = _studio_billing(user_id, request.task_id)
+    charge = await billing.charge(
+        operation=VISION_OPERATION,
+        provider=route.provider,
+        model=route.model,
+        reason="AI Studio quality review",
+    )
+    try:
+        described = await gateway.describe(
+            image_data_url=request.image,
+            prompt=build_critique_prompt(request),
+            system_prompt=CRITIQUE_SYSTEM_PROMPT,
+            provider=route.provider,
+            model=route.model,
+            temperature=0.1,
+            max_tokens=1_200,
+            detail="high",
+        )
+        report = parse_critique_content(described.content, request)
+    except Exception:
+        if charge is not None:
+            await billing.refund(charge, reason="ai_studio_critique_failed")
+        raise
+
+    return report.model_copy(
+        update={"provider": described.provider, "model": described.model}
+    )
 
 
 @router.get("/tasks/{task_id}", response_model=AiStudioTaskResponse)
