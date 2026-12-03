@@ -108,3 +108,6 @@ camxora.com/playwright-report/
 
 # Playwright MCP session logs
 .playwright-mcp/
+
+# Local QA renders/reference frames
+artifacts/
