@@ -5,7 +5,13 @@
  * editor only calls view-safe IPC (`vizzy:ai:start`, `vizzy:ai:cancel`) and
  * receives sanitized events over `vizzy:ai-event`.
  */
-import { ApiClientError, apiRequest, getAccessToken, getApiBaseUrl } from "../services/api-client";
+import {
+  ApiClientError,
+  apiRequest,
+  apiRequestBytes,
+  getAccessToken,
+  getApiBaseUrl,
+} from "../services/api-client";
 
 export type AiStudioMode = "generate" | "modify" | "recreate";
 
@@ -152,34 +158,29 @@ export interface AiStudioAssetBytes {
 export async function fetchAiStudioAsset(
   assetId: string,
 ): Promise<AiStudioAssetBytes> {
-  const token = getAccessToken();
-  if (!token) {
-    throw new ApiClientError(401, "UNAUTHORIZED", "Sign in to use AI Studio.");
+  try {
+    const response = await apiRequestBytes({
+      method: "GET",
+      path: `/ai/studio/assets/${encodeURIComponent(assetId)}/content`,
+      timeoutMs: 60_000,
+    });
+    return {
+      bytes: response.bytes,
+      contentType: response.contentType ?? "",
+    };
+  } catch (error) {
+    if (error instanceof ApiClientError && error.status === 401) {
+      throw new ApiClientError(
+        401,
+        "UNAUTHORIZED",
+        "Your session expired while the AI was building. Sign in again and retry the build.",
+        error.detail,
+        undefined,
+        false,
+      );
+    }
+    throw error;
   }
-  const url = `${getApiBaseUrl()}/ai/studio/assets/${encodeURIComponent(assetId)}/content`;
-  const response = await fetch(url, {
-    method: "GET",
-    headers: {
-      Accept: "image/*",
-      Authorization: `Bearer ${token}`,
-      "X-Camxora-Client": "desktop",
-    },
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    throw new ApiClientError(
-      response.status,
-      `HTTP_${response.status}`,
-      text || `The AI asset download failed (${response.status}).`,
-      text,
-      undefined,
-      response.status === 408 || response.status === 429 || response.status >= 500,
-    );
-  }
-  return {
-    bytes: new Uint8Array(await response.arrayBuffer()),
-    contentType: response.headers.get("content-type") ?? "",
-  };
 }
 
 /** Parse one SSE frame; exported for unit tests. */
