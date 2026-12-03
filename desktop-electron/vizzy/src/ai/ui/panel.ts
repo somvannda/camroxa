@@ -544,7 +544,17 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
     setStatus("ready", "Reverted");
   });
   saveTemplate.addEventListener("click", () => resultSaveTemplate?.());
-  repair.addEventListener("click", () => resultRepair?.());
+  repair.addEventListener("click", () => {
+    try {
+      resultRepair?.();
+    } catch (error) {
+      setStatus("error");
+      addMessage(
+        "system",
+        error instanceof Error ? error.message : "The quality fixes could not be applied.",
+      );
+    }
+  });
   try {
     const collapsed = localStorage.getItem("studio:aiPanelCollapsed") === "true";
     if (collapsed) {

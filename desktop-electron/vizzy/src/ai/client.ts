@@ -109,6 +109,8 @@ function install(): void {
             (entry) => entry.name.trim().toLowerCase() === target,
           ) ?? host.project.nodes.find((entry) => entry.id === repair.target);
         if (!node || !repair.property || typeof repair.value !== "number") return;
+        const paths = new Set(node.animatablePaths());
+        if (!paths.has(repair.property)) return;
         commands.push({
           id: `quality-node-${index}`,
           op: "node.setProps",
@@ -124,6 +126,8 @@ function install(): void {
             entry.type.trim().toLowerCase() === target,
         );
         if (!effect || !repair.param || typeof repair.value !== "number") return;
+        const params = (effect as { params?: Record<string, unknown> }).params;
+        if (!params || !(repair.param in params)) return;
         commands.push({
           id: `quality-effect-${index}`,
           op: "effect.update",
@@ -133,6 +137,7 @@ function install(): void {
       }
     });
     if (commands.length === 0) {
+      console.warn("AI quality repairs were not applicable", pendingRepairs);
       pendingRepairs = [];
       panel.addMessage("system", "The quality report had no applicable fixes.");
       return;
@@ -185,6 +190,7 @@ function install(): void {
       id: node.id,
       name: node.name,
       kind: node.kind,
+      paths: node.animatablePaths(),
     }));
     const effects = host.project.effects.slice(0, 100).map((effect) => ({
       id: effect.id,

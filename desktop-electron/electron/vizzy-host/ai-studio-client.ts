@@ -31,6 +31,7 @@ export interface AiStudioCritiqueNode {
   id: string;
   name: string;
   kind?: string;
+  paths?: string[];
 }
 
 export interface AiStudioCritiqueEffect {

@@ -644,6 +644,11 @@ export class VizzyHost {
             id: typeof entry.id === "string" ? entry.id : "",
             name: typeof entry.name === "string" ? entry.name : "",
             kind: typeof entry.kind === "string" ? entry.kind : undefined,
+            paths: Array.isArray(entry.paths)
+              ? entry.paths
+                  .filter((path): path is string => typeof path === "string")
+                  .slice(0, 80)
+              : [],
           }))
           .filter((entry) => entry.id && entry.name)
           .slice(0, 200)
