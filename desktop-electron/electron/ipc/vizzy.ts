@@ -10,7 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ipcMain, type WebContents } from "electron";
+import { ipcMain, shell, type WebContents } from "electron";
 import { z } from "zod";
 import { probe } from "../services/ffmpeg";
 import { allowPickedFile, createMediaUrl } from "../services/media";
@@ -471,6 +471,48 @@ export function registerVizzyIpc(host: VizzyHost): void {
     if (notReady) return fail("VIZZY_NOT_READY", notReady);
     try {
       return ok(await host.critiqueAiStudio(payload));
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  // Local, inspectable record of how the AI built the template.
+  ipcMain.handle("vizzy:save-build-report", async (event, payload: unknown) => {
+    if (!viewOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    try {
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        return fail("INVALID_REPORT", "The build report must be an object.");
+      }
+      const text = JSON.stringify(payload, null, 2);
+      if (text.length > 4_000_000) {
+        return fail("REPORT_TOO_LARGE", "The build report is too large.");
+      }
+      const record = payload as Record<string, unknown>;
+      const rawId = typeof record.taskId === "string" ? record.taskId : "";
+      const taskId = /^[A-Za-z0-9_-]{1,120}$/.test(rawId)
+        ? rawId
+        : `build-${Date.now()}`;
+      const directory = getAppPaths().aiBuilds;
+      fs.mkdirSync(directory, { recursive: true });
+      const file = path.join(directory, `ai-build-${taskId}.json`);
+      fs.writeFileSync(file, text, "utf8");
+      return ok({ path: file });
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("vizzy:open-build-report", async (event, payload: unknown) => {
+    if (!viewOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    try {
+      const { path: filePath } = pathSchema.parse(payload);
+      const root = path.resolve(getAppPaths().aiBuilds);
+      const resolved = path.resolve(filePath);
+      if (!resolved.startsWith(root + path.sep)) {
+        return fail("FORBIDDEN", "The build report is outside the AI builds directory.");
+      }
+      const error = await shell.openPath(resolved);
+      return error ? fail("OPEN_FAILED", error) : ok(true);
     } catch (error) {
       return toError(error);
     }
