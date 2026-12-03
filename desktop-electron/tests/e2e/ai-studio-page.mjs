@@ -78,8 +78,10 @@ try {
         const page = document.querySelector("#ai-studio-page");
         const panel = document.querySelector("#ai-panel");
         const stage = document.querySelector("#stage-wrap");
+        const timeline = document.querySelector("#timeline-wrap");
         if (!page || page.hidden || !panel || panel.dataset.layout !== "page") return null;
         if (!stage || stage.parentElement?.id !== "ai-page-stage") return null;
+        if (!timeline || timeline.parentElement?.id !== "ai-page-timeline") return null;
         const box = (node) => {
           const rect = node.getBoundingClientRect();
           return { width: Math.round(rect.width), height: Math.round(rect.height) };
@@ -87,7 +89,10 @@ try {
         return {
           panel: box(panel),
           stage: box(stage),
+          timeline: box(timeline),
           composer: box(panel.querySelector(".ai-composer")),
+          play: Boolean(document.querySelector("#btn-play")),
+          audio: Boolean(document.querySelector("#btn-audio")),
           rail: Boolean(document.querySelector("#rail-ai-studio")),
         };
       })()`),
@@ -95,6 +100,12 @@ try {
   );
 
   if (!workspace.rail) fail("the Vizzy rail lost its AI Studio entry");
+  if (!workspace.play || !workspace.audio) {
+    fail("the AI Studio page is missing transport or audio controls");
+  }
+  if (workspace.timeline.width < 600 || workspace.timeline.height < 100) {
+    fail(`timeline did not fill the page: ${JSON.stringify(workspace.timeline)}`);
+  }
   if (workspace.panel.width < 600) {
     fail(`AI Studio panel is still narrow: ${JSON.stringify(workspace.panel)}`);
   }
@@ -118,9 +129,11 @@ try {
         const page = document.querySelector("#ai-studio-page");
         const panel = document.querySelector("#ai-panel");
         const stage = document.querySelector("#stage-wrap");
+        const timeline = document.querySelector("#timeline-wrap");
         if (!page || !page.hidden) return null;
         if (!panel || panel.dataset.layout) return null;
         if (!stage || stage.parentElement?.id !== "app") return null;
+        if (!timeline || timeline.parentElement?.id !== "app") return null;
         return { restored: true };
       })()`),
     "the editor layout to be restored",
