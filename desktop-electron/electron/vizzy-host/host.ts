@@ -36,9 +36,13 @@ import {
 } from "./bridge";
 import {
   cancelAiStudioTask,
+  critiqueAiStudioFrame,
   fetchAiStudioAsset,
   startAiStudioTask,
   subscribeAiStudioEvents,
+  type AiStudioCritiqueEffect,
+  type AiStudioCritiqueNode,
+  type AiStudioCritiqueResult,
   type AiStudioEvent,
   type AiStudioStartResult,
   type AiStudioTaskRequest,
@@ -612,6 +616,61 @@ export class VizzyHost {
       );
     }
     return { cancelled };
+  }
+
+  /** Review the rendered frame through the backend vision model. */
+  async critiqueAiStudio(input: unknown): Promise<AiStudioCritiqueResult> {
+    const record =
+      input && typeof input === "object"
+        ? (input as Record<string, unknown>)
+        : {};
+    const taskId =
+      typeof record.taskId === "string" ? record.taskId.trim() : "";
+    const prompt =
+      typeof record.prompt === "string" ? record.prompt.trim() : "";
+    const image = typeof record.image === "string" ? record.image : "";
+    if (!taskId) throw new Error("An AI Studio task is required.");
+    if (!prompt) throw new Error("An AI Studio prompt is required.");
+    if (!image.startsWith("data:image/")) {
+      throw new Error("The quality review needs a rendered frame.");
+    }
+    const nodes: AiStudioCritiqueNode[] = Array.isArray(record.nodes)
+      ? record.nodes
+          .filter(
+            (entry): entry is Record<string, unknown> =>
+              Boolean(entry) && typeof entry === "object",
+          )
+          .map((entry) => ({
+            id: typeof entry.id === "string" ? entry.id : "",
+            name: typeof entry.name === "string" ? entry.name : "",
+            kind: typeof entry.kind === "string" ? entry.kind : undefined,
+          }))
+          .filter((entry) => entry.id && entry.name)
+          .slice(0, 200)
+      : [];
+    const effects: AiStudioCritiqueEffect[] = Array.isArray(record.effects)
+      ? record.effects
+          .filter(
+            (entry): entry is Record<string, unknown> =>
+              Boolean(entry) && typeof entry === "object",
+          )
+          .map((entry) => ({
+            id: typeof entry.id === "string" ? entry.id : "",
+            name: typeof entry.name === "string" ? entry.name : "",
+            type: typeof entry.type === "string" ? entry.type : undefined,
+          }))
+          .filter((entry) => entry.id && entry.name)
+          .slice(0, 100)
+      : [];
+    return critiqueAiStudioFrame({
+      taskId,
+      prompt,
+      summary:
+        typeof record.summary === "string" ? record.summary : undefined,
+      image,
+      nodes,
+      effects,
+    });
   }
 
   private async runAiStudioStream(

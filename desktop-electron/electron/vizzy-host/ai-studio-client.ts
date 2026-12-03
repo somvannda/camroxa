@@ -27,6 +27,36 @@ export interface AiStudioStartResult {
   taskId: string;
 }
 
+export interface AiStudioCritiqueNode {
+  id: string;
+  name: string;
+  kind?: string;
+}
+
+export interface AiStudioCritiqueEffect {
+  id: string;
+  name: string;
+  type?: string;
+}
+
+export interface AiStudioCritiqueRepair {
+  kind: string;
+  target: string;
+  property?: string;
+  param?: string;
+  value?: number | string | boolean;
+  reason?: string;
+}
+
+export interface AiStudioCritiqueResult {
+  score: number;
+  verdict: string;
+  issues: Array<{ code: string; severity: string; message: string }>;
+  repairs: AiStudioCritiqueRepair[];
+  provider?: string;
+  model?: string;
+}
+
 export interface AiStudioEvent {
   event: string;
   data: unknown;
@@ -78,6 +108,38 @@ export async function cancelAiStudioTask(taskId: string): Promise<void> {
     body: {},
     timeoutMs: 30_000,
   });
+}
+
+/** Ask the backend vision model to review a rendered frame. */
+export async function critiqueAiStudioFrame(request: {
+  taskId: string;
+  prompt: string;
+  summary?: string;
+  image: string;
+  nodes: AiStudioCritiqueNode[];
+  effects: AiStudioCritiqueEffect[];
+}): Promise<AiStudioCritiqueResult> {
+  const response = await apiRequest({
+    method: "POST",
+    path: "/ai/studio/critique",
+    body: request,
+    timeoutMs: 120_000,
+  });
+  const data = objectValue(response.data);
+  if (
+    !data ||
+    typeof data.score !== "number" ||
+    typeof data.verdict !== "string" ||
+    !Array.isArray(data.repairs)
+  ) {
+    throw new ApiClientError(
+      502,
+      "AI_STUDIO_BAD_CRITIQUE",
+      "The quality review did not return a report.",
+      response.data,
+    );
+  }
+  return data as unknown as AiStudioCritiqueResult;
 }
 
 export interface AiStudioAssetBytes {

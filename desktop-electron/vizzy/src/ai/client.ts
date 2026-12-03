@@ -10,6 +10,7 @@ import { AiBuildSession, readStageCommands } from "./apply";
 import { readAudioStatus } from "./audio";
 import { buildCapabilityRegistry } from "./capabilities";
 import { getCommandHost } from "./commands";
+import type { EditorMutationCommand } from "./command-types";
 import { buildCapabilityDigest } from "./digest";
 import { buildSemanticSnapshot, readSelection } from "./semantic";
 import {
@@ -76,6 +77,161 @@ function install(): void {
   let build: AiBuildSession | null = null;
   let buildTaskId: string | null = null;
   let buildFailed = false;
+  let lastPrompt = "";
+  let pendingRepairs: Array<{
+    kind: string;
+    target: string;
+    property?: string;
+    param?: string;
+    value?: number | string | boolean;
+    reason?: string;
+  }> = [];
+
+  const captureStageFrame = (): string | null => {
+    const canvas = document.querySelector<HTMLCanvasElement>("#stage");
+    if (!canvas || !canvas.width || !canvas.height) return null;
+    try {
+      return canvas.toDataURL("image/jpeg", 0.82);
+    } catch {
+      return null;
+    }
+  };
+
+  const applyQualityRepairs = (): void => {
+    if (pendingRepairs.length === 0) return;
+    const host = getCommandHost();
+    const commands: EditorMutationCommand[] = [];
+    pendingRepairs.forEach((repair, index) => {
+      const target = repair.target.trim().toLowerCase();
+      if (repair.kind === "node.property") {
+        const node =
+          host.project.nodes.find(
+            (entry) => entry.name.trim().toLowerCase() === target,
+          ) ?? host.project.nodes.find((entry) => entry.id === repair.target);
+        if (!node || !repair.property || typeof repair.value !== "number") return;
+        commands.push({
+          id: `quality-node-${index}`,
+          op: "node.setProps",
+          nodeId: node.id,
+          mapping: { [repair.property]: repair.value },
+        });
+        return;
+      }
+      if (repair.kind === "effect.param") {
+        const effect = host.project.effects.find(
+          (entry) =>
+            entry.name.trim().toLowerCase() === target ||
+            entry.type.trim().toLowerCase() === target,
+        );
+        if (!effect || !repair.param || typeof repair.value !== "number") return;
+        commands.push({
+          id: `quality-effect-${index}`,
+          op: "effect.update",
+          effectId: effect.id,
+          patch: { params: { [repair.param]: repair.value } },
+        });
+      }
+    });
+    if (commands.length === 0) {
+      pendingRepairs = [];
+      panel.addMessage("system", "The quality report had no applicable fixes.");
+      return;
+    }
+    const repairBuild = new AiBuildSession({ label: "AI quality pass" });
+    const result = repairBuild.applyStage("quality", commands);
+    if (!result.ok) {
+      repairBuild.abort();
+      panel.setStatus("error");
+      panel.addMessage(
+        "system",
+        result.message ?? "The quality fixes could not be applied.",
+      );
+      return;
+    }
+    repairBuild.complete();
+    pendingRepairs = [];
+    panel.setResultActions(false);
+    panel.setResultActions(true, {
+      undo: () => {
+        const editor = globalThis as { editHistory?: { undo(): void } };
+        editor.editHistory?.undo();
+      },
+    });
+    panel.setStatus("ready", "Refined");
+    panel.addMessage(
+      "system",
+      "Applied the AI quality fixes. Undo if you prefer the previous frame.",
+    );
+  };
+
+  const critiqueBuild = async (taskId: string, summary: string): Promise<void> => {
+    if (!taskId || !lastPrompt || !bridge?.aiCritique) return;
+    // Let the final stage paint before reading the canvas.
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const image = captureStageFrame();
+    if (!image) return;
+    const host = getCommandHost();
+    const nodes = host.project.nodes.slice(0, 200).map((node) => ({
+      id: node.id,
+      name: node.name,
+      kind: node.kind,
+    }));
+    const effects = host.project.effects.slice(0, 100).map((effect) => ({
+      id: effect.id,
+      name: effect.name,
+      type: effect.type,
+    }));
+    try {
+      const raw = await bridge.aiCritique({
+        taskId,
+        prompt: lastPrompt,
+        summary,
+        image,
+        nodes,
+        effects,
+      });
+      const report = objectValue(raw);
+      if (!report || typeof report.score !== "number") return;
+      const verdict =
+        typeof report.verdict === "string" ? report.verdict : "Review complete";
+      panel.addMessage(
+        "system",
+        `Quality ${report.score.toFixed(1)}/10 — ${verdict}`,
+      );
+      const issues = Array.isArray(report.issues) ? report.issues : [];
+      for (const entry of issues.slice(0, 3)) {
+        const issue = objectValue(entry);
+        if (!issue || typeof issue.message !== "string") continue;
+        panel.addMessage("system", issue.message);
+      }
+      const repairs = Array.isArray(report.repairs) ? report.repairs : [];
+      pendingRepairs = repairs
+        .map((entry) => objectValue(entry))
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry))
+        .map((entry) => ({
+          kind: typeof entry.kind === "string" ? entry.kind : "",
+          target: typeof entry.target === "string" ? entry.target : "",
+          property:
+            typeof entry.property === "string" ? entry.property : undefined,
+          param: typeof entry.param === "string" ? entry.param : undefined,
+          value:
+            typeof entry.value === "number" ||
+            typeof entry.value === "string" ||
+            typeof entry.value === "boolean"
+              ? entry.value
+              : undefined,
+          reason: typeof entry.reason === "string" ? entry.reason : undefined,
+        }))
+        .filter((entry) => entry.kind && entry.target);
+      if (pendingRepairs.length > 0) {
+        panel.setResultActions(true, { repair: applyQualityRepairs });
+      }
+    } catch (error) {
+      console.warn("AI quality review unavailable", error);
+    }
+  };
 
   const beginBuild = (taskId: string): void => {
     build?.abort();
@@ -410,6 +566,9 @@ function install(): void {
           },
         });
       }
+      const completedTaskId =
+        typeof payload.taskId === "string" ? payload.taskId : "";
+      if (completedTaskId) void critiqueBuild(completedTaskId, summary);
       return;
     }
 
@@ -447,6 +606,7 @@ function install(): void {
 
   panel.onSubmit(async (payload: AiPromptPayload) => {
     if (activeTaskId) return;
+    lastPrompt = payload.prompt;
     build?.abort();
     build = null;
     buildTaskId = null;
