@@ -185,7 +185,7 @@ def test_unloaded_audio_skips_analysers_and_automations() -> None:
     issues = {issue.code for issue in plan.validation.issues}
     assert "AUDIO_NOT_LOADED" in issues
     stages = {stage.id: stage for stage in plan.stages}
-    assert stages["analysers"].commands == []
+    assert stages["analysers"].commands
     assert not any(
         command.get("type") == "audioImpact"
         for command in stages["automations"].commands

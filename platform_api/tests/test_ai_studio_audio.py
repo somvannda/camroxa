@@ -170,11 +170,14 @@ def test_unknown_effect_is_a_warning_not_a_fake_command() -> None:
     assert any(issue.code == "EFFECT_NOT_FOUND" for issue in plan.validation.issues)
 
 
-def test_non_audio_composition_has_no_analysis_or_automation() -> None:
+def test_non_audio_composition_has_no_audio_automation() -> None:
     plan = plan_for(make_design(audio=False))
     analysers = next(stage for stage in plan.stages if stage.id == ANALYSER_STAGE)
     automations = next(stage for stage in plan.stages if stage.id == AUTOMATION_STAGE)
-    assert analysers.commands == []
+    # The synthetic spectrum still needs a bound analyser so the ring is
+    # visible before a track is loaded; audio-impact automations stay off.
+    assert analysers.commands
+    assert any(command.get("bind") for command in analysers.commands)
     assert not any(
         command.get("type") == "audioImpact" for command in automations.commands
     )
