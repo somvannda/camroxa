@@ -166,11 +166,19 @@ function install(): void {
 
   const critiqueBuild = async (taskId: string, summary: string): Promise<void> => {
     if (!taskId || !lastPrompt || !bridge?.aiCritique) return;
-    // Let the final stage paint before reading the canvas.
+    // Review a representative frame: past the intro fade, then restore the
+    // playhead so the quality pass does not move the user's timeline.
+    const editor = globalThis as {
+      editorSeek?: (seconds: number) => void;
+      editorTime?: () => number;
+    };
+    const previousTime = editor.editorTime?.() ?? 0;
+    editor.editorSeek?.(Math.max(previousTime, 2));
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     });
     const image = captureStageFrame();
+    editor.editorSeek?.(previousTime);
     if (!image) return;
     const host = getCommandHost();
     const nodes = host.project.nodes.slice(0, 200).map((node) => ({
