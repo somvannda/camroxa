@@ -156,6 +156,10 @@ export interface VizzyHostBridge {
   aiCancel(taskId: string): Promise<{ cancelled: boolean }>;
   /** Ask the backend vision model to review a rendered frame. */
   aiCritique(request: unknown): Promise<unknown>;
+  /** Persist an inspectable JSON record of how a build was created. */
+  saveBuildReport(report: unknown): Promise<{ path: string }>;
+  /** Open a saved build report in the OS viewer. */
+  openBuildReport(path: string): Promise<boolean>;
   /** Host-forwarded task events (stage/progress/result). */
   onAiEvent(handler: (payload: VizzyAiStudioEventPayload) => void): () => void;
   /** The full-page AI Studio closed; the shell can return to the Vizzy editor. */

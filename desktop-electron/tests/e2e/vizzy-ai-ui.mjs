@@ -147,6 +147,7 @@ await page.addInitScript(() => {
   window.__acks = [];
   window.__commandHandlers = [];
   window.__critiques = [];
+  window.__reports = [];
   window.__sendCommand = (command) => {
     for (const handler of window.__commandHandlers) handler(command);
   };
@@ -184,6 +185,11 @@ await page.addInitScript(() => {
         repairs: [],
       };
     },
+    saveBuildReport: async (report) => {
+      window.__reports.push(report);
+      return { path: "C:\\Users\\test\\ai-builds\\ai-build-task-1.json" };
+    },
+    openBuildReport: async () => true,
     onAiEvent: (handler) => {
       window.__eventHandler = handler;
       return () => {};
@@ -480,6 +486,27 @@ try {
     ),
   );
   assert(qualityMessage, "quality score was not shown in the panel");
+
+  await page.waitForFunction(
+    () => window.__reports.some((report) => report.quality),
+    undefined,
+    { timeout: 15_000 },
+  );
+  const report = await page.evaluate(() => window.__reports.at(-1));
+  assert(
+    report.prompt === "Build a neon spectrum" &&
+      report.quality?.score === 6.5 &&
+      Array.isArray(report.stages) &&
+      report.stages.length >= 2 &&
+      report.composition?.schemaVersion === 1,
+    "build report did not include the prompt, stages, quality and composition",
+  );
+  const reportButton = await page.evaluate(() =>
+    [...document.querySelectorAll(".ai-result-button")].some(
+      (node) => node.textContent === "Build JSON" && !node.hidden,
+    ),
+  );
+  assert(reportButton, "Build JSON action was not shown");
 
   await page.click('#rail [data-panel="media"]');
   await page.waitForTimeout(100);

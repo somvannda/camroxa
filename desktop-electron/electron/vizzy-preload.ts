@@ -341,6 +341,26 @@ const bridge = {
     return result.data;
   },
 
+  async saveBuildReport(report: unknown): Promise<{ path: string }> {
+    const result = (await ipcRenderer.invoke("vizzy:save-build-report", report)) as
+      | { ok: true; data: { path: string } }
+      | { ok: false; error: { message: string } };
+    if (!result || result.ok !== true) {
+      throw new Error(result && result.ok === false ? result.error.message : "The build report could not be saved.");
+    }
+    return result.data;
+  },
+
+  async openBuildReport(filePath: string): Promise<boolean> {
+    const result = (await ipcRenderer.invoke("vizzy:open-build-report", { path: filePath })) as
+      | { ok: true; data: boolean }
+      | { ok: false; error: { message: string } };
+    if (!result || result.ok !== true) {
+      throw new Error(result && result.ok === false ? result.error.message : "The build report could not be opened.");
+    }
+    return result.data;
+  },
+
   onAiEvent(handler: (payload: VizzyAiEventPayload) => void): () => void {
     const listener = (_event: unknown, payload: VizzyAiEventPayload) => handler(payload);
     ipcRenderer.on("vizzy:ai-event", listener);

@@ -78,6 +78,12 @@ function install(): void {
   let buildTaskId: string | null = null;
   let buildFailed = false;
   let lastPrompt = "";
+  let lastBuildOptions: Record<string, unknown> = {};
+  let lastResolvedRefs: Record<string, string> = {};
+  let lastQuality: Record<string, unknown> | null = null;
+  let reportNoticeShown = false;
+  let buildStages: Array<{ stageId: string; title: string; commands: unknown[] }> = [];
+  let buildAssets: Array<Record<string, unknown>> = [];
   let pendingRepairs: Array<{
     kind: string;
     target: string;
@@ -94,6 +100,52 @@ function install(): void {
       return canvas.toDataURL("image/jpeg", 0.82);
     } catch {
       return null;
+    }
+  };
+
+  const persistBuildReport = async (
+    taskId: string,
+    summary: string,
+  ): Promise<void> => {
+    if (!bridge?.saveBuildReport) return;
+    const host = getCommandHost();
+    let composition: unknown = null;
+    try {
+      const capabilities = editorCapabilities();
+      composition = buildSemanticSnapshot(host, {
+        selection: readSelection(),
+        audio: readAudioStatus(),
+        registryVersion: capabilities.registryVersion,
+      });
+    } catch {
+      composition = null;
+    }
+    const report = {
+      taskId,
+      prompt: lastPrompt,
+      summary,
+      mode: lastBuildOptions.mode ?? null,
+      options: lastBuildOptions,
+      createdAt: new Date().toISOString(),
+      stages: buildStages,
+      assets: buildAssets,
+      resolvedRefs: lastResolvedRefs,
+      quality: lastQuality,
+      composition,
+    };
+    try {
+      const saved = await bridge.saveBuildReport(report);
+      if (!reportNoticeShown) {
+        reportNoticeShown = true;
+        panel.addMessage("system", `Build JSON saved: ${saved.path}`);
+      }
+      panel.setResultActions(true, {
+        report: () => {
+          void bridge.openBuildReport?.(saved.path);
+        },
+      });
+    } catch (error) {
+      console.warn("AI build report could not be saved", error);
     }
   };
 
@@ -239,6 +291,13 @@ function install(): void {
           reason: typeof entry.reason === "string" ? entry.reason : undefined,
         }))
         .filter((entry) => entry.kind && entry.target);
+      lastQuality = {
+        score: report.score,
+        verdict,
+        issues,
+        repairs: pendingRepairs,
+      };
+      void persistBuildReport(taskId, summary);
       if (pendingRepairs.length > 0) {
         panel.setResultActions(true, { repair: applyQualityRepairs });
       }
@@ -250,6 +309,13 @@ function install(): void {
   const beginBuild = (taskId: string): void => {
     build?.abort();
     build = new AiBuildSession();
+    if (buildTaskId !== taskId) {
+      buildStages = [];
+      buildAssets = [];
+      lastQuality = null;
+      lastResolvedRefs = {};
+      reportNoticeShown = false;
+    }
     buildTaskId = taskId;
     buildFailed = false;
   };
@@ -394,14 +460,21 @@ function install(): void {
           applied.message ?? "A generated asset could not be imported.";
         panel.setStatus("error", "Asset failed");
         panel.addMessage("system", message);
-      } else if (
-        data.transparent === false &&
-        data.transparency === "unsupported"
-      ) {
-        panel.addMessage(
-          "system",
-          `"${name}" is opaque: this image model cannot output transparency.`,
-        );
+      } else {
+        buildAssets.push({
+          planAssetId,
+          assetId: build?.resolvedRefs[planAssetId] ?? null,
+          name,
+          url,
+          width,
+          height,
+        });
+        if (data.transparent === false && data.transparency === "unsupported") {
+          panel.addMessage(
+            "system",
+            `"${name}" is opaque: this image model cannot output transparency.`,
+          );
+        }
       }
       return;
     }
@@ -438,6 +511,18 @@ function install(): void {
         );
         panel.setStatus("error", "Stage failed");
         panel.addMessage("system", message);
+      } else {
+        const title = findStage(parsed.stageId)?.label ?? parsed.stageId;
+        const entry = {
+          stageId: parsed.stageId,
+          title,
+          commands: parsed.commands as unknown[],
+        };
+        const index = buildStages.findIndex(
+          (stage) => stage.stageId === parsed.stageId,
+        );
+        if (index >= 0) buildStages[index] = entry;
+        else buildStages.push(entry);
       }
       return;
     }
@@ -535,6 +620,7 @@ function install(): void {
 
     if (event.event === "task.completed") {
       const finished = build?.complete();
+      lastResolvedRefs = build?.resolvedRefs ?? {};
       build = null;
       buildTaskId = null;
       const canUndo = finished?.canUndo ?? false;
@@ -582,7 +668,10 @@ function install(): void {
       }
       const completedTaskId =
         typeof payload.taskId === "string" ? payload.taskId : "";
-      if (completedTaskId) void critiqueBuild(completedTaskId, summary);
+      if (completedTaskId) {
+        void persistBuildReport(completedTaskId, summary);
+        void critiqueBuild(completedTaskId, summary);
+      }
       return;
     }
 
@@ -621,6 +710,13 @@ function install(): void {
   panel.onSubmit(async (payload: AiPromptPayload) => {
     if (activeTaskId) return;
     lastPrompt = payload.prompt;
+    lastBuildOptions = {
+      style: payload.style,
+      aspect: payload.aspect,
+      resolution: payload.resolution,
+      mode: payload.mode,
+      scope: payload.scope ? "selection" : null,
+    };
     build?.abort();
     build = null;
     buildTaskId = null;

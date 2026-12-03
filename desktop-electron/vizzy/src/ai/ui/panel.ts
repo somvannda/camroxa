@@ -40,6 +40,7 @@ export interface AiResultActions {
   undo?: () => void;
   saveTemplate?: () => void;
   repair?: () => void;
+  report?: () => void;
 }
 
 export interface AiPanelHandle {
@@ -248,7 +249,10 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
   const repair = element("button", "ai-result-button", "Apply AI fixes");
   repair.type = "button";
   repair.hidden = true;
-  resultActions.append(undo, saveTemplate, repair);
+  const report = element("button", "ai-result-button", "Build JSON");
+  report.type = "button";
+  report.hidden = true;
+  resultActions.append(undo, saveTemplate, repair, report);
 
   const notice = element("div", "ai-notice");
   notice.id = "ai-notice";
@@ -269,6 +273,7 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
   let resultUndo: (() => void) | null = null;
   let resultSaveTemplate: (() => void) | null = null;
   let resultRepair: (() => void) | null = null;
+  let resultReport: (() => void) | null = null;
   let messageSeq = 0;
   let expanded = true;
 
@@ -405,16 +410,20 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
       resultUndo = actions.undo ?? resultUndo;
       resultSaveTemplate = actions.saveTemplate ?? resultSaveTemplate;
       resultRepair = actions.repair ?? resultRepair;
+      resultReport = actions.report ?? resultReport;
     } else if (!visible) {
       resultUndo = null;
       resultSaveTemplate = null;
       resultRepair = null;
+      resultReport = null;
     }
     saveTemplate.hidden = !resultSaveTemplate;
     undo.hidden = !resultUndo;
     repair.hidden = !resultRepair;
+    report.hidden = !resultReport;
     resultActions.hidden =
-      !visible || (!resultUndo && !resultSaveTemplate && !resultRepair);
+      !visible ||
+      (!resultUndo && !resultSaveTemplate && !resultRepair && !resultReport);
   }
 
   function clearMessages(): void {
@@ -552,6 +561,16 @@ export function mountAiPanel(container: HTMLElement): AiPanelHandle {
       addMessage(
         "system",
         error instanceof Error ? error.message : "The quality fixes could not be applied.",
+      );
+    }
+  });
+  report.addEventListener("click", () => {
+    try {
+      resultReport?.();
+    } catch (error) {
+      addMessage(
+        "system",
+        error instanceof Error ? error.message : "The build report could not be opened.",
       );
     }
   });
