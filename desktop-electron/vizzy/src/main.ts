@@ -11816,6 +11816,15 @@ function mountShortcuts(): void {
     if (!(event.ctrlKey || event.metaKey)) return;
     const target = event.target as HTMLElement | null;
     if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+    // The AI chat is readable content, not a canvas selection. Let Ctrl+C copy
+    // the selected message text instead of the composition selection.
+    const selection = window.getSelection();
+    const anchor = selection?.anchorNode;
+    const anchorElement =
+      anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
+    if (target?.closest("#ai-panel") || anchorElement?.closest("#ai-panel")) {
+      return;
+    }
     const key = event.key.toLowerCase();
     if (key === "e") {
       event.preventDefault();
