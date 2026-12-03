@@ -51,7 +51,14 @@ CAPABILITIES = {
         {
             "id": "particles",
             "animatablePaths": ["behaviour.opacity"],
-            "parameters": [],
+            "parameters": [
+                {"id": "appearance.color"},
+                {"id": "appearance.amount"},
+                {"id": "appearance.particleImage"},
+                {"id": "appearance.fadeIn"},
+                {"id": "appearance.fadeOut"},
+                {"id": "appearance.constantSize"},
+            ],
         },
         {
             "id": "noise",
@@ -281,6 +288,11 @@ def test_particles_do_not_receive_unsupported_transform_paths() -> None:
         if command.get("op") == "node.create" and command.get("kind") == "particles"
     )
     assert particles["mapping"] == {"behaviour.opacity": 100}
+    assert particles["props"]["appearance.amount"] == 120
+    assert particles["props"]["appearance.particleImage"] == (
+        "/media/particles/circle_05_alpha.webp"
+    )
+    assert particles["props"]["appearance.color"] in {"#7C3AED", "#00E5FF"}
 
 
 def test_design_asset_reference_becomes_a_planned_asset() -> None:

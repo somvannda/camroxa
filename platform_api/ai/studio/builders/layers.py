@@ -136,6 +136,7 @@ def _node_props(
     layer: DesignLayer,
     *,
     capabilities: dict[str, Any],
+    palette: list[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, float]]:
     props: dict[str, Any] = {}
     mapping: dict[str, float] = {}
@@ -171,6 +172,26 @@ def _node_props(
                 props["behaviour.animate"] = True
             if not parameters or "behaviour.animateSpeed" in parameters:
                 props["behaviour.animateSpeed"] = 0.2
+        if layer.node_kind == "particles":
+            # The particle node has its own colour, count and sprite; without
+            # them "plankton" is a default white particle field.
+            if "appearance.color" in parameters:
+                accents = [color for color in (palette or []) if color]
+                props["appearance.color"] = (
+                    accents[1] if len(accents) > 1 else "#00E5FF"
+                )
+            if "appearance.amount" in parameters:
+                props["appearance.amount"] = 120
+            if "appearance.particleImage" in parameters:
+                props["appearance.particleImage"] = (
+                    "/media/particles/circle_05_alpha.webp"
+                )
+            if "appearance.fadeIn" in parameters:
+                props["appearance.fadeIn"] = True
+            if "appearance.fadeOut" in parameters:
+                props["appearance.fadeOut"] = True
+            if "appearance.constantSize" in parameters:
+                props["appearance.constantSize"] = True
 
     return props, mapping
 
@@ -239,6 +260,7 @@ def attach_layer_commands(
         props, mapping = _node_props(
             layer,
             capabilities=capabilities,
+            palette=design.palette,
         )
         node_command: dict[str, Any] = {
             "id": node_command_id,
