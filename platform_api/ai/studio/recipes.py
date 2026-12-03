@@ -64,13 +64,13 @@ RECIPES: dict[str, Recipe] = {
             "Full-bleed environment, subject centred in the lower half, large "
             "circular spectrum behind it. The default for car/product prompts."
         ),
-        hero=(0.20, 0.34, 0.60, 0.50),
+        hero=(0.21, 0.38, 0.58, 0.48),
         spectrum=SpectrumRecipe(
             type="Circle",
             draw="Line",
             bands=128,
             mirror=True,
-            rect=(0.18, 0.10, 0.64, 0.64),
+            rect=(0.16, 0.08, 0.68, 0.68),
         ),
         effects=("Color correction", "Vignette", "Glow"),
     ),
@@ -149,13 +149,13 @@ RECIPES: dict[str, Recipe] = {
             "Tall subject centred with a large ring behind it, leaving the top "
             "and bottom for titles. Use for 9:16 or character prompts."
         ),
-        hero=(0.18, 0.26, 0.64, 0.58),
+        hero=(0.20, 0.31, 0.60, 0.54),
         spectrum=SpectrumRecipe(
             type="Circle",
             draw="Line",
             bands=128,
             mirror=True,
-            rect=(0.22, 0.10, 0.56, 0.56),
+            rect=(0.20, 0.08, 0.60, 0.60),
         ),
         effects=("Color correction", "Vignette", "Glow"),
     ),
@@ -185,21 +185,39 @@ def _rect(values: tuple[float, float, float, float]) -> Any:
     return NormalizedRect(x=x, y=y, width=width, height=height)
 
 
-def _is_accent(value: str) -> bool:
+def _rgb(value: str) -> tuple[int, int, int] | None:
     text = str(value or "").strip().lstrip("#")
     if len(text) != 6:
-        return False
+        return None
     try:
-        red, green, blue = (int(text[index : index + 2], 16) / 255 for index in (0, 2, 4))
+        return tuple(int(text[index : index + 2], 16) for index in (0, 2, 4))  # type: ignore[return-value]
     except ValueError:
+        return None
+
+
+def _is_accent(value: str) -> bool:
+    rgb = _rgb(value)
+    if rgb is None:
         return False
+    red, green, blue = (channel / 255 for channel in rgb)
     luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
     return 0.12 <= luminance <= 0.92
 
 
+def _accent_score(color: str) -> int:
+    rgb = _rgb(color)
+    if rgb is None:
+        return 0
+    red, green, blue = rgb
+    return red + blue - 2 * green
+
+
 def _accent_colors(design: "CompositionDesign") -> list[str]:
     accents = [color for color in design.palette if _is_accent(color)]
-    return accents[:2] or ["#00E5FF", "#7C3AED"]
+    # Put magenta/violet ahead of cyan/blue: generated visualizer backgrounds
+    # are usually cyan-heavy, and a cyan ring disappears into them.
+    accents.sort(key=_accent_score, reverse=True)
+    return accents[:2] or ["#FF2BD6", "#00E5FF"]
 
 
 def apply_recipe(design: "CompositionDesign") -> "CompositionDesign":

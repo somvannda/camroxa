@@ -508,6 +508,24 @@ try {
   );
   assert(reportButton, "Build JSON action was not shown");
 
+  const copyable = await page.evaluate(() => {
+    const node = document.querySelector(".ai-message-body");
+    if (!node) return null;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return {
+      text: selection?.toString().slice(0, 40) ?? "",
+      userSelect: getComputedStyle(node).userSelect,
+    };
+  });
+  assert(
+    copyable && copyable.userSelect === "text" && copyable.text.length > 0,
+    "AI messages are not selectable",
+  );
+
   await page.click('#rail [data-panel="media"]');
   await page.waitForTimeout(100);
   const media = await page.evaluate(() => ({

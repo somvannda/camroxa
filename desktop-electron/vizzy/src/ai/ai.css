@@ -222,6 +222,14 @@
   flex-direction: column;
   gap: 8px;
   scrollbar-width: thin;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#ai-panel .ai-message-body {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
 }
 
 #ai-panel .ai-transcript::-webkit-scrollbar {
