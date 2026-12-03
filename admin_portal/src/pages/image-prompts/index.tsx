@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Download,
   Edit3,
   FileJson,
@@ -41,6 +42,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -56,9 +65,38 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const PROMPT_MAX_CHARS = 20000;
+
+function comparePromptStyles(a: ImagePromptStyleRecord, b: ImagePromptStyleRecord): number {
+  if (a.kind !== b.kind) return a.kind === 'background' ? -1 : 1;
+  const byOrder = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+  if (byOrder !== 0) return byOrder;
+  return a.name.localeCompare(b.name);
+}
+
+function csvCell(value: string | number | boolean | null): string {
+  return `"${String(value ?? '').replace(/"/g, '""')}"`;
+}
+
+function downloadTextFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function exportTimestamp(): string {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+}
 
 type FormState = {
   kind: ImagePromptKind;
@@ -113,6 +151,7 @@ export default function ImagePromptsPage() {
   const [deleteAllKind, setDeleteAllKind] = useState<ImagePromptKind | null>(null);
 
   const allItems = promptsQuery.data?.items ?? [];
+  const sortedAllItems = useMemo(() => [...allItems].sort(comparePromptStyles), [allItems]);
   const items = useMemo(
     () =>
       allItems
@@ -262,17 +301,183 @@ export default function ImagePromptsPage() {
     }
   };
 
+  const exportSummary = () => {
+    const background = sortedAllItems.filter((item) => item.kind === 'background').length;
+    const thumbnail = sortedAllItems.filter((item) => item.kind === 'thumbnail').length;
+    return `${background} background · ${thumbnail} thumbnail`;
+  };
+
+  const notifyExported = () => {
+    toast({
+      title: `Exported ${sortedAllItems.length} prompt styles`,
+      description: exportSummary(),
+    });
+  };
+
+  const handleExportCsv = () => {
+    if (sortedAllItems.length === 0) {
+      toast({ title: 'There are no prompt styles to export', variant: 'destructive' });
+      return;
+    }
+    const backgrounds = sortedAllItems.filter((item) => item.kind === 'background');
+    const thumbnails = sortedAllItems.filter((item) => item.kind === 'thumbnail');
+    const rowCount = Math.max(backgrounds.length, thumbnails.length);
+    const rows = Array.from({ length: rowCount }, (_, index) =>
+      [
+        String(index + 1),
+        backgrounds[index]?.prompt_text ?? '',
+        thumbnails[index]?.prompt_text ?? '',
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    downloadTextFile(
+      `camxora-image-prompts-${exportTimestamp()}.csv`,
+      `\ufeff${[['#', 'background', 'thumbnail'].map(csvCell).join(','), ...rows].join('\r\n')}`,
+      'text/csv;charset=utf-8',
+    );
+    notifyExported();
+  };
+
+  const handleExportJson = () => {
+    if (sortedAllItems.length === 0) {
+      toast({ title: 'There are no prompt styles to export', variant: 'destructive' });
+      return;
+    }
+    const payload = {
+      exported_at: new Date().toISOString(),
+      counts: {
+        background: sortedAllItems.filter((item) => item.kind === 'background').length,
+        thumbnail: sortedAllItems.filter((item) => item.kind === 'thumbnail').length,
+      },
+      prompts: sortedAllItems.map((record) => ({
+        kind: record.kind,
+        name: record.name,
+        prompt_text: record.prompt_text,
+        text_template: record.text_template,
+        is_active: record.is_active,
+        sort_order: record.sort_order,
+        notes: record.notes,
+      })),
+    };
+    downloadTextFile(
+      `camxora-image-prompts-${exportTimestamp()}.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json;charset=utf-8',
+    );
+    notifyExported();
+  };
+
+  const renderFormFields = () => (
+    <div className="grid gap-4">
+      <div className="grid gap-2">
+        <Label>Name</Label>
+        <Input
+          value={form.name}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, name: event.target.value }))
+          }
+          placeholder="e.g. Neon Night Drive"
+        />
+      </div>
+
+      <div className="grid gap-2">
+        <div className="flex items-center justify-between">
+          <Label>{form.kind === 'background' ? 'Background prompt' : 'Thumbnail prompt'}</Label>
+          <span className="text-xs text-slate-400">
+            {form.prompt_text.length}/{PROMPT_MAX_CHARS}
+          </span>
+        </div>
+        <Textarea
+          value={form.prompt_text}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, prompt_text: event.target.value }))
+          }
+          placeholder={
+            form.kind === 'background'
+              ? 'Describe the background art direction. Do not ask for text…'
+              : 'Describe the thumbnail art direction or typography style…'
+          }
+          className="min-h-[150px]"
+        />
+        <p className="text-xs text-slate-400">
+          {form.kind === 'background'
+            ? 'Background prompts must not ask for text.'
+            : 'Thumbnail prompts may describe the artwork; use the text template below for typography.'}
+        </p>
+      </div>
+
+      {form.kind === 'thumbnail' ? (
+        <div className="grid gap-2">
+          <Label>Text template (optional)</Label>
+          <Input
+            value={form.text_template}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, text_template: event.target.value }))
+            }
+            placeholder="{album} or NEW DROP"
+          />
+          <p className="text-xs text-slate-400">
+            Tokens: {'{title}'}, {'{album}'}, {'{channel}'}. Empty uses the song title.
+          </p>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label>Status</Label>
+          <Select
+            value={form.is_active ? 'active' : 'inactive'}
+            onValueChange={(value) =>
+              setForm((current) => ({ ...current, is_active: value === 'active' }))
+            }
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="inactive">Inactive</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2">
+          <Label>Sort order</Label>
+          <Input
+            inputMode="numeric"
+            type="number"
+            value={form.sort_order}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, sort_order: event.target.value }))
+            }
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-2">
+        <Label>Notes (optional)</Label>
+        <Textarea
+          value={form.notes}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, notes: event.target.value }))
+          }
+          className="min-h-[70px]"
+        />
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-6 p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-slate-100">Image Prompts</h1>
           <p className="text-sm text-slate-400">
             Curate prompt styles for desktop image generation. Each channel picks a different
             active style from the library when the desktop user selects Admin prompt library.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap xl:shrink-0">
           <Button
             variant="outline"
             onClick={() => promptsQuery.refetch()}
@@ -285,6 +490,37 @@ export default function ImagePromptsPage() {
             <Upload className="h-4 w-4" />
             Import CSV / XLS / JSON
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" disabled={allItems.length === 0}>
+                <Download className="h-4 w-4" />
+                Export all
+                <ChevronDown className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuLabel>
+                Export {allItems.length} prompt {allItems.length === 1 ? 'style' : 'styles'}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={handleExportCsv}>
+                <FileSpreadsheet className="h-4 w-4" />
+                <div className="grid">
+                  <span>Export CSV</span>
+                  <span className="text-xs text-slate-400">
+                    Import-ready, both kinds
+                  </span>
+                </div>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={handleExportJson}>
+                <FileJson className="h-4 w-4" />
+                <div className="grid">
+                  <span>Export JSON</span>
+                  <span className="text-xs text-slate-400">Full backup with names & status</span>
+                </div>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
             New Prompt
@@ -425,112 +661,23 @@ export default function ImagePromptsPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label>Kind</Label>
-                <Select
-                  value={form.kind}
-                  onValueChange={(value) =>
-                    setForm((current) => ({ ...current, kind: value as ImagePromptKind }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="background">Background</SelectItem>
-                    <SelectItem value="thumbnail">Thumbnail</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label>Name</Label>
-                <Input
-                  value={form.name}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, name: event.target.value }))
-                  }
-                  placeholder="e.g. Neon Night Drive"
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between">
-                <Label>Prompt text</Label>
-                <span className="text-xs text-slate-400">
-                  {form.prompt_text.length}/{PROMPT_MAX_CHARS}
-                </span>
-              </div>
-              <Textarea
-                value={form.prompt_text}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, prompt_text: event.target.value }))
-                }
-                placeholder="Describe the art direction or typography style…"
-                className="min-h-[150px]"
-              />
-            </div>
-
-            {form.kind === 'thumbnail' ? (
-              <div className="grid gap-2">
-                <Label>Text template (optional)</Label>
-                <Input
-                  value={form.text_template}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, text_template: event.target.value }))
-                  }
-                  placeholder="{album} or NEW DROP"
-                />
-                <p className="text-xs text-slate-400">
-                  Tokens: {'{title}'}, {'{album}'}, {'{channel}'}. Empty uses the song title.
-                </p>
-              </div>
-            ) : null}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label>Status</Label>
-                <Select
-                  value={form.is_active ? 'active' : 'inactive'}
-                  onValueChange={(value) =>
-                    setForm((current) => ({ ...current, is_active: value === 'active' }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label>Sort order</Label>
-                <Input
-                  inputMode="numeric"
-                  type="number"
-                  value={form.sort_order}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, sort_order: event.target.value }))
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-2">
-              <Label>Notes (optional)</Label>
-              <Textarea
-                value={form.notes}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, notes: event.target.value }))
-                }
-                className="min-h-[70px]"
-              />
-            </div>
-          </div>
+          <Tabs
+            value={form.kind}
+            onValueChange={(value) =>
+              setForm((current) => ({ ...current, kind: value as ImagePromptKind }))
+            }
+          >
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="background">Background</TabsTrigger>
+              <TabsTrigger value="thumbnail">Thumbnail</TabsTrigger>
+            </TabsList>
+            <TabsContent value="background" className="mt-4">
+              {renderFormFields()}
+            </TabsContent>
+            <TabsContent value="thumbnail" className="mt-4">
+              {renderFormFields()}
+            </TabsContent>
+          </Tabs>
 
           <DialogFooter>
             <Button variant="outline" onClick={closeDialog} disabled={isSubmitting}>
