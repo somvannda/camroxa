@@ -247,8 +247,8 @@ export const config = {
      * the default.
      */
     renewalWindowDays: (() => {
-      const days = Number(process.env.SUNO_RENEWAL_WINDOW_DAYS ?? 2);
-      return Number.isFinite(days) ? Math.max(0, days) : 2;
+      const days = Number(process.env.SUNO_RENEWAL_WINDOW_DAYS ?? 5);
+      return Number.isFinite(days) ? Math.max(0, days) : 5;
     })(),
   },
   /**
