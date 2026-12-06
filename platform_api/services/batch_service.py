@@ -5187,6 +5187,12 @@ class BatchService:
                     song.lyrics = resolved_lyrics
                     song.album = resolved_album
 
+        # ``update_song_draft`` writes status='draft_ready'. Now that Suno's
+        # title/lyrics are copied, re-assert the terminal success status so the
+        # callback cannot leave a finished song (and its batch) stuck at
+        # processing forever.
+        await self.update_song_to_suno_success(song_id)
+
         draft_log.log_suno_callback_succeeded(
             batch_id=str(batch_id),
             song_number=song.batch_index + 1,
