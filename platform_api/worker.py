@@ -417,6 +417,7 @@ async def _handle_job(job: Any) -> None:
 
     if job.job_type == JOB_EXECUTE_BATCH:
         await _handle_execute_batch(job, payload)
+        return
     elif job.job_type == JOB_EXECUTE_SIMPLE_BATCH:
         await _handle_execute_simple_batch(job, payload)
         return

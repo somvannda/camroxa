@@ -1004,6 +1004,79 @@ async def test_on_suno_task_completed_skips_image_jobs_when_auto_image_is_disabl
 
 
 @pytest.mark.asyncio
+async def test_on_suno_task_completed_keeps_success_after_copying_suno_metadata(
+    batch_repo: AsyncMock,
+    credit_service: AsyncMock,
+    pricing_service: AsyncMock,
+    generation_service: AsyncMock,
+    profile_repo: AsyncMock,
+    ai_routing_service: AsyncMock,
+    prompt_service: AsyncMock,
+    settings_service: AsyncMock,
+) -> None:
+    """Copying Suno's title/lyrics must not reset a finished song to draft_ready.
+
+    ``update_song_draft`` writes status='draft_ready'. When it runs after the
+    success callback, the song (and therefore its batch) regressed to processing
+    with no queued work left to finish it.
+    """
+    song_id = uuid4()
+    batch_id = uuid4()
+    batch_repo.get_batch_by_id = AsyncMock(
+        return_value=SimpleNamespace(
+            id=batch_id, auto_gen_image=False, auto_gsuno=True, ok_album="Album"
+        )
+    )
+    batch_repo.get_songs_by_batch = AsyncMock(
+        return_value=[
+            SimpleNamespace(
+                id=song_id,
+                batch_index=0,
+                title="",
+                lyrics="",
+                album="",
+            )
+        ]
+    )
+    batch_repo.get_latest_suno_task_for_song = AsyncMock(
+        return_value=SimpleNamespace(title="Suno Title", lyrics="Suno lyrics")
+    )
+    batch_repo.update_song_status = AsyncMock()
+    batch_repo.update_song_draft = AsyncMock()
+    batch_repo.update_batch_status = AsyncMock()
+    batch_repo.create_image_jobs = AsyncMock()
+    batch_repo.get_batch_status_counters = AsyncMock(
+        return_value={
+            "total_songs": 1,
+            "drafts_completed": 1,
+            "drafts_failed": 0,
+            "suno_submitted": 1,
+            "suno_completed": 1,
+            "suno_failed": 0,
+            "audio_downloaded": 0,
+            "images_completed": 0,
+        }
+    )
+
+    service = make_service(
+        batch_repo,
+        credit_service,
+        pricing_service,
+        generation_service,
+        profile_repo,
+        ai_routing_service,
+        prompt_service,
+        settings_service,
+    )
+
+    await service.on_suno_task_completed(song_id=song_id, batch_id=batch_id)
+
+    batch_repo.update_song_draft.assert_awaited_once()
+    last_status = batch_repo.update_song_status.await_args_list[-1]
+    assert last_status.args == (song_id, "suno_success")
+
+
+@pytest.mark.asyncio
 async def test_orchestrate_drafts_resolves_hidden_prompt_content_from_song_ids(
     batch_repo: AsyncMock,
     credit_service: AsyncMock,

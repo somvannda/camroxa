@@ -72,3 +72,34 @@ def test_job_timeout_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> Non
     assert _job_timeout_seconds() == 1800.0
     monkeypatch.setenv("CAMXORA_WORKER_JOB_TIMEOUT_SECONDS", "0")
     assert _job_timeout_seconds() == 0.0
+
+
+@pytest.mark.asyncio
+async def test_execute_batch_dispatch_returns_after_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: execute_batch fanned out, then fell through to raise.
+
+    Commit 9139d9a2 inserted the execute_simple_batch ``elif`` between the
+    execute_batch handler and its ``return``. Every template batch then failed
+    with ``Unsupported job_type: execute_batch`` after doing its work and was
+    retried five times, duplicating the fan-out.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import platform_api.worker as worker
+
+    handler = AsyncMock()
+    monkeypatch.setattr(worker, "_handle_execute_batch", handler)
+    job = SimpleNamespace(
+        id="job-1",
+        job_type="execute_batch",
+        payload={},
+        batch_id=None,
+        user_id=None,
+    )
+
+    await worker._handle_job(job)
+
+    handler.assert_awaited_once()
