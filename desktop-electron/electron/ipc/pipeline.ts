@@ -94,6 +94,14 @@ const deleteExternalSchema = z
   .strict();
 const revealSchema = z.object({ path: z.string().min(1).max(4096) }).strict();
 const mergeSchema = z.object({ batchId: z.string().min(1).max(500) }).strict();
+const renderRowSchema = z
+  .object({
+    batchId: z.string().min(1).max(120),
+    profileId: z.string().min(1).max(120),
+    role: z.string().min(1).max(20),
+    branch: branchSchema.optional(),
+  })
+  .strict();
 
 function removeQuietly(filePath: string): void {
   try {
@@ -392,8 +400,27 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     return ok(result);
   });
 
-  ipcMain.handle("pipeline:start", (event) => {
+  ipcMain.handle("pipeline:render-row", async (event, payload: unknown) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
+    let input: z.infer<typeof renderRowSchema>;
+    try {
+      input = renderRowSchema.parse(payload);
+    } catch {
+      return fail("INVALID_REQUEST", "The render request is not valid.");
+    }
+    try {
+      const result = await autoVideo.renderRow(input);
+      notify();
+      return ok(result);
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+      logger.error("pipeline render row failed", { batchId: input.batchId, error: lastError });
+      notify();
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("pipeline:start", (event) => {    if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     if (runner.isRunning()) return ok({ started: false, running: true });
     const queued = listQueue(store).filter((job) => job.status === "queued");
     if (queued.length === 0) {

@@ -25,6 +25,7 @@ import { listVideoTemplates } from "./video-templates";
 import {
   selectAutoVideoCandidate,
   type AutoVideoBranch,
+  type AutoVideoCandidate,
   type AutoVideoHistoryBatch,
   type AutoVideoProfile,
   type AutoVideoProgressRow,
@@ -34,6 +35,9 @@ import type { Store } from "./database";
 import type {
   PipelineAutoStatus,
   PipelineBranch,
+  PipelineEnqueueResult,
+  PipelineRenderRowRequest,
+  PipelineRenderRowResult,
 } from "../shared/types";
 
 const DEFAULT_INTERVAL_MS = 12_000;
@@ -227,46 +231,8 @@ export class AutoVideoCoordinator {
         return;
       }
 
-      const outputDir =
-        sunoRoot && !path.isAbsolute(candidate.outputDir)
-          ? path.resolve(sunoRoot, candidate.outputDir)
-          : candidate.outputDir;
-      const result = enqueuePipelineRequest({
-        store: this.deps.store,
-        templatesRoot: this.deps.templatesRoot,
-        request: {
-          batchId: candidate.pipelineBatchId,
-          outputDir,
-          merge: candidate.merge,
-          mergeName: candidate.mergeName,
-          jobs: candidate.jobs.map((job) => ({
-            ...job,
-            audioDir: path.isAbsolute(job.audioDir)
-              ? job.audioDir
-              : path.resolve(sunoRoot || outputDir, job.audioDir),
-          })),
-        },
-      });
-
-      if (result.created > 0) {
-        this.lastSkip = "";
-        this.log("info", "auto-video enqueued", {
-          batchId: candidate.pipelineBatchId,
-          branch: candidate.branch,
-          renders: result.created,
-          templateId: candidate.templateId,
-        });
-        this.setStatus(
-          "queued",
-          `Queued ${result.created} ${candidate.branch === "reel" ? "reel" : "16:9"} render${
-            result.created === 1 ? "" : "s"
-          }.`,
-          { batchId: candidate.pipelineBatchId, branch: candidate.branch },
-        );
-        this.deps.onChanged?.();
-        this.deps.startRunner();
-        return;
-      }
+      const result = this.enqueueCandidate(candidate, sunoRoot);
+      if (result.created > 0) return;
 
       const reason = result.message ?? "Nothing was queued.";
       this.setStatus("waiting", reason);
@@ -288,6 +254,143 @@ export class AutoVideoCoordinator {
     } finally {
       this.polling = false;
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Render one Progress row on demand.
+   *
+   * The background tick deliberately only advances the newest run date. A user
+   * who selects an older, finished run must still be able to render it, so this
+   * bypasses that guard but keeps every other readiness check (local audio,
+   * local background, saved template, queue dedupe).
+   */
+  async renderRow(input: PipelineRenderRowRequest): Promise<PipelineRenderRowResult> {
+    const batchId = clean(input.batchId);
+    const profileId = clean(input.profileId);
+    const role = clean(input.role).toUpperCase();
+    if (!batchId || !profileId || !role) {
+      throw new Error("Choose a run with a batch, channel profile and role.");
+    }
+
+    const settings = await this.settings();
+    const branches: AutoVideoBranch[] = [];
+    if (input.branch) {
+      branches.push(input.branch);
+    } else {
+      if (settings.long) branches.push("long");
+      if (settings.reel) branches.push("reel");
+    }
+    // An explicit row action is user intent: render 16:9 even when the
+    // automatic switch is off. Reel still needs its own template/background.
+    if (branches.length === 0) branches.push("long");
+    const branchSettings: AutoVideoSwitches = {
+      long: branches.includes("long"),
+      reel: branches.includes("reel"),
+      merge: settings.merge,
+    };
+
+    const [progress, history, profiles, templates] = await Promise.all([
+      this.request({ method: "GET", path: "/progress", query: { limit: 100 } }),
+      this.request({ method: "GET", path: "/music/history", query: { limit: 100 } }),
+      this.profiles(),
+      this.templates(),
+    ]);
+    const rawRows = asArray<AutoVideoProgressRow>(progress.data).filter(
+      (row) => row && typeof row === "object" && row.meta && typeof row.meta === "object",
+    );
+    const sunoRoot = this.sunoOutputDir();
+    const rows =
+      sunoRoot === ""
+        ? rawRows
+        : rawRows.map((row) => {
+            const runDir = clean(row.meta.run_dir);
+            if (!runDir || path.isAbsolute(runDir)) return row;
+            return { ...row, meta: { ...row.meta, run_dir: path.resolve(sunoRoot, runDir) } };
+          });
+    const row = rows.find(
+      (candidate) =>
+        clean(candidate.meta.batch_id) === batchId &&
+        clean(candidate.meta.profile_id) === profileId &&
+        clean(candidate.meta.role).toUpperCase() === role,
+    );
+    if (!row) {
+      throw new Error("This run is not in Progress yet. Refresh Progress and try again.");
+    }
+
+    const historyBatches = asArray<AutoVideoHistoryBatch>(history.data);
+    await this.syncRunImages([row], branchSettings).catch(() => 0);
+    const candidate = selectAutoVideoCandidate({
+      settings: branchSettings,
+      rows: [row],
+      batches: historyBatches,
+      profiles,
+      templates,
+      localJobs: listQueue(this.deps.store),
+      resolveBackground: (target, targetBranch) => this.resolveBackground(target, targetBranch),
+    });
+    if (!candidate) {
+      return {
+        batchId: "",
+        created: 0,
+        skipped: 0,
+        duplicates: 0,
+        skippedDetails: [],
+        started: false,
+        branch: null,
+        message:
+          "This run has no renderable branch (missing audio, background, template, or it is already queued/done).",
+      };
+    }
+
+    return { ...this.enqueueCandidate(candidate, sunoRoot), branch: candidate.branch };
+  }
+
+  private enqueueCandidate(
+    candidate: AutoVideoCandidate,
+    sunoRoot: string,
+  ): PipelineEnqueueResult {
+    const outputDir =
+      sunoRoot && !path.isAbsolute(candidate.outputDir)
+        ? path.resolve(sunoRoot, candidate.outputDir)
+        : candidate.outputDir;
+    const result = enqueuePipelineRequest({
+      store: this.deps.store,
+      templatesRoot: this.deps.templatesRoot,
+      request: {
+        batchId: candidate.pipelineBatchId,
+        outputDir,
+        merge: candidate.merge,
+        mergeName: candidate.mergeName,
+        jobs: candidate.jobs.map((job) => ({
+          ...job,
+          audioDir: path.isAbsolute(job.audioDir)
+            ? job.audioDir
+            : path.resolve(sunoRoot || outputDir, job.audioDir),
+        })),
+      },
+    });
+
+    if (result.created > 0) {
+      this.lastSkip = "";
+      this.log("info", "auto-video enqueued", {
+        batchId: candidate.pipelineBatchId,
+        branch: candidate.branch,
+        renders: result.created,
+        templateId: candidate.templateId,
+      });
+      this.setStatus(
+        "queued",
+        `Queued ${result.created} ${candidate.branch === "reel" ? "reel" : "16:9"} render${
+          result.created === 1 ? "" : "s"
+        }.`,
+        { batchId: candidate.pipelineBatchId, branch: candidate.branch },
+      );
+      this.deps.onChanged?.();
+      this.deps.startRunner();
+    }
+    return result;
   }
 
   /* ------------------------------------------------------------------ */

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PipelineSnapshot } from "../../../electron/shared/types";
+import type {
+  PipelineRenderRowRequest,
+  PipelineRenderRowResult,
+  PipelineSnapshot,
+} from "../../../electron/shared/types";
 
 export interface VideoPipelineHandle {
   snapshot: PipelineSnapshot | null;
@@ -10,6 +14,8 @@ export interface VideoPipelineHandle {
   cancel: () => Promise<boolean>;
   start: () => Promise<boolean>;
   retry: (batchId?: string) => Promise<boolean>;
+  /** Render one Progress row on demand (older runs included). */
+  renderRow: (request: PipelineRenderRowRequest) => Promise<PipelineRenderRowResult>;
   /** Explicit album merge; resolves with the output path. */
   merge: (batchId: string) => Promise<string>;
   force: (request: {
@@ -171,9 +177,24 @@ export function useVideoPipeline(): VideoPipelineHandle {
     [act],
   );
 
-  const merge = useCallback(
-    async (batchId: string) => {
+  const renderRow = useCallback(
+    async (request: PipelineRenderRowRequest): Promise<PipelineRenderRowResult> => {
       setBusy(true);
+      try {
+        const response = await window.camxora.pipeline.renderRow(request);
+        if (!response.ok) throw new Error(response.error.message);
+        setError(null);
+        return response.data;
+      } finally {
+        if (mounted.current) setBusy(false);
+        await refresh();
+      }
+    },
+    [refresh],
+  );
+
+  const merge = useCallback(
+    async (batchId: string) => {      setBusy(true);
       try {
         const response = await window.camxora.pipeline.merge(batchId);
         if (!response.ok) throw new Error(response.error.message);
@@ -257,6 +278,7 @@ export function useVideoPipeline(): VideoPipelineHandle {
     cancel,
     start,
     retry,
+    renderRow,
     merge,
     force,
     deleteExternal,
