@@ -65,6 +65,7 @@ interface ProgressTableProps {
   onPipelineMerge?: (batchId: string) => void;
   onPipelineRetry?: (batchId: string) => void;
   onPipelineStart?: () => void;
+  onPipelineRenderRow?: (row: ProgressRow) => void;
   onPipelineForce?: (request: {
     mode: "force" | "repair" | "single";
     batchId?: string;
@@ -394,6 +395,7 @@ export function ProgressTable({
   onPipelineMerge,
   onPipelineRetry,
   onPipelineStart,
+  onPipelineRenderRow,
   onPipelineForce,
   onRetryDrafts,
   onRetrySuno,
@@ -662,6 +664,13 @@ export function ProgressTable({
             >
               <Icon name="fa-stop" size={11} className="mr-2" />
               Cancel video render
+            </ContextItem>
+            <ContextItem
+              disabled={!onPipelineRenderRow || !menu.row.meta.batch_id || !menu.row.meta.profile_id}
+              onClick={() => run(() => onPipelineRenderRow?.(menu.row))}
+            >
+              <Icon name="fa-play" size={11} className="mr-2" />
+              Render this batch
             </ContextItem>
             <ContextItem
               disabled={!onPipelineStart}

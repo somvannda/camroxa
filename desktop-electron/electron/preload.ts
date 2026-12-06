@@ -103,6 +103,7 @@ const bridge = {
   pipeline: {
     list: () => invoke("pipeline:list"),
     enqueue: (request: unknown) => invoke("pipeline:enqueue", request),
+    renderRow: (request: unknown) => invoke("pipeline:render-row", request),
     start: () => invoke("pipeline:start"),
     cancel: () => invoke("pipeline:cancel"),
     retry: (batchId?: string) => invoke("pipeline:retry", batchId ? { batchId } : {}),

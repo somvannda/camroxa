@@ -187,6 +187,140 @@ describe("AutoVideoCoordinator", () => {
     store.close();
   });
 
+  it("renders a selected older run on demand, bypassing the newest-run guard", async () => {
+    const root = tempRoot();
+    const templatesRoot = path.join(root, "templates");
+    const runDir = path.join(root, "run-old");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, "1. First Light.mp3"), Buffer.from("audio"));
+    fs.writeFileSync(path.join(runDir, "background-16x9.png"), Buffer.from("png"));
+
+    saveVideoTemplate({
+      root: templatesRoot,
+      name: "Long",
+      snapshotJson: snapshot(1920, 1080),
+      kind: "long",
+      id: "long-1",
+    });
+
+    const store = createDatabase(":memory:");
+    let started = 0;
+    const coordinator = new AutoVideoCoordinator({
+      store,
+      templatesRoot,
+      isRunnerRunning: () => false,
+      startRunner: () => {
+        started += 1;
+      },
+      log: () => {},
+      hasSession: () => true,
+      request: async (request) => {
+        switch (request.path) {
+          case "/settings":
+            return response({
+              autoVideoAfterSuno: true,
+              autoReelAfterVideo: false,
+              autoMergeAfterVideo: true,
+            });
+          case "/profiles":
+            return response([
+              {
+                id: "p1",
+                name: "Night Shift",
+                video_template_id: "long-1",
+              },
+            ]);
+          case "/progress":
+            return response({
+              rows: [
+                {
+                  batch: "b-new",
+                  run_date: "2026-11-21",
+                  meta: {
+                    batch_id: "b-new",
+                    profile_id: "p1",
+                    role: "OK",
+                    run_dir: path.join(root, "run-new"),
+                    expected: 1,
+                    saved: 1,
+                    download_pending: 0,
+                    download_ready: 1,
+                  },
+                },
+                {
+                  batch: "b-old",
+                  run_date: "2026-11-20",
+                  meta: {
+                    batch_id: "b-old",
+                    profile_id: "p1",
+                    role: "OK",
+                    run_dir: runDir,
+                    background_16x9_path: path.join(runDir, "background-16x9.png"),
+                    expected: 1,
+                    saved: 1,
+                    download_pending: 0,
+                    download_ready: 1,
+                  },
+                },
+              ],
+            });
+          case "/music/history":
+            return response({
+              batches: [
+                {
+                  batch_id: "b-old",
+                  ok_album: "Night Album",
+                  songs: [
+                    {
+                      title: "First Light",
+                      album: "Night Album",
+                      output_dir_ok: runDir,
+                      downloaded_ok: true,
+                    },
+                  ],
+                },
+              ],
+            });
+          case "/image-jobs":
+            return response({ items: [] });
+          default:
+            throw new Error(`Unexpected request ${request.path}`);
+        }
+      },
+    });
+
+    // The background poll only advances the newest run date, so the older run
+    // stays untouched.
+    coordinator.start({ immediate: false });
+    await coordinator.tick();
+    coordinator.stop();
+    expect(listQueue(store)).toHaveLength(0);
+
+    // The explicit row action must still render it.
+    const result = await coordinator.renderRow({
+      batchId: "b-old",
+      profileId: "p1",
+      role: "OK",
+    });
+    expect(result.created).toBe(1);
+    expect(result.branch).toBe("long");
+    expect(started).toBe(1);
+
+    const jobs = listQueue(store);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      batchId: "b-old:long:p1:OK",
+      branch: "long",
+      templateId: "long-1",
+      title: "First Light",
+      album: "Night Album",
+      backgroundPath: path.join(runDir, "background-16x9.png"),
+      merge: true,
+      status: "queued",
+    });
+    store.close();
+  });
+
   it("stays idle when no video checkbox is enabled", async () => {
     const root = tempRoot();
     const store = createDatabase(":memory:");

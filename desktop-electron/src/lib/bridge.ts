@@ -14,6 +14,8 @@ import type {
   PipelineChangedEvent,
   PipelineEnqueueRequest,
   PipelineEnqueueResult,
+  PipelineRenderRowRequest,
+  PipelineRenderRowResult,
   PipelineSnapshot,
   SavedAccount,
   TemplateChangedEvent,
@@ -161,6 +163,10 @@ export interface CamxoraBridge {
   pipeline: {
     list(): Promise<IpcResult<PipelineSnapshot>>;
     enqueue(request: PipelineEnqueueRequest): Promise<IpcResult<PipelineEnqueueResult>>;
+    /** Render one Progress row, including a previous day's run. */
+    renderRow(
+      request: PipelineRenderRowRequest,
+    ): Promise<IpcResult<PipelineRenderRowResult>>;
     start(): Promise<IpcResult<{ started: boolean; running: boolean }>>;
     cancel(): Promise<IpcResult<{ cancelled: boolean; batchIds: string[] }>>;
     retry(batchId?: string): Promise<IpcResult<{ enqueued: number; started: boolean }>>;

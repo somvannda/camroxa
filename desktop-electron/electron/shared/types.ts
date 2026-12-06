@@ -578,6 +578,19 @@ export interface PipelineEnqueueResult {
   message: string | null;
 }
 
+/** One Progress row the user asked to render on demand. */
+export interface PipelineRenderRowRequest {
+  batchId: string;
+  profileId: string;
+  role: string;
+  /** Omit to render every branch enabled in Settings. */
+  branch?: PipelineBranch;
+}
+
+export interface PipelineRenderRowResult extends PipelineEnqueueResult {
+  branch: PipelineBranch | null;
+}
+
 /** `pipeline:changed` payload (main → shell). The shell re-reads the snapshot. */
 export interface PipelineChangedEvent {
   batchId: string;

@@ -524,6 +524,40 @@ export function ProgressPage() {
               onPipelineStart={() => {
                 void pipeline.start();
               }}
+              onPipelineRenderRow={(row) => {
+                const batchId = String(row.meta.batch_id ?? "").trim();
+                const profileId = String(row.meta.profile_id ?? "").trim();
+                const role = String(row.meta.role ?? "").trim() || "OK";
+                if (!batchId || !profileId) {
+                  setNotice({
+                    tone: "danger",
+                    text: "This run is missing its batch or channel profile.",
+                  });
+                  return;
+                }
+                void pipeline
+                  .renderRow({ batchId, profileId, role })
+                  .then((result) => {
+                    setNotice({
+                      tone: result.created > 0 ? "success" : "warning",
+                      text:
+                        result.created > 0
+                          ? `Queued ${result.created} ${
+                              result.branch === "reel" ? "reel" : "16:9"
+                            } render${result.created === 1 ? "" : "s"}.`
+                          : result.message ?? "Nothing was ready to render.",
+                    });
+                  })
+                  .catch((cause: unknown) => {
+                    setNotice({
+                      tone: "danger",
+                      text:
+                        cause instanceof Error
+                          ? cause.message
+                          : "Unable to start the render.",
+                    });
+                  });
+              }}
               onPipelineForce={(request) => {
                 void pipeline.force(request);
               }}
