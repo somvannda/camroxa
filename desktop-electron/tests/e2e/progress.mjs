@@ -499,9 +499,21 @@ async function successWithManualRecovery() {
 
     // Right-click exposes a small set of groups; operational actions live in
     // the second tier (and track regeneration in the third).
-    await targetRow.click({ button: "right" });
+    const targetBox = await targetRow.boundingBox();
+    await targetRow.click({ button: "right", position: { x: 24, y: 14 } });
     const rowMenu = page.getByTestId("progress-row-menu");
     await rowMenu.waitFor({ timeout: 5_000 });
+    if (targetBox) {
+      const menuBox = await rowMenu.boundingBox();
+      assert(
+        menuBox && Math.abs(menuBox.x - (targetBox.x + 24)) <= 32,
+        `Row menu must open at the right-click x (${menuBox?.x} vs ${targetBox.x + 24})`,
+      );
+      assert(
+        menuBox && Math.abs(menuBox.y - (targetBox.y + 14)) <= 32,
+        `Row menu must open at the right-click y (${menuBox?.y} vs ${targetBox.y + 14})`,
+      );
+    }
     const menuText = await rowMenu.innerText();
     for (const label of ["Run & files", "Fix & retry", "Render & merge", "Copy & publish", "Danger"]) {
       assert(menuText.includes(label), `Row menu missing group "${label}"`);

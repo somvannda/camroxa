@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../components/icon";
 import { Button } from "../../components/button";
@@ -392,6 +400,7 @@ function ContextSubmenu({
 }) {
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<"left" | "right">("right");
+  const [vertical, setVertical] = useState<"down" | "up">("down");
   const anchorRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
 
@@ -422,8 +431,10 @@ function ContextSubmenu({
     cancelClose();
     const rect = anchorRef.current?.getBoundingClientRect();
     if (rect) {
-      // Open into the viewport: flip left when a right-side submenu would clip.
+      // Open into the viewport: flip left when a right-side submenu would clip,
+      // and flip up when the group sits too close to the bottom edge.
       setSide(rect.right + 288 > window.innerWidth ? "left" : "right");
+      setVertical(rect.bottom + 280 > window.innerHeight ? "up" : "down");
     }
     setOpen(true);
   };
@@ -457,9 +468,9 @@ function ContextSubmenu({
         <div
           role="menu"
           aria-label={label}
-          className={`absolute top-0 z-[110] w-[280px] rounded-card border border-border bg-surface-1 p-1 shadow-[0_18px_48px_rgba(0,0,0,.55)] ${
-            side === "left" ? "right-full" : "left-full"
-          }`}
+          className={`absolute z-[110] w-[280px] rounded-card border border-border bg-surface-1 p-1 shadow-[0_18px_48px_rgba(0,0,0,.55)] ${
+            vertical === "up" ? "bottom-0" : "top-0"
+          } ${side === "left" ? "right-full" : "left-full"}`}
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
           onClick={(event) => event.stopPropagation()}
@@ -500,6 +511,10 @@ export function ProgressTable({
   manualFolderFor,
 }: ProgressTableProps) {
   const [menu, setMenu] = useState<RowMenuState | null>(null);
+  const [menuPlacement, setMenuPlacement] = useState<{ left: number; top: number } | null>(
+    null,
+  );
+  const menuRef = useRef<HTMLDivElement>(null);
   const hasUnreportedVideo = rows.some((row) => localVideoState(row).source === "none");
 
   useEffect(() => {
@@ -522,24 +537,39 @@ export function ProgressTable({
     };
   }, [menu]);
 
+  // The menu height changes with the selected row (some groups hide). Measure
+  // the rendered menu and shift it just enough to stay in the viewport, so it
+  // always opens at the cursor instead of jumping onto another row.
+  useLayoutEffect(() => {
+    if (!menu) {
+      setMenuPlacement(null);
+      return;
+    }
+    const element = menuRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(8, Math.min(menu.x, window.innerWidth - rect.width - 8));
+    const top = Math.max(8, Math.min(menu.y, window.innerHeight - rect.height - 8));
+    setMenuPlacement((current) =>
+      current && current.left === left && current.top === top
+        ? current
+        : { left, top },
+    );
+  }, [menu]);
+
   const openMenu = useCallback(
     (event: React.MouseEvent, row: ProgressRow) => {
       event.preventDefault();
       event.stopPropagation();
       onSelect(row);
-      setMenu({
-        x: Math.min(event.clientX, Math.max(8, window.innerWidth - 316)),
-        y: Math.max(
-          8,
-          Math.min(event.clientY, window.innerHeight - Math.min(560, window.innerHeight - 16)),
-        ),
-        row,
-      });
+      setMenuPlacement(null);
+      setMenu({ x: event.clientX, y: event.clientY, row });
     },
     [onSelect],
   );
 
   const openMenuAt = useCallback((x: number, y: number, row: ProgressRow) => {
+    setMenuPlacement(null);
     setMenu({ x, y, row });
   }, []);
 
@@ -678,10 +708,15 @@ export function ProgressTable({
     {menu
       ? createPortal(
           <div
+            ref={menuRef}
             role="menu"
             aria-label="Progress row actions"
             className="fixed z-[100] w-[300px] rounded-card border border-border bg-surface-1 p-1 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
-            style={{ left: menu.x, top: menu.y }}
+            style={{
+              left: menuPlacement?.left ?? menu.x,
+              top: menuPlacement?.top ?? menu.y,
+              visibility: menuPlacement ? "visible" : "hidden",
+            }}
             onClick={(event) => event.stopPropagation()}
             data-testid="progress-row-menu"
           >
