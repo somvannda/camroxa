@@ -1,7 +1,13 @@
 import { Button } from "../../components/button";
 import { Dialog, DialogContent } from "../../components/dialog";
 import type { YoutubeChannelSummary } from "../../../electron/shared/types";
-import { AUTO_UPLOAD_NOTE, confirmationLines, playlistChoices } from "./youtube-upload-format";
+import { classNames } from "../../lib/format";
+import {
+  AUTO_UPLOAD_NOTE,
+  confirmationLines,
+  passportWarnings,
+  playlistChoices,
+} from "./youtube-upload-format";
 import type { UploadConfirmation } from "./use-youtube-upload";
 
 interface YoutubeUploadDialogProps {
@@ -29,6 +35,7 @@ export function YoutubeUploadDialog({
 }: YoutubeUploadDialogProps) {
   const open = Boolean(confirmation);
   const plan = confirmation?.plan ?? null;
+  const passport = plan?.passport ?? null;
   const choices = plan ? playlistChoices(channel, plan.playlistId) : [];
   const lines = plan
     ? confirmationLines({
@@ -60,6 +67,45 @@ export function YoutubeUploadDialog({
             </div>
           ))}
         </dl>
+
+        {passport && passport.tier !== "none" ? (
+          <div
+            className={classNames(
+              "mt-3 rounded-control border px-3 py-2",
+              passport.tier === "fully"
+                ? "border-danger/30 bg-danger-soft"
+                : passport.tier === "partly"
+                  ? "border-warning/30 bg-warning-soft"
+                  : "border-border bg-surface-2",
+            )}
+            data-testid="youtube-upload-passport"
+          >
+            <p
+              className={classNames(
+                "text-caption font-medium",
+                passport.tier === "fully"
+                  ? "text-danger"
+                  : passport.tier === "partly"
+                    ? "text-warning"
+                    : "text-text-secondary",
+              )}
+            >
+              Release Passport: {passport.tierLabel}
+            </p>
+            <p className="mt-0.5 text-caption text-text-secondary">
+              {passport.subscriptionPayoutEligible === false
+                ? "Ad revenue only — this batch is excluded from YouTube Premium / YouTube Music subscription payouts."
+                : passport.subscriptionPayoutEligible === null
+                  ? "Tier not certified. Complete the Release Passport before uploading."
+                  : "Subscription payouts are eligible for this batch."}
+            </p>
+            {passportWarnings(passport).map((message) => (
+              <p key={message} className="mt-1 text-caption text-text-muted">
+                • {message}
+              </p>
+            ))}
+          </div>
+        ) : null}
 
         {choices.length > 1 ? (
           <label className="mt-3 block">

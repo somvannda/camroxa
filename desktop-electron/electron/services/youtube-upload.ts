@@ -53,6 +53,7 @@ import type {
   YoutubeChannelSummary,
   YoutubePlaylistOption,
   YoutubeUploadPlan,
+  YoutubeUploadPassport,
   YoutubeUploadRowQuery,
   YoutubeUploadRowState,
   YoutubeUploadSnapshot,
@@ -219,6 +220,39 @@ export class YoutubeUploadService {
     };
   }
 
+  /** Batch Release Passport; a missing passport must not block planning. */
+  private async passportFor(batchId: string): Promise<YoutubeUploadPassport | null> {
+    try {
+      const response = await this.api({
+        method: "GET",
+        path: `/provenance/batches/${batchId}`,
+      });
+      const data = asRecord(response.data);
+      const rawTier = String(data.tier ?? "unknown");
+      const tier: YoutubeUploadPassport["tier"] =
+        rawTier === "none" || rawTier === "partly" || rawTier === "fully"
+          ? rawTier
+          : "unknown";
+      const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+      return {
+        tier,
+        tierLabel: String(data.tier_label ?? "Unknown"),
+        subscriptionPayoutEligible:
+          tier === "fully" ? false : tier === "unknown" ? null : true,
+        warnings: warnings
+          .map((item) => asRecord(item))
+          .filter((item) => typeof item.message === "string")
+          .map((item) => ({
+            code: String(item.code ?? ""),
+            severity: String(item.severity ?? "info"),
+            message: String(item.message),
+          })),
+      };
+    } catch {
+      return null;
+    }
+  }
+
   /** Metadata for the confirmation dialog; nothing is uploaded here. */
   async plan(row: YoutubeUploadRowQuery): Promise<YoutubeUploadPlan> {
     const context = await this.loadContext();
@@ -236,6 +270,7 @@ export class YoutubeUploadService {
     const metadata = this.metadataFor(resolved.profile, resolved.file);
     const connection = context.connections.get(resolved.profile.id);
     const playlists = await this.playlistsFor(resolved.profile.id);
+    const passport = await this.passportFor(row.batchId);
     return {
       key: row.key,
       profileId: resolved.profile.id,
@@ -252,6 +287,7 @@ export class YoutubeUploadService {
       category: metadata.category,
       madeForKids: metadata.madeForKids,
       containsSyntheticMedia: metadata.containsSyntheticMedia,
+      passport,
     };
   }
 
