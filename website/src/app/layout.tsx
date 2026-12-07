@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     template: "%s | Camxora",
   },
   description:
-    "Camxora replaces ChatGPT + Suno + CapCut hopping with one Windows studio for dual faceless YouTube music channels — lyrics to YouTube-ready video.",
+    "Camxora is the Windows studio for human-led, AI-assisted YouTube music: lyrics, vocals, artwork, video and merge, with a Release Passport that keeps every release payout-eligible.",
   applicationName: "Camxora",
   icons: {
     icon: [
@@ -44,13 +44,13 @@ export const metadata: Metadata = {
     siteName: "Camxora",
     title: "Camxora",
     description:
-      "Dual faceless YouTube channels in one studio — get monetized or 100% plan refund.",
+      "Human-led YouTube music in one studio — dual channels, policy-safe releases, and a Release Passport on every track.",
   },
   twitter: {
     card: "summary_large_image",
     title: "Camxora",
     description:
-      "Dual faceless YouTube channels in one studio — get monetized or 100% plan refund.",
+      "Human-led YouTube music in one studio — dual channels, policy-safe releases, and a Release Passport on every track.",
   },
 };
 
