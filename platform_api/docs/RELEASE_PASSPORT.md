@@ -1,0 +1,128 @@
+# Release Passport
+
+AI provenance and destination eligibility for every generated track.
+
+## Why this exists
+
+On **2026-12-04** YouTube began excluding **Fully Gen AI** tracks from YouTube
+Premium / YouTube Music subscription payouts. Fully AI tracks stay online and can
+still earn ad revenue, but they no longer draw from the subscription pool. On
+**2026-12-09** Tidal starts rejecting and removing wholly AI-generated
+deliveries. Recommendation systems on YouTube, YouTube Music, Spotify and Deezer
+also suppress low-quality AI output.
+
+The distinction that decides the money is the disclosure tier:
+
+| Tier | Meaning (YouTube examples) | Subscription payout |
+|---|---|---|
+| **No Gen AI** | Human audio; Auto-Tune or AI-assisted mastering only | Eligible |
+| **Partly Gen AI** | Human vocals over AI backing; human audio with an AI video; AI-assisted lyrics then a human performance | Eligible |
+| **Fully Gen AI** | Prompt → track, with every creative role AI-generated | **Excluded** (ads only) |
+
+The same tier also changes distributor and store eligibility. Tidal now rejects
+Fully Gen AI; TuneCore only distributes music from licensed-training models;
+Spotify and Deezer tag and de-prioritise AI output.
+
+## What the code does
+
+`platform_api/services/release_passport.py` is a dependency-free policy engine.
+It takes per-role evidence and returns:
+
+- the disclosure tier (`none` / `partly` / `fully` / `unknown`) with confidence;
+- per-platform **distribution**, **royalty** and **discovery** verdicts;
+- structured warnings (`FULLY_AI_SUBSCRIPTION_EXCLUDED`, `TIDAL_REJECTION`,
+  `DECLARED_TIER_MISMATCH`, `UNLICENSED_MODEL`, `AI_VOCALS`,
+  `ORIGINALITY_RISK`, …);
+- a pre-release checklist;
+- a frozen JSON passport snapshot for the audit trail.
+
+The evidence is the source of truth. The tier is never edited by hand; it is
+recomputed on every read, so a policy change re-evaluates old tracks.
+
+## API
+
+All routes are under `/api/v3/provenance` and require a normal user session.
+Every route verifies that the `suno_tasks` row belongs to the caller.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/policy` | Policy version, tiers and the Tidal effective date |
+| `GET` | `/tracks` | Recent passports for the caller |
+| `GET` | `/tracks/{task_id}` | Evidence + computed passport |
+| `PUT` | `/tracks/{task_id}` | Upsert evidence, recompute and snapshot the passport |
+| `GET` | `/tracks/{task_id}/passport` | Download the passport JSON |
+| `GET` | `/batches/{batch_id}` | Aggregate verdict and warnings for the export screen |
+
+### Example
+
+```jsonc
+// PUT /api/v3/provenance/tracks/<task_id>
+{
+  "title": "Night Drive",
+  "artist": "Camxora",
+  "contributions": {
+    "lyrics": "human",
+    "composition": "human",
+    "vocals": "human",
+    "instrumentation": "ai",
+    "production": "ai_assisted",
+    "artwork": "ai",
+    "video": "ai"
+  },
+  "models": [
+    { "provider": "Suno", "model": "chirp-hawk", "role": "instrumentation", "licensed": true }
+  ],
+  "originality": { "template_reuse": 0.2, "uploads_last_24h": 3 },
+  "declared_tier": "partly"
+}
+```
+
+Response (trimmed):
+
+```jsonc
+{
+  "task_id": "…",
+  "passport": {
+    "schema": "camxora.release-passport/1",
+    "tier": "partly",
+    "tier_label": "Partly Gen AI",
+    "confidence": "high",
+    "platforms": [
+      { "id": "youtube", "royalties": "eligible", "discovery": "neutral" },
+      { "id": "tidal", "distribution": "allowed" }
+    ],
+    "warnings": [],
+    "checklist": [ … ]
+  }
+}
+```
+
+## Integration points
+
+1. **Export gate (next):** before a merge/upload job, load the batch's tracks,
+   compute the worst tier and surface `TIDAL_REJECTION` /
+   `FULLY_AI_SUBSCRIPTION_EXCLUDED` in the enqueue response. Do not silently
+   deliver a Fully Gen AI track to Tidal.
+2. **UI:** collect the seven roles in the track editor. Default `lyrics` to
+   `none` for instrumentals and `vocals` to `ai` when the track came from a
+   vocal model, so the user only corrects what is wrong.
+3. **Distributor metadata:** map the passport tier onto DDEX
+   `contains_ai` (`all` / `partly` / `none`) and the DistroKid AI credits.
+4. **Channel health:** feed `ORIGINALITY_RISK` into the batch planner so a
+   near-duplicate batch is warned before it is published, not after
+   demonetization.
+
+## Migration
+
+`platform_api/migrations/versions/221_release_passport.py` creates
+`track_provenance`, keyed by `(user_id, task_id)`, with JSONB evidence,
+denormalised tier and a frozen passport snapshot.
+
+## Tests
+
+```bash
+python -m pytest platform_api/tests/test_release_passport.py -q
+```
+
+The suite covers each YouTube example, the Tidal date boundary, declared-tier
+mismatch, unlicensed models, AI vocals and originality risk.
