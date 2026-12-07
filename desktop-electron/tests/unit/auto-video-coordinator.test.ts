@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDatabase } from "../../electron/services/database";
-import { listQueue } from "../../electron/services/pipeline-queue";
+import { listQueue, updateQueueJob } from "../../electron/services/pipeline-queue";
+import { enqueuePipelineRequest } from "../../electron/services/pipeline-enqueue";
 import { saveVideoTemplate } from "../../electron/services/video-templates";
 import { AutoVideoCoordinator } from "../../electron/services/auto-video-coordinator";
 import type { ApiResponse } from "../../electron/shared/types";
@@ -436,6 +437,208 @@ describe("AutoVideoCoordinator", () => {
       templateId: "reel-1",
       backgroundPath: path.join(runDir, "background-9x16.png"),
     });
+    store.close();
+  });
+
+  it("explains an already-rendered run instead of a generic failure", async () => {
+    const root = tempRoot();
+    const templatesRoot = path.join(root, "templates");
+    const runDir = path.join(root, "run-done");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, "1. First Light.mp3"), Buffer.from("audio"));
+    fs.writeFileSync(path.join(runDir, "background-16x9.png"), Buffer.from("png"));
+    saveVideoTemplate({
+      root: templatesRoot,
+      name: "Long",
+      snapshotJson: snapshot(1920, 1080),
+      kind: "long",
+      id: "long-1",
+    });
+
+    const store = createDatabase(":memory:");
+    enqueuePipelineRequest({
+      store,
+      templatesRoot,
+      request: {
+        batchId: "b-done:long:p1:OK",
+        outputDir: runDir,
+        merge: true,
+        jobs: [
+          {
+            branch: "long",
+            templateId: "long-1",
+            audioPath: path.join(runDir, "1. First Light.mp3"),
+            backgroundPath: path.join(runDir, "background-16x9.png"),
+            title: "First Light",
+            artist: "Night Shift",
+            album: "Night Album",
+          },
+        ],
+      },
+    });
+    const [queued] = listQueue(store);
+    expect(queued).toBeDefined();
+    updateQueueJob(store, queued.id, { status: "done", progress: 100 });
+
+    const coordinator = new AutoVideoCoordinator({
+      store,
+      templatesRoot,
+      isRunnerRunning: () => false,
+      startRunner: () => {},
+      log: () => {},
+      hasSession: () => true,
+      request: async (request) => {
+        switch (request.path) {
+          case "/settings":
+            return response({
+              autoVideoAfterSuno: true,
+              autoReelAfterVideo: false,
+              autoMergeAfterVideo: true,
+            });
+          case "/profiles":
+            return response([
+              { id: "p1", name: "Night Shift", video_template_id: "long-1" },
+            ]);
+          case "/progress":
+            return response({
+              rows: [
+                {
+                  batch: "b-done",
+                  run_date: "2026-11-20",
+                  meta: {
+                    batch_id: "b-done",
+                    profile_id: "p1",
+                    role: "OK",
+                    run_dir: runDir,
+                    background_16x9_path: path.join(runDir, "background-16x9.png"),
+                    expected: 1,
+                    saved: 1,
+                    download_pending: 0,
+                    download_ready: 1,
+                  },
+                },
+              ],
+            });
+          case "/music/history":
+            return response({
+              batches: [
+                {
+                  batch_id: "b-done",
+                  ok_album: "Night Album",
+                  songs: [
+                    {
+                      title: "First Light",
+                      album: "Night Album",
+                      output_dir_ok: runDir,
+                      downloaded_ok: true,
+                    },
+                  ],
+                },
+              ],
+            });
+          default:
+            throw new Error(`Unexpected request ${request.path}`);
+        }
+      },
+    });
+
+    const result = await coordinator.renderRow({
+      batchId: "b-done",
+      profileId: "p1",
+      role: "OK",
+    });
+    expect(result.created).toBe(0);
+    expect(result.branch).toBeNull();
+    expect(result.message).toContain("already rendered");
+    store.close();
+  });
+
+  it("names a missing background instead of a generic failure", async () => {
+    const root = tempRoot();
+    const templatesRoot = path.join(root, "templates");
+    const runDir = path.join(root, "run-no-bg");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, "1. First Light.mp3"), Buffer.from("audio"));
+    saveVideoTemplate({
+      root: templatesRoot,
+      name: "Long",
+      snapshotJson: snapshot(1920, 1080),
+      kind: "long",
+      id: "long-1",
+    });
+
+    const store = createDatabase(":memory:");
+    const coordinator = new AutoVideoCoordinator({
+      store,
+      templatesRoot,
+      isRunnerRunning: () => false,
+      startRunner: () => {},
+      log: () => {},
+      hasSession: () => true,
+      request: async (request) => {
+        switch (request.path) {
+          case "/settings":
+            return response({
+              autoVideoAfterSuno: true,
+              autoReelAfterVideo: false,
+              autoMergeAfterVideo: true,
+            });
+          case "/profiles":
+            return response([
+              { id: "p1", name: "Night Shift", video_template_id: "long-1" },
+            ]);
+          case "/progress":
+            return response({
+              rows: [
+                {
+                  batch: "b-no-bg",
+                  run_date: "2026-11-20",
+                  meta: {
+                    batch_id: "b-no-bg",
+                    profile_id: "p1",
+                    role: "OK",
+                    run_dir: runDir,
+                    background_16x9_path: null,
+                    expected: 1,
+                    saved: 1,
+                    download_pending: 0,
+                    download_ready: 1,
+                  },
+                },
+              ],
+            });
+          case "/music/history":
+            return response({
+              batches: [
+                {
+                  batch_id: "b-no-bg",
+                  ok_album: "Night Album",
+                  songs: [
+                    {
+                      title: "First Light",
+                      album: "Night Album",
+                      output_dir_ok: runDir,
+                      downloaded_ok: true,
+                    },
+                  ],
+                },
+              ],
+            });
+          case "/image-jobs":
+            return response({ items: [] });
+          default:
+            throw new Error(`Unexpected request ${request.path}`);
+        }
+      },
+    });
+
+    const result = await coordinator.renderRow({
+      batchId: "b-no-bg",
+      profileId: "p1",
+      role: "OK",
+    });
+    expect(result.created).toBe(0);
+    expect(result.message).toContain("background image is missing");
     store.close();
   });
 });

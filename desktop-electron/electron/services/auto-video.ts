@@ -174,7 +174,7 @@ function branchTemplate(
   );
 }
 
-function localBranchState(
+export function localBranchState(
   jobs: AutoVideoLocalJob[],
   pipelineBatchId: string,
   branch: AutoVideoBranch,

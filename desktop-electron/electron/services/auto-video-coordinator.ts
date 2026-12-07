@@ -23,6 +23,8 @@ import { listQueue } from "./pipeline-queue";
 import { enqueuePipelineRequest } from "./pipeline-enqueue";
 import { listVideoTemplates } from "./video-templates";
 import {
+  autoPipelineBatchId,
+  localBranchState,
   selectAutoVideoCandidate,
   type AutoVideoBranch,
   type AutoVideoCandidate,
@@ -320,6 +322,36 @@ export class AutoVideoCoordinator {
     }
 
     const historyBatches = asArray<AutoVideoHistoryBatch>(history.data);
+    const localJobs = listQueue(this.deps.store);
+    const expectedRenders = Math.max(1, Number(row.meta.expected) || 1);
+    const branchStates = branches.map((branch) => ({
+      branch,
+      state: localBranchState(
+        localJobs,
+        autoPipelineBatchId(batchId, branch, profileId, role),
+        branch,
+        expectedRenders,
+      ),
+    }));
+    const activeBranches = branchStates
+      .filter(({ state }) => state === "absent" || state === "partial")
+      .map(({ branch }) => branch);
+
+    if (activeBranches.length === 0) {
+      const done = branchStates.some(({ state }) => state === "done");
+      const running = branchStates.some(({ state }) => state === "running");
+      const blocked = branchStates.some(({ state }) => state === "blocked");
+      return this.skipRow(
+        done
+          ? "This run is already rendered. Use Fix & retry → Force regenerate MP4s to re-render it."
+          : running
+            ? "This run is already rendering. Wait for the current render to finish."
+            : blocked
+              ? "The last render failed. Use Fix & retry → Retry failed render, or Force regenerate MP4s."
+              : "This run has no renderable branch.",
+      );
+    }
+
     await this.syncRunImages([row], branchSettings).catch(() => 0);
     const candidate = selectAutoVideoCandidate({
       settings: branchSettings,
@@ -327,24 +359,103 @@ export class AutoVideoCoordinator {
       batches: historyBatches,
       profiles,
       templates,
-      localJobs: listQueue(this.deps.store),
+      localJobs,
       resolveBackground: (target, targetBranch) => this.resolveBackground(target, targetBranch),
     });
     if (!candidate) {
-      return {
-        batchId: "",
-        created: 0,
-        skipped: 0,
-        duplicates: 0,
-        skippedDetails: [],
-        started: false,
-        branch: null,
-        message:
-          "This run has no renderable branch (missing audio, background, template, or it is already queued/done).",
-      };
+      return this.skipRow(
+        this.explainRenderBlock({
+          row,
+          branches: activeBranches,
+          profiles,
+          templates,
+          historyBatches,
+          profileId,
+          role,
+          expectedRenders,
+        }),
+      );
     }
 
     return { ...this.enqueueCandidate(candidate, sunoRoot), branch: candidate.branch };
+  }
+
+  private skipRow(message: string): PipelineRenderRowResult {
+    return {
+      batchId: "",
+      created: 0,
+      skipped: 0,
+      duplicates: 0,
+      skippedDetails: [],
+      started: false,
+      branch: null,
+      message,
+    };
+  }
+
+  private explainRenderBlock(input: {
+    row: AutoVideoProgressRow;
+    branches: AutoVideoBranch[];
+    profiles: AutoVideoProfile[];
+    templates: Array<{ id: string; kind: AutoVideoBranch }>;
+    historyBatches: AutoVideoHistoryBatch[];
+    profileId: string;
+    role: string;
+    expectedRenders: number;
+  }): string {
+    const {
+      row,
+      branches,
+      profiles,
+      templates,
+      historyBatches,
+      profileId,
+      role,
+      expectedRenders,
+    } = input;
+    const profile = profiles.find((item) => clean(item.id) === profileId);
+    const profileName = clean(profile?.name) || "this channel";
+    for (const branch of branches) {
+      const isLong = branch === "long";
+      const templateId = clean(
+        isLong ? profile?.video_template_id : profile?.reel_template_id,
+      );
+      if (!templateId) {
+        return `No ${isLong ? "16:9" : "9:16"} video template is assigned to ${profileName}. Set one in Settings → Profiles.`;
+      }
+      if (
+        !templates.some(
+          (template) => clean(template.id) === templateId && template.kind === branch,
+        )
+      ) {
+        return `The ${isLong ? "16:9" : "9:16"} template "${templateId}" is not installed. Import it in Settings → Video templates.`;
+      }
+      if (!this.resolveBackground(row, branch)) {
+        return `The ${isLong ? "16:9" : "9:16"} background image is missing from the run folder.`;
+      }
+    }
+
+    const batch = historyBatches.find(
+      (item) => clean(item.batch_id) === clean(row.meta.batch_id),
+    );
+    const side = clean(role).toUpperCase() === "ALT" ? "alt" : "ok";
+    const songs = (batch?.songs ?? []).filter((song) => {
+      const dir = clean(side === "ok" ? song.output_dir_ok : song.output_dir_alt);
+      const downloaded = side === "ok" ? song.downloaded_ok : song.downloaded_alt;
+      return Boolean(dir) && downloaded !== false;
+    });
+    if (songs.length === 0) {
+      return "No downloaded MP3s were found for this run. Wait for the music downloads to finish, then try again.";
+    }
+    if (songs.length < expectedRenders) {
+      return `Only ${songs.length}/${expectedRenders} MP3s are downloaded. Use Run & files → Download missing MP3s first.`;
+    }
+    const pending = Number(row.meta.download_pending);
+    if (Number.isFinite(pending) && pending > 0) {
+      return `${pending} MP3 download(s) are still pending. Wait for them to finish.`;
+    }
+
+    return "This run is not ready to render yet. Check the run folder and the channel's video template.";
   }
 
   private enqueueCandidate(
