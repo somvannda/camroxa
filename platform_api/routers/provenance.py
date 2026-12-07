@@ -31,10 +31,13 @@ from platform_api.services.release_passport import (
     OriginalitySignals,
     ProvenanceInput,
     build_release_passport,
-    count_tiers,
     passport_to_dict,
     passport_to_json,
-    worst_tier,
+)
+from platform_api.services.release_passport_batch import (
+    build_batch_policy_summary,
+    input_from_row,
+    load_json,
 )
 
 router = APIRouter(prefix="/provenance", tags=["release-passport"])
@@ -82,70 +85,8 @@ _SELECT_COLUMNS = (
 )
 
 
-def _load_json(value: Any, fallback: Any) -> Any:
-    if value is None:
-        return fallback
-    if isinstance(value, str):
-        try:
-            return json.loads(value)
-        except ValueError:
-            return fallback
-    return value
-
-
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-def _models_from_row(value: Any) -> tuple[ModelUse, ...]:
-    raw = _load_json(value, [])
-    if not isinstance(raw, list):
-        return ()
-    models: list[ModelUse] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        provider = str(item.get("provider") or "").strip()
-        if not provider:
-            continue
-        models.append(
-            ModelUse(
-                provider=provider,
-                model=item.get("model"),
-                role=item.get("role"),
-                licensed=item.get("licensed"),
-            )
-        )
-    return tuple(models)
-
-
-def _originality_from_row(value: Any) -> OriginalitySignals | None:
-    raw = _load_json(value, {})
-    if not isinstance(raw, dict) or not raw:
-        return None
-    return OriginalitySignals(
-        template_reuse=raw.get("template_reuse"),
-        batch_similarity=raw.get("batch_similarity"),
-        uploads_last_24h=raw.get("uploads_last_24h"),
-    )
-
-
-def _input_from_row(task_id: UUID, row: Mapping[str, Any] | None) -> ProvenanceInput:
-    if row is None:
-        return ProvenanceInput(asset_id=str(task_id), contributions={})
-    contributions = _load_json(row["contributions"], {})
-    if not isinstance(contributions, dict):
-        contributions = {}
-    return ProvenanceInput(
-        asset_id=str(task_id),
-        title=row["title"],
-        artist=row["artist"],
-        isrc=row["isrc"],
-        contributions=contributions,
-        models=_models_from_row(row["models"]),
-        originality=_originality_from_row(row["originality"]),
-        declared_tier=row["declared_tier"],
-    )
 
 
 def _input_from_payload(task_id: UUID, payload: ProvenanceUpsertPayload) -> ProvenanceInput:
@@ -185,9 +126,9 @@ def _evidence_payload(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
         "title": row["title"],
         "artist": row["artist"],
         "isrc": row["isrc"],
-        "contributions": _load_json(row["contributions"], {}),
-        "models": _load_json(row["models"], []),
-        "originality": _load_json(row["originality"], {}),
+        "contributions": load_json(row["contributions"], {}),
+        "models": load_json(row["models"], []),
+        "originality": load_json(row["originality"], {}),
         "declared_tier": row["declared_tier"],
         "tier": row["tier"],
         "passport_generated_at": row["passport_generated_at"],
@@ -268,77 +209,10 @@ async def get_batch_release_passport(
 ) -> dict[str, Any]:
     """Aggregate verdict for a batch, for the export / upload screen."""
 
-    owned = await pool.fetchval(
-        "SELECT 1 FROM batches WHERE id = $1 AND user_id = $2",
-        batch_id,
-        ctx.user_id,
-    )
-    if not owned:
+    summary = await build_batch_policy_summary(pool, ctx.user_id, batch_id)
+    if summary is None:
         raise HTTPException(status_code=404, detail="Batch not found.")
-
-    rows = await pool.fetch(
-        """
-        SELECT t.id AS task_id, t.title AS task_title,
-               p.title, p.artist, p.isrc, p.contributions, p.models,
-               p.originality, p.declared_tier
-        FROM suno_tasks t
-        LEFT JOIN track_provenance p
-          ON p.task_id = t.id AND p.user_id = t.user_id
-        WHERE t.batch_id = $1 AND t.user_id = $2
-        ORDER BY t.created_at, t.id
-        """,
-        batch_id,
-        ctx.user_id,
-    )
-
-    passports = []
-    for row in rows:
-        contributions = _load_json(row["contributions"], {})
-        if not isinstance(contributions, dict):
-            contributions = {}
-        data = ProvenanceInput(
-            asset_id=str(row["task_id"]),
-            title=row["title"] or row["task_title"],
-            artist=row["artist"],
-            isrc=row["isrc"],
-            contributions=contributions,
-            models=_models_from_row(row["models"]),
-            originality=_originality_from_row(row["originality"]),
-            declared_tier=row["declared_tier"],
-        )
-        passports.append(build_release_passport(data))
-
-    tiers = [passport.tier for passport in passports]
-    summary_tier = worst_tier(tiers)
-
-    severity_order = {"critical": 0, "warning": 1, "info": 2}
-    warnings: dict[str, dict[str, Any]] = {}
-    for passport in passports:
-        for warning in passport.warnings:
-            warnings.setdefault(warning.code, asdict(warning))
-    ordered_warnings = sorted(
-        warnings.values(),
-        key=lambda item: severity_order.get(str(item["severity"]), 3),
-    )
-
-    return {
-        "batch_id": str(batch_id),
-        "track_count": len(passports),
-        "tier": summary_tier,
-        "tier_label": TIER_LABELS[summary_tier],
-        "counts": count_tiers(tiers),
-        "tracks": [
-            {
-                "task_id": passport.asset["id"],
-                "title": passport.asset["title"],
-                "tier": passport.tier,
-                "tier_label": passport.tier_label,
-                "confidence": passport.confidence,
-            }
-            for passport in passports
-        ],
-        "warnings": ordered_warnings,
-    }
+    return summary
 
 
 @router.get("/tracks/{task_id}")
@@ -349,7 +223,7 @@ async def get_track_provenance(
 ) -> dict[str, Any]:
     await _require_owned_task(pool, task_id, ctx.user_id)
     row = await _fetch_row(pool, task_id, ctx.user_id)
-    passport = build_release_passport(_input_from_row(task_id, row))
+    passport = build_release_passport(input_from_row(task_id, row))
     return {
         "task_id": str(task_id),
         "provenance": _evidence_payload(row),
@@ -421,7 +295,7 @@ async def download_track_passport(
 ) -> Response:
     await _require_owned_task(pool, task_id, ctx.user_id)
     row = await _fetch_row(pool, task_id, ctx.user_id)
-    passport = build_release_passport(_input_from_row(task_id, row))
+    passport = build_release_passport(input_from_row(task_id, row))
     return Response(
         content=passport_to_json(passport),
         media_type="application/json",

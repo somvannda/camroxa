@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from uuid import UUID
 
 from platform_api.services.release_passport import (
     CONTRIBUTION_ROLES,
@@ -20,6 +21,7 @@ from platform_api.services.release_passport import (
     platform_verdicts,
     worst_tier,
 )
+from platform_api.services.release_passport_batch import summarise_batch
 
 POST_BAN = datetime(2026, 12, 10, tzinfo=timezone.utc)
 PRE_BAN = datetime(2026, 12, 7, tzinfo=timezone.utc)
@@ -322,4 +324,31 @@ def test_count_tiers_counts_every_bucket() -> None:
         "fully": 0,
         "unknown": 1,
     }
+
+
+def test_summarise_batch_uses_the_worst_tier_and_dedupes_warnings() -> None:
+    fully = build_release_passport(
+        ProvenanceInput(asset_id="task-a", contributions=_fully_ai()), now=POST_BAN
+    )
+    partly = build_release_passport(
+        ProvenanceInput(
+            asset_id="task-b",
+            contributions={
+                "lyrics": "human",
+                "composition": "ai",
+                "vocals": "human",
+                "instrumentation": "ai",
+            },
+        ),
+        now=POST_BAN,
+    )
+
+    summary = summarise_batch(UUID("00000000-0000-0000-0000-000000000001"), [fully, partly])
+
+    assert summary["tier"] == "fully"
+    assert summary["track_count"] == 2
+    codes = [warning["code"] for warning in summary["warnings"]]
+    assert codes.count("FULLY_AI_SUBSCRIPTION_EXCLUDED") == 1
+    assert summary["counts"] == {"none": 0, "partly": 1, "fully": 1, "unknown": 0}
+
 

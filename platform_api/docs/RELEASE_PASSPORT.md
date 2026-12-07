@@ -99,10 +99,11 @@ Response (trimmed):
 
 ## Integration points
 
-1. **Export gate (next):** before a merge/upload job, load the batch's tracks,
-   compute the worst tier and surface `TIDAL_REJECTION` /
-   `FULLY_AI_SUBSCRIPTION_EXCLUDED` in the enqueue response. Do not silently
-   deliver a Fully Gen AI track to Tidal.
+1. **Export gate (shipped):** the YouTube merge/upload enqueue loads the batch
+   summary and returns `ai_tier`, `ai_tier_label`, `subscription_payout_eligible`
+   and `policy_warnings`. A Fully Gen AI upload is still allowed on YouTube, but
+   the response states "ad revenue only" instead of staying silent. Tidal has no
+   upload path yet, so `TIDAL_REJECTION` is a warning until one exists.
 2. **UI:** collect the seven roles in the track editor. Default `lyrics` to
    `none` for instrumentals and `vocals` to `ai` when the track came from a
    vocal model, so the user only corrects what is wrong.
