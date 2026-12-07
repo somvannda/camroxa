@@ -10,12 +10,15 @@ import {
   CONTRIBUTION_ROLES,
   CONTRIBUTION_VALUES,
   DECLARED_TIERS,
+  booleanLabel,
+  declarationLabel,
   defaultEvidence,
   royaltyLabel,
   tierTone,
   type AiTier,
   type ContributionRole,
   type ContributionValue,
+  type DistributorDeclaration,
   type ProvenanceRow,
   type ReleasePassport,
 } from "../release-passport";
@@ -36,6 +39,7 @@ export function ReleasePassportCard({ songId, songTitle }: ReleasePassportCardPr
   const [licensed, setLicensed] = useState<LicenceChoice>("true");
   const [declaredTier, setDeclaredTier] = useState<AiTier | "">("");
   const [passport, setPassport] = useState<ReleasePassport | null>(null);
+  const [declaration, setDeclaration] = useState<DistributorDeclaration | null>(null);
   const [hasSaved, setHasSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,7 +65,11 @@ export function ReleasePassportCard({ songId, songTitle }: ReleasePassportCardPr
     let cancelled = false;
     setLoading(true);
     setError("");
-    apiRequest<{ provenance: ProvenanceRow | null; passport: ReleasePassport }>({
+    apiRequest<{
+      provenance: ProvenanceRow | null;
+      passport: ReleasePassport;
+      declaration?: DistributorDeclaration;
+    }>({
       method: "GET",
       path: `/provenance/tracks/${songId}`,
     })
@@ -77,11 +85,13 @@ export function ReleasePassportCard({ songId, songTitle }: ReleasePassportCardPr
           );
           setDeclaredTier(row.declared_tier ?? "");
           setPassport(response.passport);
+          setDeclaration(response.declaration ?? null);
           setHasSaved(true);
           setDirty(false);
         } else {
           setEvidence(defaultEvidence());
           setPassport(response.passport);
+          setDeclaration(response.declaration ?? null);
           setHasSaved(false);
           setDirty(true);
         }
@@ -103,13 +113,16 @@ export function ReleasePassportCard({ songId, songTitle }: ReleasePassportCardPr
     if (!dirty || loading) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      apiRequest<{ passport: ReleasePassport }>({
+      apiRequest<{ passport: ReleasePassport; declaration?: DistributorDeclaration }>({
         method: "POST",
         path: `/provenance/tracks/${songId}/preview`,
         body: currentBody(),
       })
         .then((response) => {
-          if (!cancelled) setPassport(response.passport);
+          if (!cancelled) {
+            setPassport(response.passport);
+            setDeclaration(response.declaration ?? null);
+          }
         })
         .catch((cause) => {
           if (!cancelled) setError(errorMessage(cause));
@@ -135,12 +148,16 @@ export function ReleasePassportCard({ songId, songTitle }: ReleasePassportCardPr
     setSaving(true);
     setError("");
     try {
-      const response = await apiRequest<{ passport: ReleasePassport }>({
+      const response = await apiRequest<{
+        passport: ReleasePassport;
+        declaration?: DistributorDeclaration;
+      }>({
         method: "PUT",
         path: `/provenance/tracks/${songId}`,
         body: currentBody(),
       });
       setPassport(response.passport);
+      setDeclaration(response.declaration ?? null);
       setHasSaved(true);
       setDirty(false);
       toast("Release Passport saved.", "success");
@@ -354,6 +371,54 @@ export function ReleasePassportCard({ songId, songTitle }: ReleasePassportCardPr
                 </p>
               </div>
             ))}
+            {declaration ? (
+              <div className="rounded-control border border-border bg-surface-2 px-3 py-2 sm:col-span-2">
+                <p className="text-caption font-medium text-text-primary">Distributor declaration</p>
+                <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+                  <div>
+                    <dt className="text-caption text-text-muted">DDEX contains_ai</dt>
+                    <dd className="text-caption text-text-secondary">
+                      {declarationLabel(declaration.contains_ai)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-caption text-text-muted">DistroKid audio</dt>
+                    <dd className="text-caption text-text-secondary">
+                      {declarationLabel(declaration.distrokid_audio)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-caption text-text-muted">Lyrics by AI</dt>
+                    <dd className="text-caption text-text-secondary">
+                      {booleanLabel(declaration.distrokid_lyrics_ai)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-caption text-text-muted">Music by AI</dt>
+                    <dd className="text-caption text-text-secondary">
+                      {booleanLabel(declaration.distrokid_music_ai)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-caption text-text-muted">Tidal delivery</dt>
+                    <dd className="text-caption text-text-secondary">
+                      {declaration.tidal_delivery === "reject" ? "Reject" : "Allow"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-caption text-text-muted">AI persona</dt>
+                    <dd className="text-caption text-text-secondary">
+                      {declaration.artist_is_ai_persona === null
+                        ? "Confirm manually"
+                        : booleanLabel(declaration.artist_is_ai_persona)}
+                    </dd>
+                  </div>
+                </dl>
+                {declaration.notes[0] ? (
+                  <p className="mt-1 text-caption text-text-muted">{declaration.notes[0]}</p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
       ) : (

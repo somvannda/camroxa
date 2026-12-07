@@ -39,6 +39,21 @@ It takes per-role evidence and returns:
 The evidence is the source of truth. The tier is never edited by hand; it is
 recomputed on every read, so a policy change re-evaluates old tracks.
 
+## Distributor declaration
+
+`distributor_declaration(passport)` maps the verdict onto the answers a
+distributor actually asks for:
+
+| Field | Values |
+|---|---|
+| DDEX / YouTube `contains_ai` | `all`, `partly`, `none`, `unknown` |
+| DistroKid audio | `all`, `part`, `none`, `unknown` |
+| DistroKid lyrics / music | `true`, `false`, `null` (not attested) |
+| Tidal delivery | `reject` for Fully Gen AI, otherwise `allow` |
+| Artist is an AI persona | `null` — must be confirmed by the user |
+
+The track GET, PUT and preview responses return it under `declaration`.
+
 ## API
 
 All routes are under `/api/v3/provenance` and require a normal user session.

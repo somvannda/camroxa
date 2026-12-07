@@ -14,6 +14,7 @@ from platform_api.services.release_passport import (
     build_release_passport,
     classify_tier,
     count_tiers,
+    distributor_declaration,
     is_ai_tier,
     is_contribution_role,
     is_contribution_value,
@@ -350,5 +351,68 @@ def test_summarise_batch_uses_the_worst_tier_and_dedupes_warnings() -> None:
     codes = [warning["code"] for warning in summary["warnings"]]
     assert codes.count("FULLY_AI_SUBSCRIPTION_EXCLUDED") == 1
     assert summary["counts"] == {"none": 0, "partly": 1, "fully": 1, "unknown": 0}
+
+
+def test_distributor_declaration_for_fully_ai() -> None:
+    passport = build_release_passport(
+        ProvenanceInput(asset_id="task-d1", contributions=_fully_ai()), now=POST_BAN
+    )
+    declaration = distributor_declaration(passport)
+
+    assert declaration.contains_ai == "all"
+    assert declaration.distrokid_audio == "all"
+    assert declaration.distrokid_lyrics_ai is True
+    assert declaration.distrokid_music_ai is True
+    assert declaration.tidal_delivery == "reject"
+    assert any("Tidal rejects" in note for note in declaration.notes)
+
+
+def test_distributor_declaration_for_partly_ai() -> None:
+    passport = build_release_passport(
+        ProvenanceInput(
+            asset_id="task-d2",
+            contributions={
+                "lyrics": "human",
+                "composition": "ai",
+                "vocals": "human",
+                "instrumentation": "ai",
+            },
+        ),
+        now=POST_BAN,
+    )
+    declaration = distributor_declaration(passport)
+
+    assert declaration.contains_ai == "partly"
+    assert declaration.distrokid_audio == "part"
+    assert declaration.distrokid_lyrics_ai is False
+    assert declaration.distrokid_music_ai is True
+    assert declaration.tidal_delivery == "allow"
+
+
+def test_distributor_declaration_for_no_gen_ai() -> None:
+    passport = build_release_passport(
+        ProvenanceInput(asset_id="task-d3", contributions=_human_audio()), now=POST_BAN
+    )
+    declaration = distributor_declaration(passport)
+
+    assert declaration.contains_ai == "none"
+    assert declaration.distrokid_audio == "none"
+    assert declaration.distrokid_lyrics_ai is False
+    assert declaration.distrokid_music_ai is False
+    assert declaration.tidal_delivery == "allow"
+
+
+def test_distributor_declaration_for_unknown_evidence() -> None:
+    passport = build_release_passport(
+        ProvenanceInput(asset_id="task-d4", contributions={"video": "human"}), now=POST_BAN
+    )
+    declaration = distributor_declaration(passport)
+
+    assert declaration.contains_ai == "unknown"
+    assert declaration.distrokid_audio == "unknown"
+    assert declaration.distrokid_lyrics_ai is None
+    assert declaration.distrokid_music_ai is None
+    assert declaration.tidal_delivery == "allow"
+    assert any("incomplete" in note for note in declaration.notes)
 
 

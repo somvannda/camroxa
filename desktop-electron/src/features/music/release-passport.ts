@@ -73,6 +73,17 @@ export type ProvenanceRow = {
   updated_at: string;
 };
 
+export type DistributorDeclaration = {
+  contains_ai: string;
+  youtube_tier: AiTier;
+  distrokid_audio: string;
+  distrokid_lyrics_ai: boolean | null;
+  distrokid_music_ai: boolean | null;
+  artist_is_ai_persona: boolean | null;
+  tidal_delivery: string;
+  notes: string[];
+};
+
 export const CONTRIBUTION_ROLES: Array<{
   key: ContributionRole;
   label: string;
@@ -130,4 +141,16 @@ export function royaltyLabel(value: string): string {
   if (value === "ad_only") return "Ad revenue only";
   if (value === "ineligible") return "No royalties";
   return "Not certified";
+}
+
+export function declarationLabel(value: string): string {
+  if (value === "all") return "All (Fully Gen AI)";
+  if (value === "partly") return "Partly Gen AI";
+  if (value === "part") return "Part of the audio";
+  if (value === "none") return "None (No Gen AI)";
+  return "Unknown";
+}
+
+export function booleanLabel(value: boolean | null): string {
+  return value === true ? "Yes" : value === false ? "No" : "Unknown";
 }

@@ -159,6 +159,20 @@ class ReleasePassport:
     checklist: tuple[ChecklistItem, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class DistributorDeclaration:
+    """The answers a distributor / DDEX delivery needs for one release."""
+
+    contains_ai: str
+    youtube_tier: AiTier
+    distrokid_audio: str
+    distrokid_lyrics_ai: bool | None
+    distrokid_music_ai: bool | None
+    artist_is_ai_persona: bool | None
+    tidal_delivery: str
+    notes: tuple[str, ...]
+
+
 def is_contribution_role(value: object) -> TypeGuard[ContributionRole]:
     return isinstance(value, str) and value in CONTRIBUTION_ROLES
 
@@ -679,6 +693,58 @@ def passport_to_json(passport: ReleasePassport) -> str:
     return json.dumps(passport_to_dict(passport), ensure_ascii=False, indent=2)
 
 
+def _role_is_ai(passport: ReleasePassport, role: str) -> bool | None:
+    value = passport.contributions.get(role)
+    if value in {"ai", "ai_assisted"}:
+        return True
+    if value == "human":
+        return False
+    return None
+
+
+def distributor_declaration(passport: ReleasePassport) -> DistributorDeclaration:
+    """Map a passport onto DDEX ``contains_ai`` and distributor upload answers."""
+
+    tier = passport.tier
+    contains_ai = {"fully": "all", "partly": "partly", "none": "none"}.get(tier, "unknown")
+    audio = {"fully": "all", "partly": "part", "none": "none"}.get(tier, "unknown")
+
+    lyrics_ai = _role_is_ai(passport, "lyrics")
+    composition_ai = _role_is_ai(passport, "composition")
+    instrumentation_ai = _role_is_ai(passport, "instrumentation")
+    if composition_ai is None or instrumentation_ai is None:
+        music_ai: bool | None = None
+    else:
+        music_ai = composition_ai or instrumentation_ai
+
+    notes: list[str] = [
+        "Deliver this as the DDEX / YouTube contains_ai value: "
+        f"{contains_ai} (Fully / Partly / No Gen AI).",
+    ]
+    if tier == "fully":
+        notes.append(
+            "Tidal rejects wholly AI-generated deliveries from 2026-12-09; route this release to YouTube ads instead."
+        )
+    if lyrics_ai is None or music_ai is None:
+        notes.append(
+            "Some roles are not attested, so the distributor answers are incomplete."
+        )
+    notes.append(
+        "The artist-is-AI-persona answer is not derivable from the audio evidence; confirm it before delivery."
+    )
+
+    return DistributorDeclaration(
+        contains_ai=contains_ai,
+        youtube_tier=tier,
+        distrokid_audio=audio,
+        distrokid_lyrics_ai=lyrics_ai,
+        distrokid_music_ai=music_ai,
+        artist_is_ai_persona=None,
+        tidal_delivery="reject" if tier == "fully" else "allow",
+        notes=tuple(notes),
+    )
+
+
 #: Risk ordering for a batch. A fully AI track is the worst monetisation case;
 #: unknown is worse than partly because it cannot be certified before upload.
 _TIER_SEVERITY: Final[dict[AiTier, int]] = {
@@ -717,6 +783,7 @@ __all__ = [
     "ChecklistItem",
     "ContributionRole",
     "ContributionValue",
+    "DistributorDeclaration",
     "ModelUse",
     "OriginalitySignals",
     "PassportWarning",
@@ -727,6 +794,7 @@ __all__ = [
     "build_release_passport",
     "classify_tier",
     "count_tiers",
+    "distributor_declaration",
     "is_ai_tier",
     "is_contribution_role",
     "is_contribution_value",

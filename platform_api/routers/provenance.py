@@ -31,6 +31,7 @@ from platform_api.services.release_passport import (
     OriginalitySignals,
     ProvenanceInput,
     build_release_passport,
+    distributor_declaration,
     passport_to_dict,
     passport_to_json,
 )
@@ -228,6 +229,7 @@ async def get_track_provenance(
         "song_id": str(song_id),
         "provenance": _evidence_payload(row),
         "passport": passport_to_dict(passport),
+        "declaration": asdict(distributor_declaration(passport)),
     }
 
 
@@ -284,6 +286,7 @@ async def upsert_track_provenance(
         "song_id": str(song_id),
         "provenance": _evidence_payload(row),
         "passport": snapshot,
+        "declaration": asdict(distributor_declaration(passport)),
     }
 
 
@@ -298,7 +301,11 @@ async def preview_track_passport(
 
     await _require_owned_song(pool, song_id, ctx.user_id)
     passport = build_release_passport(_input_from_payload(song_id, payload))
-    return {"song_id": str(song_id), "passport": passport_to_dict(passport)}
+    return {
+        "song_id": str(song_id),
+        "passport": passport_to_dict(passport),
+        "declaration": asdict(distributor_declaration(passport)),
+    }
 
 
 @router.get("/tracks/{song_id}/passport")
