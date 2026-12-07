@@ -4,7 +4,7 @@ A track's evidence is the source of truth. The tier and the passport are always
 recomputed from it, so a policy change (for example Tidal's 2026-12-09 removal of
 wholly AI tracks) re-evaluates old tracks instead of leaving a stale label.
 
-Every route is scoped to a ``suno_tasks`` row owned by the caller, so a passport
+Every route is scoped to a ``songs`` row owned by the caller, so a passport
 can never be attached to somebody else's track.
 """
 
@@ -80,7 +80,7 @@ class ProvenanceUpsertPayload(BaseModel):
 
 
 _SELECT_COLUMNS = (
-    "task_id, user_id, title, artist, isrc, contributions, models, originality, "
+    "song_id, user_id, title, artist, isrc, contributions, models, originality, "
     "declared_tier, tier, passport_generated_at, created_at, updated_at"
 )
 
@@ -89,9 +89,9 @@ def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def _input_from_payload(task_id: UUID, payload: ProvenanceUpsertPayload) -> ProvenanceInput:
+def _input_from_payload(song_id: UUID, payload: ProvenanceUpsertPayload) -> ProvenanceInput:
     return ProvenanceInput(
-        asset_id=str(task_id),
+        asset_id=str(song_id),
         title=payload.title,
         artist=payload.artist,
         isrc=payload.isrc,
@@ -122,7 +122,7 @@ def _evidence_payload(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
-        "task_id": str(row["task_id"]),
+        "song_id": str(row["song_id"]),
         "title": row["title"],
         "artist": row["artist"],
         "isrc": row["isrc"],
@@ -137,20 +137,20 @@ def _evidence_payload(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-async def _require_owned_task(pool: Any, task_id: UUID, user_id: str) -> None:
+async def _require_owned_song(pool: Any, song_id: UUID, user_id: str) -> None:
     owned = await pool.fetchval(
-        "SELECT 1 FROM suno_tasks WHERE id = $1 AND user_id = $2",
-        task_id,
+        "SELECT 1 FROM songs WHERE id = $1 AND user_id = $2::uuid",
+        song_id,
         user_id,
     )
     if not owned:
         raise HTTPException(status_code=404, detail="Track not found.")
 
 
-async def _fetch_row(pool: Any, task_id: UUID, user_id: str) -> Mapping[str, Any] | None:
+async def _fetch_row(pool: Any, song_id: UUID, user_id: str) -> Mapping[str, Any] | None:
     return await pool.fetchrow(
-        f"SELECT {_SELECT_COLUMNS} FROM track_provenance WHERE task_id = $1 AND user_id = $2",
-        task_id,
+        f"SELECT {_SELECT_COLUMNS} FROM track_provenance WHERE song_id = $1 AND user_id = $2::uuid",
+        song_id,
         user_id,
     )
 
@@ -186,11 +186,11 @@ async def list_track_provenance(
 
     rows = await pool.fetch(
         """
-        SELECT p.task_id, p.title, p.tier, p.declared_tier, p.updated_at,
-               t.title AS task_title, t.batch_id
+        SELECT p.song_id, p.title, p.tier, p.declared_tier, p.updated_at,
+               s.title AS song_title, s.batch_id
         FROM track_provenance p
-        JOIN suno_tasks t ON t.id = p.task_id
-        WHERE p.user_id = $1
+        JOIN songs s ON s.id = p.song_id
+        WHERE p.user_id = $1::uuid
         ORDER BY p.updated_at DESC
         LIMIT $2 OFFSET $3
         """,
@@ -215,46 +215,46 @@ async def get_batch_release_passport(
     return summary
 
 
-@router.get("/tracks/{task_id}")
+@router.get("/tracks/{song_id}")
 async def get_track_provenance(
-    task_id: UUID,
+    song_id: UUID,
     ctx: CurrentUserDep,
     pool: DbPoolDep,
 ) -> dict[str, Any]:
-    await _require_owned_task(pool, task_id, ctx.user_id)
-    row = await _fetch_row(pool, task_id, ctx.user_id)
-    passport = build_release_passport(input_from_row(task_id, row))
+    await _require_owned_song(pool, song_id, ctx.user_id)
+    row = await _fetch_row(pool, song_id, ctx.user_id)
+    passport = build_release_passport(input_from_row(song_id, row))
     return {
-        "task_id": str(task_id),
+        "song_id": str(song_id),
         "provenance": _evidence_payload(row),
         "passport": passport_to_dict(passport),
     }
 
 
-@router.put("/tracks/{task_id}")
+@router.put("/tracks/{song_id}")
 async def upsert_track_provenance(
-    task_id: UUID,
+    song_id: UUID,
     payload: ProvenanceUpsertPayload,
     ctx: CurrentUserDep,
     pool: DbPoolDep,
 ) -> dict[str, Any]:
-    await _require_owned_task(pool, task_id, ctx.user_id)
-    data = _input_from_payload(task_id, payload)
+    await _require_owned_song(pool, song_id, ctx.user_id)
+    data = _input_from_payload(song_id, payload)
     passport = build_release_passport(data)
     snapshot = passport_to_dict(passport)
 
     row = await pool.fetchrow(
         f"""
         INSERT INTO track_provenance (
-            user_id, task_id, title, artist, isrc, contributions, models,
+            user_id, song_id, title, artist, isrc, contributions, models,
             originality, declared_tier, tier, passport_snapshot,
             passport_generated_at, updated_at
         )
         VALUES (
-            $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10,
+            $1::uuid, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10,
             $11::jsonb, NOW(), NOW()
         )
-        ON CONFLICT (user_id, task_id) DO UPDATE SET
+        ON CONFLICT (user_id, song_id) DO UPDATE SET
             title = EXCLUDED.title,
             artist = EXCLUDED.artist,
             isrc = EXCLUDED.isrc,
@@ -269,7 +269,7 @@ async def upsert_track_provenance(
         RETURNING {_SELECT_COLUMNS}
         """,
         ctx.user_id,
-        task_id,
+        song_id,
         data.title,
         data.artist,
         data.isrc,
@@ -281,27 +281,41 @@ async def upsert_track_provenance(
         _dumps(snapshot),
     )
     return {
-        "task_id": str(task_id),
+        "song_id": str(song_id),
         "provenance": _evidence_payload(row),
         "passport": snapshot,
     }
 
 
-@router.get("/tracks/{task_id}/passport")
+@router.post("/tracks/{song_id}/preview")
+async def preview_track_passport(
+    song_id: UUID,
+    payload: ProvenanceUpsertPayload,
+    ctx: CurrentUserDep,
+    pool: DbPoolDep,
+) -> dict[str, Any]:
+    """Compute a passport from unsaved evidence so the editor can show the tier live."""
+
+    await _require_owned_song(pool, song_id, ctx.user_id)
+    passport = build_release_passport(_input_from_payload(song_id, payload))
+    return {"song_id": str(song_id), "passport": passport_to_dict(passport)}
+
+
+@router.get("/tracks/{song_id}/passport")
 async def download_track_passport(
-    task_id: UUID,
+    song_id: UUID,
     ctx: CurrentUserDep,
     pool: DbPoolDep,
 ) -> Response:
-    await _require_owned_task(pool, task_id, ctx.user_id)
-    row = await _fetch_row(pool, task_id, ctx.user_id)
-    passport = build_release_passport(input_from_row(task_id, row))
+    await _require_owned_song(pool, song_id, ctx.user_id)
+    row = await _fetch_row(pool, song_id, ctx.user_id)
+    passport = build_release_passport(input_from_row(song_id, row))
     return Response(
         content=passport_to_json(passport),
         media_type="application/json",
         headers={
             "Content-Disposition": (
-                f'attachment; filename="release-passport-{task_id}.json"'
+                f'attachment; filename="release-passport-{song_id}.json"'
             )
         },
     )

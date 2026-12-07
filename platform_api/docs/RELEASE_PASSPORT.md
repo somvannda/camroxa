@@ -42,21 +42,22 @@ recomputed on every read, so a policy change re-evaluates old tracks.
 ## API
 
 All routes are under `/api/v3/provenance` and require a normal user session.
-Every route verifies that the `suno_tasks` row belongs to the caller.
+Every route verifies that the `songs` row belongs to the caller.
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/policy` | Policy version, tiers and the Tidal effective date |
 | `GET` | `/tracks` | Recent passports for the caller |
-| `GET` | `/tracks/{task_id}` | Evidence + computed passport |
-| `PUT` | `/tracks/{task_id}` | Upsert evidence, recompute and snapshot the passport |
-| `GET` | `/tracks/{task_id}/passport` | Download the passport JSON |
+| `GET` | `/tracks/{song_id}` | Evidence + computed passport |
+| `PUT` | `/tracks/{song_id}` | Upsert evidence, recompute and snapshot the passport |
+| `POST` | `/tracks/{song_id}/preview` | Compute a passport from unsaved evidence |
+| `GET` | `/tracks/{song_id}/passport` | Download the passport JSON |
 | `GET` | `/batches/{batch_id}` | Aggregate verdict and warnings for the export screen |
 
 ### Example
 
 ```jsonc
-// PUT /api/v3/provenance/tracks/<task_id>
+// PUT /api/v3/provenance/tracks/<song_id>
 {
   "title": "Night Drive",
   "artist": "Camxora",
@@ -81,7 +82,7 @@ Response (trimmed):
 
 ```jsonc
 {
-  "task_id": "…",
+  "song_id": "…",
   "passport": {
     "schema": "camxora.release-passport/1",
     "tier": "partly",
@@ -104,9 +105,11 @@ Response (trimmed):
    and `policy_warnings`. A Fully Gen AI upload is still allowed on YouTube, but
    the response states "ad revenue only" instead of staying silent. Tidal has no
    upload path yet, so `TIDAL_REJECTION` is a warning until one exists.
-2. **UI:** collect the seven roles in the track editor. Default `lyrics` to
-   `none` for instrumentals and `vocals` to `ai` when the track came from a
-   vocal model, so the user only corrects what is wrong.
+2. **UI (shipped):** selecting a history row in the desktop Music workspace
+   opens the Release Passport card. It prefills the seven roles, offers one-click
+   human-layer shortcuts (recorded vocals, wrote lyrics, played an instrument),
+   previews the tier live through `POST /tracks/{id}/preview`, and saves the
+   evidence with `PUT /tracks/{id}`.
 3. **Distributor metadata:** map the passport tier onto DDEX
    `contains_ai` (`all` / `partly` / `none`) and the DistroKid AI credits.
 4. **Channel health:** feed `ORIGINALITY_RISK` into the batch planner so a
@@ -116,7 +119,7 @@ Response (trimmed):
 ## Migration
 
 `platform_api/migrations/versions/221_release_passport.py` creates
-`track_provenance`, keyed by `(user_id, task_id)`, with JSONB evidence,
+`track_provenance`, keyed by `(user_id, song_id)`, with JSONB evidence,
 denormalised tier and a frozen passport snapshot.
 
 ## Tests

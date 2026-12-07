@@ -27,7 +27,7 @@ def upgrade() -> None:
         CREATE TABLE IF NOT EXISTS track_provenance (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            task_id UUID NOT NULL REFERENCES suno_tasks(id) ON DELETE CASCADE,
+            song_id UUID NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
             title TEXT,
             artist TEXT,
             isrc TEXT,
@@ -46,7 +46,7 @@ def upgrade() -> None:
             passport_generated_at TIMESTAMPTZ,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            UNIQUE (user_id, task_id)
+            UNIQUE (user_id, song_id)
         )
         """
     )

@@ -70,14 +70,14 @@ def originality_from_row(value: Any) -> OriginalitySignals | None:
     )
 
 
-def input_from_row(task_id: UUID, row: Mapping[str, Any] | None) -> ProvenanceInput:
+def input_from_row(song_id: UUID, row: Mapping[str, Any] | None) -> ProvenanceInput:
     if row is None:
-        return ProvenanceInput(asset_id=str(task_id), contributions={})
+        return ProvenanceInput(asset_id=str(song_id), contributions={})
     contributions = load_json(row["contributions"], {})
     if not isinstance(contributions, dict):
         contributions = {}
     return ProvenanceInput(
-        asset_id=str(task_id),
+        asset_id=str(song_id),
         title=row["title"],
         artist=row["artist"],
         isrc=row["isrc"],
@@ -90,7 +90,7 @@ def input_from_row(task_id: UUID, row: Mapping[str, Any] | None) -> ProvenanceIn
 
 async def batch_is_owned(pool: Any, user_id: str, batch_id: UUID) -> bool:
     owned = await pool.fetchval(
-        "SELECT 1 FROM batches WHERE id = $1 AND user_id = $2",
+        "SELECT 1 FROM batches WHERE id = $1 AND user_id = $2::uuid",
         batch_id,
         user_id,
     )
@@ -104,14 +104,14 @@ async def load_batch_passports(
 
     rows = await pool.fetch(
         """
-        SELECT t.id AS task_id, t.title AS task_title,
+        SELECT s.id AS song_id, s.title AS song_title,
                p.title, p.artist, p.isrc, p.contributions, p.models,
                p.originality, p.declared_tier
-        FROM suno_tasks t
+        FROM songs s
         LEFT JOIN track_provenance p
-          ON p.task_id = t.id AND p.user_id = t.user_id
-        WHERE t.batch_id = $1 AND t.user_id = $2
-        ORDER BY t.created_at, t.id
+          ON p.song_id = s.id AND p.user_id = s.user_id
+        WHERE s.batch_id = $1 AND s.user_id = $2::uuid
+        ORDER BY s.batch_index, s.id
         """,
         batch_id,
         user_id,
@@ -123,8 +123,8 @@ async def load_batch_passports(
         if not isinstance(contributions, dict):
             contributions = {}
         data = ProvenanceInput(
-            asset_id=str(row["task_id"]),
-            title=row["title"] or row["task_title"],
+            asset_id=str(row["song_id"]),
+            title=row["title"] or row["song_title"],
             artist=row["artist"],
             isrc=row["isrc"],
             contributions=contributions,
@@ -159,7 +159,7 @@ def summarise_batch(
         "counts": count_tiers(tiers),
         "tracks": [
             {
-                "task_id": passport.asset["id"],
+                "song_id": passport.asset["id"],
                 "title": passport.asset["title"],
                 "tier": passport.tier,
                 "tier_label": passport.tier_label,
