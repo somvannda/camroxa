@@ -1,7 +1,7 @@
 {
   "name": "camxora-desktop",
   "private": true,
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Camxora Desktop 2.0.0 — Electron client",
   "author": "Camxora",
   "type": "module",

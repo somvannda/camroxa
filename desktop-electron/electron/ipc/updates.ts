@@ -1,4 +1,4 @@
-import { ipcMain, type BrowserWindow } from "electron";
+import { app, ipcMain, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { checkForUpdate, openUpdateDownload } from "../services/updates";
 import type { UpdateManager } from "../services/update-manager";
@@ -29,7 +29,7 @@ export function registerUpdatesIpc(options: UpdatesIpcOptions): void {
 
   ipcMain.handle("updates:check", async () => {
     try {
-      return ok(await checkForUpdate());
+      return ok(await checkForUpdate(app.getVersion()));
     } catch (error) {
       return toError(error);
     }

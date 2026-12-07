@@ -4,7 +4,7 @@ import { classifyApiEnvironment } from "../shared/api-environment";
 import { logger } from "../services/logger";
 import { devAuthBypass } from "../shared/flags";
 import { ok, type AppInfo } from "../shared/types";
-import { APP_NAME, APP_VERSION } from "../shared/version";
+import { APP_NAME } from "../shared/version";
 
 export function registerSystemIpc(): void {
   ipcMain.handle("app:info", (): AppInfo => {
@@ -14,7 +14,7 @@ export function registerSystemIpc(): void {
       classifyApiEnvironment(apiBaseUrl);
     return {
       name: APP_NAME,
-      version: APP_VERSION,
+      version: app.getVersion(),
       env,
       platform: process.platform,
       electron: process.versions.electron ?? "",

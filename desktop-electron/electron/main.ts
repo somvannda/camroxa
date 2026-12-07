@@ -11,7 +11,7 @@ import { closeStore, initStore } from "./services/store";
 import { seedStarterTemplates } from "./services/starter-templates";
 import { UpdateManager } from "./services/update-manager";
 import { migrateTemplateExportBitrates } from "./services/video-templates";
-import { APP_NAME, APP_VERSION, USER_DATA_FOLDER } from "./shared/version";
+import { APP_NAME, USER_DATA_FOLDER } from "./shared/version";
 import { VizzyHost } from "./vizzy-host/host";
 import { installVizzyProtocol, installVizzyProtocolForSession, registerHostSchemes } from "./vizzy-host/protocol";
 import { VIZZY_RENDER_PARTITION } from "./vizzy-host/render-window";
@@ -27,6 +27,7 @@ let vizzyHost: VizzyHost | null = null;
 
 const updates = new UpdateManager({
   isPackaged: app.isPackaged,
+  currentVersion: app.getVersion(),
   force: process.env.CAMXORA_UPDATER === "1",
   feedUrl: process.env.CAMXORA_UPDATE_FEED_URL,
   allowHttp: process.env.CAMXORA_UPDATE_ALLOW_HTTP === "1",
@@ -191,7 +192,7 @@ app.whenReady().then(() => {
   mainWindow = createWindow();
   void updates.start();
   logger.info("app ready", {
-    version: APP_VERSION,
+    version: app.getVersion(),
     build: process.env.CAMXORA_BUILD_ID ?? "",
     platform: process.platform,
   });

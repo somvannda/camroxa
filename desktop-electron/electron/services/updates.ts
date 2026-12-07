@@ -72,11 +72,11 @@ export function parseUpdateManifest(
   };
 }
 
-function readStoredMandatory(): UpdateOffer | null {
+function readStoredMandatory(currentVersion: string): UpdateOffer | null {
   try {
     const raw = getStore().getMeta(STORED_OFFER_KEY);
     if (!raw) return null;
-    const offer = parseUpdateManifest(JSON.parse(raw), APP_VERSION);
+    const offer = parseUpdateManifest(JSON.parse(raw), currentVersion);
     return offer?.mandatory ? offer : null;
   } catch {
     return null;
@@ -96,7 +96,9 @@ function storeMandatory(offer: UpdateOffer | null): void {
   }
 }
 
-export async function checkForUpdate(): Promise<UpdateCheckResult> {
+export async function checkForUpdate(
+  currentVersion = APP_VERSION,
+): Promise<UpdateCheckResult> {
   const manifestUrl = (process.env.CAMXORA_UPDATE_MANIFEST_URL ?? "").trim();
   const target = manifestUrl || `${getApiBaseUrl()}/public/desktop-release`;
 
@@ -106,7 +108,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
       /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(manifestUrl);
     if (!/^https:\/\//i.test(manifestUrl) && !allowLoopbackHttp) {
       return {
-        currentVersion: APP_VERSION,
+        currentVersion,
         offer: null,
         message: "The update manifest URL must use HTTPS.",
       };
@@ -117,7 +119,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
     const url = new URL(target);
     // Lets the server apply future per-version policy without a client release.
     url.searchParams.set("client", "electron");
-    url.searchParams.set("current_version", APP_VERSION);
+    url.searchParams.set("current_version", currentVersion);
     const response = await fetch(url, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
@@ -126,30 +128,30 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
     // no error, and any persisted mandatory gate is cleared.
     if (response.status === 404) {
       storeMandatory(null);
-      return { currentVersion: APP_VERSION, offer: null };
+      return { currentVersion, offer: null };
     }
     if (!response.ok) {
-      const stored = readStoredMandatory();
+      const stored = readStoredMandatory(currentVersion);
       return {
-        currentVersion: APP_VERSION,
+        currentVersion,
         offer: stored,
         message: `Update check failed (${response.status}).`,
       };
     }
-    const offer = parseUpdateManifest(await response.json());
+    const offer = parseUpdateManifest(await response.json(), currentVersion);
     storeMandatory(offer?.mandatory ? offer : null);
     logger.info("update check completed", {
-      current: APP_VERSION,
+      current: currentVersion,
       offered: offer?.version ?? null,
       mandatory: offer?.mandatory ?? false,
       source: manifestUrl ? "manifest" : "api",
     });
-    return { currentVersion: APP_VERSION, offer };
+    return { currentVersion, offer };
   } catch (error) {
     logger.warn("update check unavailable", { error: String(error) });
     return {
-      currentVersion: APP_VERSION,
-      offer: readStoredMandatory(),
+      currentVersion,
+      offer: readStoredMandatory(currentVersion),
       message: "Cannot reach the update service right now.",
     };
   }

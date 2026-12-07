@@ -50,8 +50,16 @@ export function UpdateButton() {
   const installing = phase === "installing";
   const supported = state?.supported === true;
   const progress = updateProgressText(state);
+  // The manual link is only for builds that cannot self-update. A supported
+  // build must never show it while the background updater is checking or
+  // downloading, or the update looks like a click-to-download again.
+  const manualOffer =
+    state?.supported === false && offer?.url ? offer : null;
+  const updaterVisible =
+    supported && (downloading || ready || installing || phase === "error");
 
-  if (!ready && !downloading && !installing && !offer) return null;
+  if (!updaterVisible && !manualOffer) return null;
+
   if (installing) {
     return (
       <span
@@ -64,17 +72,15 @@ export function UpdateButton() {
     );
   }
 
-  if (!ready && !downloading) {
-    // Manual path: no updater in this build, or the feed is not published yet.
-    if (!offer?.url) return null;
+  if (manualOffer) {
     return (
       <button
         type="button"
         className="relative flex h-7 w-8 items-center justify-center rounded-[6px] text-accent hover:bg-surface-hover"
-        aria-label={`Update ${offer.version} available`}
-        title={`Camxora ${offer.version} is available`}
+        aria-label={`Update ${manualOffer.version} available`}
+        title={`Camxora ${manualOffer.version} is available`}
         data-testid="update-button"
-        onClick={() => void openOffer(offer)}
+        onClick={() => void openOffer(manualOffer)}
       >
         <Icon name="fa-download" size={13} />
         <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
@@ -82,28 +88,38 @@ export function UpdateButton() {
     );
   }
 
+  const failed = phase === "error";
+
   return (
     <div className="relative">
       <button
         type="button"
         className={classNames(
           "relative flex h-7 w-8 items-center justify-center rounded-[6px] hover:bg-surface-hover",
-          ready ? "text-accent" : "text-text-secondary",
+          ready ? "text-accent" : failed ? "text-danger" : "text-text-secondary",
         )}
-        aria-label={ready ? `Update ${version} ready to install` : "Downloading update"}
+        aria-label={
+          ready
+            ? `Update ${version} ready to install`
+            : failed
+              ? "Update failed"
+              : "Downloading update"
+        }
         aria-expanded={open}
         title={
           ready
             ? `Camxora ${version} is ready — click to install`
-            : `Downloading Camxora ${version ?? "update"}${progress ? ` · ${progress}` : ""}`
+            : failed
+              ? "Update failed — click to retry"
+              : `Downloading Camxora ${version ?? "update"}${progress ? ` · ${progress}` : ""}`
         }
         data-testid="update-button"
         onClick={() => setOpen((current) => !current)}
       >
-        <Icon name="fa-download" size={13} />
+        <Icon name={failed ? "fa-triangle-exclamation" : "fa-download"} size={13} />
         {ready ? (
           <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-        ) : state && state.percent > 0 ? (
+        ) : !failed && state && state.percent > 0 ? (
           <span className="absolute -bottom-0.5 right-0 rounded bg-surface-1 px-0.5 text-[8px] font-semibold leading-none text-accent">
             {state.percent}
           </span>
@@ -120,15 +136,21 @@ export function UpdateButton() {
             data-testid="update-panel"
           >
             <p className="text-body font-medium text-text-primary">
-              {ready ? `Camxora ${version} is ready` : `Downloading Camxora ${version ?? "update"}`}
+              {ready
+                ? `Camxora ${version} is ready`
+                : failed
+                  ? "Update failed"
+                  : `Downloading Camxora ${version ?? "update"}`}
             </p>
             <p className="mt-1 text-meta text-text-secondary">
               {ready
                 ? "Restart to finish installing. Your projects and local files are safe."
-                : state?.message ?? "The installer is downloading in the background."}
+                : failed
+                  ? "The background update failed. Retry to download it again."
+                  : (state?.message ?? "The installer is downloading in the background.")}
             </p>
 
-            {!ready ? (
+            {!ready && !failed ? (
               <div className="mt-3">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
                   <div
