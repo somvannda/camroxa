@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from platform_api.dependencies import get_db_pool
 from platform_api.middleware.auth import AuthContext, get_current_user
 from platform_api.repositories.job_queue_repo import JobQueueRepository
@@ -116,6 +116,11 @@ class EnqueueYouTubeMergeUploadResponse(BaseModel):
     file_path: str
     message: str
     blocked_reason: str | None = None
+    # Release Passport verdict for the batch being exported.
+    ai_tier: str | None = None
+    ai_tier_label: str | None = None
+    subscription_payout_eligible: bool | None = None
+    policy_warnings: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RunYouTubeUploadsRequest(BaseModel):
@@ -616,6 +621,10 @@ async def enqueue_youtube_merge_upload(
         file_path=result.file_path,
         message=result.message,
         blocked_reason=result.blocked_reason,
+        ai_tier=result.ai_tier,
+        ai_tier_label=result.ai_tier_label,
+        subscription_payout_eligible=result.subscription_payout_eligible,
+        policy_warnings=list(result.policy_warnings),
     )
 
 

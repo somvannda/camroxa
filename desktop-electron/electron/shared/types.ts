@@ -720,6 +720,14 @@ export interface YoutubeAvailability {
   error: string | null;
 }
 
+/** Release Passport verdict attached to the upload confirmation. */
+export interface YoutubeUploadPassport {
+  tier: "none" | "partly" | "fully" | "unknown";
+  tierLabel: string;
+  subscriptionPayoutEligible: boolean | null;
+  warnings: Array<{ code: string; severity: string; message: string }>;
+}
+
 /** What the confirmation dialog shows before anything is uploaded. */
 export interface YoutubeUploadPlan {
   key: string;
@@ -737,6 +745,7 @@ export interface YoutubeUploadPlan {
   category: string;
   madeForKids: boolean;
   containsSyntheticMedia: boolean;
+  passport: YoutubeUploadPassport | null;
 }
 
 export type YoutubeUploadPhase =

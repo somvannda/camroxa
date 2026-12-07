@@ -23,9 +23,9 @@ import {
   getUserPortalBaseUrl,
 } from "@/components/marketing/site-chrome";
 export const metadata: Metadata = {
-  title: "Camxora — Dual faceless YouTube channels in one studio",
+  title: "Camxora — Human-led YouTube music in one studio",
   description:
-    "Camxora replaces ChatGPT + Suno + CapCut/Vizzy hopping with one Windows studio: dual channels, marketplace templates with one-click setup, and a monetization-path refund.",
+    "Camxora replaces the six-tab grind with one Windows studio for human-led, AI-assisted YouTube music: dual channels, one-click templates, and a Release Passport that keeps every track payout-eligible.",
 };
 
 function CtaRow({
@@ -78,7 +78,7 @@ function CtaRow({
       {!hideCaption ? (
         <p className={`text-sm leading-6 text-slate-300/70 ${compact ? "text-center" : ""}`}>
           <Link className="text-fuchsia-100/90 underline-offset-2 hover:underline" href="/pricing">
-            {compact ? "Buy credits" : "See pricing & guarantee"}
+            {compact ? "Buy credits" : "See plans & policy"}
           </Link>
         </p>
       ) : null}
@@ -139,9 +139,10 @@ export default async function Home() {
       iconBg: "bg-fuchsia-400/15 ring-fuchsia-400/25 text-fuchsia-200",
     },
     {
-      icon: Sparkles,
-      title: "Monetization-path refund",
-      detail: "Follow the playbook. No monetization → full plan refund (conditions apply).",
+      icon: ShieldCheck,
+      title: "Release Passport, built in",
+      detail:
+        "Every track is classified No / Partly / Fully Gen AI before export, with the payout and store verdict for YouTube, Tidal, Spotify and Deezer. No guessing which tier you are in.",
       accent: "from-rose-500/25 via-red-500/10 to-transparent border-rose-400/25 ring-rose-400/10 text-rose-200",
       iconBg: "bg-rose-400/15 ring-rose-400/25 text-rose-200",
     },
@@ -153,8 +154,16 @@ export default async function Home() {
       a: "Not always on raw API sticker price — and that’s intentional. You’re paying for the production system: orchestration, dual/multi-channel profiles, marketplace templates with one-click setup, routing/uptime, and desktop export — not a single model at cost.",
     },
     {
+      q: "What happens when YouTube changes its AI rules?",
+      a: "The Release Passport re-runs your evidence against the current policy, so a track you classified last month is re-checked before the next upload. You see the disclosure tier, the subscription-payout verdict, and store eligibility. We do not guarantee revenue or a monetization outcome — platform rules and channel execution decide that.",
+    },
+    {
+      q: "Does Camxora still make fully AI music?",
+      a: "It can, but a fully AI track is now excluded from YouTube Premium / YouTube Music subscription payouts and rejected by Tidal. The studio is built for the payout-eligible path: human vocals, lyrics, arrangement or performance over AI production, with the human contribution recorded per track.",
+    },
+    {
       q: "Can I cancel anytime?",
-      a: "We don’t market a casual cancel-anytime promise. We stand behind a monetization guarantee: follow Camxora’s full workflow and YouTube policies; if your dual channels still don’t reach monetization, request a full plan refund via support@camxora.com.",
+      a: "You can cancel renewal from your account portal; access continues to the end of the paid period. Purchased credits are generally non-refundable once used, except where the law requires otherwise. We do not promise a monetization outcome.",
     },
     {
       q: "What’s included in marketplace templates?",
@@ -225,7 +234,7 @@ export default async function Home() {
       <MarketingHeader userPortalBaseUrl={userPortalBaseUrl} />
 
       <main className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col gap-20 px-6 py-14 md:px-10 md:py-20">
-        {/* Hero + 100% money-back guarantee */}
+        {/* Hero + payout-safe Release Passport */}
         <section className="border-b border-white/8 pb-16">
           <div className="w-full">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs uppercase tracking-[0.18em] text-slate-100/80">
@@ -233,12 +242,12 @@ export default async function Home() {
               Stop the ChatGPT + Suno + CapCut grind
             </div>
             <h1 className="mt-6 max-w-none font-display text-5xl font-semibold leading-[0.92] tracking-[-0.07em] text-white md:text-7xl">
-              Faceless YouTube music. One studio. Dual channels. One click.
+              Faceless channels. Human-led music. One studio. One click.
             </h1>
             <p className="mt-6 max-w-none text-base leading-8 text-slate-200/72 md:text-lg md:leading-8">
-              Camxora replaces the manual stack — lyrics, music, artwork, spectrum video, merge —
-              with a Windows desktop pipeline. Marketplace templates install in one click. Scale
-              from dual channels toward 10+.
+              Camxora replaces the manual stack — lyrics, vocals, music, artwork, spectrum video,
+              merge — with a Windows desktop pipeline. Every track gets a Release Passport, so you
+              know it is payout-eligible before you publish. Templates install in one click.
             </p>
           </div>
 
@@ -251,19 +260,19 @@ export default async function Home() {
                   </div>
                   <div>
                     <div className="text-[11px] uppercase tracking-[0.22em] text-emerald-100/70">
-                      Monetization guarantee
+                      Payout-safe by design
                     </div>
                     <div className="mt-0.5 font-display text-xl font-semibold tracking-[-0.03em] text-white md:text-2xl">
-                      Get monetized — or we refund 100%.
+                      Know your tier before you upload.
                     </div>
                   </div>
                 </div>
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {[
-                    { icon: BookOpenCheck, label: "Follow the Camxora playbook" },
-                    { icon: Youtube, label: "Publish dual YouTube channels" },
-                    { icon: BadgePercent, label: "No monetization → full plan refund" },
-                    { icon: Mail, label: "Email support@camxora.com" },
+                    { icon: BookOpenCheck, label: "Classify every track: No / Partly / Fully Gen AI" },
+                    { icon: Youtube, label: "Disclose correctly to YouTube and your distributor" },
+                    { icon: BadgePercent, label: "Catch templated batches before they get flagged" },
+                    { icon: Mail, label: "Route Fully Gen AI to ad revenue, not subscription payouts" },
                   ].map(({ icon: Icon, label }) => (
                     <div
                       key={label}
@@ -275,9 +284,10 @@ export default async function Home() {
                   ))}
                 </div>
                 <p className="mt-4 text-xs leading-5 text-slate-400">
-                  Refunds the plan fee — not AdSense.{" "}
+                  Policy review included. No revenue guarantee — platform rules and your channel
+                  execution decide outcomes.{" "}
                   <Link className="text-emerald-100/90 underline-offset-2 hover:underline" href="/pricing">
-                    Details
+                    Plans
                   </Link>
                   <span className="mx-1.5 text-slate-600">·</span>
                   <Link className="text-emerald-100/90 underline-offset-2 hover:underline" href="/terms">
@@ -305,12 +315,12 @@ export default async function Home() {
               </div>
               <ul className="mt-5 space-y-3 text-sm leading-6 text-slate-200/75">
                 {[
-                  "End-to-end faceless music pipeline",
+                  "End-to-end music pipeline with a human layer",
                   "Dual-channel capacity on paid plans",
                   "Free + premium marketplace templates (one-click setup)",
                   "Multi-provider AI routing for continuous production",
                   "Path to 10+ channels with less manual work",
-                  "100% plan refund if dual channels don’t monetize",
+                  "Release Passport on every track: tier, payout and store verdict",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-3">
                     <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
@@ -366,11 +376,12 @@ export default async function Home() {
               </div>
               <ul className="mt-6 space-y-4">
                 {[
-                  "Lyrics, music, images, video, merge in one desktop app",
-                  "Dual channels for more monetization chances",
+                  "Lyrics, vocals, music, images, video, merge in one desktop app",
+                  "Dual channels on one policy-safe pipeline",
                   "Marketplace templates: one-click download & setup",
                   "Routing across AI providers so work keeps moving",
                   "Grow toward 10+ channels without rebuilding the stack",
+                  "Release Passport warns before a batch looks mass-produced",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-3 text-sm leading-6 text-slate-100/85">
                     <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
@@ -623,15 +634,15 @@ export default async function Home() {
             </h2>
             <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-200/75 md:text-base">
               Camxora is the work system: dual channels, one-click templates, and a pipeline that
-              replaces the six-tab grind — with a 100% plan refund if dual channels don&apos;t
-              monetize under our playbook.
+              replaces the six-tab grind — with a Release Passport that keeps each track in the
+              payout-eligible tier.
             </p>
           </div>
           <div>
             <CtaRow userPortalBaseUrl={userPortalBaseUrl} compact />
             <p className="mt-4 text-sm leading-7 text-slate-200/65">
               <Link className="text-fuchsia-100/90 underline-offset-2 hover:underline" href="/pricing">
-                See guarantee details
+                See plans & policy
               </Link>
             </p>
           </div>

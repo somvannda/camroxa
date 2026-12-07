@@ -14,15 +14,15 @@ import { ContentPageShell } from "@/components/marketing/content-page-shell";
 export const metadata: Metadata = {
   title: "Features",
   description:
-    "Camxora helps you write lyrics, create music, generate artwork, build videos, and export YouTube-ready MP4s — without showing your face.",
+    "Camxora is a Windows studio for human-led, AI-assisted YouTube music — lyrics, vocals, artwork, video, merge, and a Release Passport that keeps every release payout-eligible.",
 };
 
 export default function FeaturesPage() {
   return (
     <ContentPageShell
       eyebrow="Features"
-      title="Everything you need to ship faceless music videos across dual channels."
-      description="Camxora is a Windows desktop studio for dual-channel lyrics, music, artwork, video templates, and export — with auto YouTube upload coming soon."
+      title="Everything you need to ship payout-eligible music videos across dual channels."
+      description="Camxora is a Windows desktop studio for dual-channel lyrics, vocals, music, artwork, video templates, and export — with AI disclosure and payout-tier checks built in."
       aside={
         <div className="space-y-5">
           <div>
@@ -46,6 +46,13 @@ export default function FeaturesPage() {
             detail:
               "Plan batches by date and channel, draft lyrics, polish them, and generate music when you are ready.",
             bullets: ["Batch planning by channel", "Draft, polish, and music generation"],
+          },
+          {
+            icon: ShieldCheck,
+            title: "Release Passport",
+            detail:
+              "Classify each track as No, Partly or Fully Gen AI from the roles that were actually made. See the YouTube subscription, ad, Tidal, Spotify and Deezer verdict before you export.",
+            bullets: ["Per-role AI evidence", "Payout and store verdicts", "Frozen JSON audit trail"],
           },
           {
             icon: ImageIcon,

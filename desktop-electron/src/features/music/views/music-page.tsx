@@ -11,6 +11,7 @@ import { ChannelPairCard } from "../components/channel-pair-card";
 import { MusicErrorBanner } from "../components/music-error-banner";
 import { MusicHistoryCard } from "../components/music-history-card";
 import { MusicSettingsStrip } from "../components/music-settings-strip";
+import { ReleasePassportCard } from "../components/release-passport-card";
 import { SongEditorCard } from "../components/song-editor-card";
 import {
   costByType,
@@ -283,6 +284,10 @@ export function MusicPage() {
   const historyLabel = useMemo(
     () => historySummary(history.batches, historyRows, history.summary),
     [history.batches, history.summary, historyRows],
+  );
+  const selectedHistoryRow = useMemo(
+    () => historyRows.find((row) => row.key === selectedRowKey) ?? null,
+    [historyRows, selectedRowKey],
   );
 
   const historyLimit = Math.max(8, Math.min(100, settings.historyWindow));
@@ -996,6 +1001,14 @@ export function MusicPage() {
           onSelectRow={selectHistoryRow}
           onOpenFolder={(row, side) => void openFolder(row, side)}
         />
+
+        {selectedHistoryRow ? (
+          <ReleasePassportCard
+            key={selectedHistoryRow.song.song_id}
+            songId={selectedHistoryRow.song.song_id}
+            songTitle={selectedHistoryRow.song.title}
+          />
+        ) : null}
       </div>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
