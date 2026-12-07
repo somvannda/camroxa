@@ -22,7 +22,11 @@ from platform_api.services.release_passport import (
     platform_verdicts,
     worst_tier,
 )
-from platform_api.services.release_passport_batch import summarise_batch
+from platform_api.services.release_passport_batch import (
+    batch_title_similarity,
+    summarise_batch,
+    title_similarity,
+)
 
 POST_BAN = datetime(2026, 12, 10, tzinfo=timezone.utc)
 PRE_BAN = datetime(2026, 12, 7, tzinfo=timezone.utc)
@@ -414,5 +418,20 @@ def test_distributor_declaration_for_unknown_evidence() -> None:
     assert declaration.distrokid_music_ai is None
     assert declaration.tidal_delivery == "allow"
     assert any("incomplete" in note for note in declaration.notes)
+
+
+def test_title_similarity_catches_near_duplicates() -> None:
+    assert title_similarity("Midnight Drive", "midnight drive") == 1.0
+    assert title_similarity("Midnight Drive (Official)", "Midnight Drive") == 1.0
+    assert title_similarity("Midnight Drive", "Midnight Rain") < 0.5
+    assert title_similarity("", "") == 1.0
+    assert title_similarity("Midnight", "") == 0.0
+
+
+def test_batch_title_similarity_uses_the_most_similar_pair() -> None:
+    assert batch_title_similarity(["Midnight Drive", "Midnight Drive", "Neon Rain"]) == 1.0
+    assert batch_title_similarity(["Alpha", "Beta", "Gamma"]) < 0.2
+    assert batch_title_similarity(["Only one title"]) == 0.0
+    assert batch_title_similarity([]) == 0.0
 
 

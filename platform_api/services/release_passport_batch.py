@@ -8,6 +8,7 @@ rows, so the passport router and the upload gate cannot drift apart.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict
 from typing import Any, Mapping
 from uuid import UUID
@@ -97,12 +98,8 @@ async def batch_is_owned(pool: Any, user_id: str, batch_id: UUID) -> bool:
     return bool(owned)
 
 
-async def load_batch_passports(
-    pool: Any, user_id: str, batch_id: UUID
-) -> list[ReleasePassport]:
-    """Build a passport for every track in a batch, including un-attested ones."""
-
-    rows = await pool.fetch(
+async def _load_batch_rows(pool: Any, user_id: str, batch_id: UUID) -> list[Any]:
+    return await pool.fetch(
         """
         SELECT s.id AS song_id, s.title AS song_title,
                p.title, p.artist, p.isrc, p.contributions, p.models,
@@ -117,6 +114,42 @@ async def load_batch_passports(
         user_id,
     )
 
+
+def _merge_originality(
+    stored: OriginalitySignals | None, fallback: OriginalitySignals | None
+) -> OriginalitySignals | None:
+    """Stored evidence wins; the batch signals fill only the missing fields."""
+
+    if stored is None and fallback is None:
+        return None
+    return OriginalitySignals(
+        template_reuse=(
+            stored.template_reuse
+            if stored and stored.template_reuse is not None
+            else fallback.template_reuse
+            if fallback
+            else None
+        ),
+        batch_similarity=(
+            stored.batch_similarity
+            if stored and stored.batch_similarity is not None
+            else fallback.batch_similarity
+            if fallback
+            else None
+        ),
+        uploads_last_24h=(
+            stored.uploads_last_24h
+            if stored and stored.uploads_last_24h is not None
+            else fallback.uploads_last_24h
+            if fallback
+            else None
+        ),
+    )
+
+
+def _build_passports(
+    rows: list[Any], fallback: OriginalitySignals | None = None
+) -> list[ReleasePassport]:
     passports: list[ReleasePassport] = []
     for row in rows:
         contributions = load_json(row["contributions"], {})
@@ -129,11 +162,69 @@ async def load_batch_passports(
             isrc=row["isrc"],
             contributions=contributions,
             models=models_from_row(row["models"]),
-            originality=originality_from_row(row["originality"]),
+            originality=_merge_originality(
+                originality_from_row(row["originality"]), fallback
+            ),
             declared_tier=row["declared_tier"],
         )
         passports.append(build_release_passport(data))
     return passports
+
+
+async def load_batch_passports(
+    pool: Any, user_id: str, batch_id: UUID
+) -> list[ReleasePassport]:
+    """Build a passport for every track in a batch, including un-attested ones."""
+
+    return _build_passports(await _load_batch_rows(pool, user_id, batch_id))
+
+
+_TITLE_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_TITLE_NOISE_RE = re.compile(
+    r"\((?:official|lyrics?|audio|video|hd|4k|visuali[sz]er)[^)]*\)|\[[^\]]*\]",
+    re.IGNORECASE,
+)
+
+
+def _title_tokens(title: str | None) -> set[str]:
+    text = _TITLE_NOISE_RE.sub(" ", str(title or ""))
+    return set(_TITLE_TOKEN_RE.findall(text.lower()))
+
+
+def title_similarity(left: str | None, right: str | None) -> float:
+    """Token Jaccard similarity between two titles, 0..1."""
+
+    a = _title_tokens(left)
+    b = _title_tokens(right)
+    if not a and not b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
+
+
+def batch_title_similarity(titles: list[str | None]) -> float:
+    """The most similar pair in the batch; the signal that catches duplicates."""
+
+    values = [title for title in titles if str(title or "").strip()]
+    if len(values) < 2:
+        return 0.0
+    return max(
+        title_similarity(values[i], values[j])
+        for i in range(len(values))
+        for j in range(i + 1, len(values))
+    )
+
+
+async def batch_uploads_last_24h(pool: Any, user_id: str) -> int:
+    count = await pool.fetchval(
+        """
+        SELECT count(*) FROM songs
+        WHERE user_id = $1::uuid AND created_at >= NOW() - INTERVAL '24 hours'
+        """,
+        user_id,
+    )
+    return int(count or 0)
 
 
 def summarise_batch(
@@ -178,4 +269,16 @@ async def build_batch_policy_summary(
 
     if not await batch_is_owned(pool, user_id, batch_id):
         return None
-    return summarise_batch(batch_id, await load_batch_passports(pool, user_id, batch_id))
+
+    rows = await _load_batch_rows(pool, user_id, batch_id)
+    # First pass only to read titles; then rebuild with the computed signals so
+    # the ORIGINALITY_RISK warning reflects the real catalogue, not client input.
+    draft = _build_passports(rows)
+    signals = OriginalitySignals(
+        batch_similarity=batch_title_similarity(
+            [passport.asset["title"] for passport in draft]
+        ),
+        uploads_last_24h=await batch_uploads_last_24h(pool, user_id),
+    )
+    passports = _build_passports(rows, signals)
+    return summarise_batch(batch_id, passports)

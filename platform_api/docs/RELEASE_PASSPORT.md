@@ -34,7 +34,11 @@ It takes per-role evidence and returns:
   `DECLARED_TIER_MISMATCH`, `UNLICENSED_MODEL`, `AI_VOCALS`,
   `ORIGINALITY_RISK`, …);
 - a pre-release checklist;
-- a frozen JSON passport snapshot for the audit trail.
+- a frozen JSON passport snapshot for the audit trail;
+- automatic originality signals: the batch summary computes the closest title
+  pair (ignoring “Official”, “Lyrics”, “Audio” suffixes) and the creator's
+  uploads in the last 24 hours from `songs`, so `ORIGINALITY_RISK` fires without
+  the client sending anything.
 
 The evidence is the source of truth. The tier is never edited by hand; it is
 recomputed on every read, so a policy change re-evaluates old tracks.
