@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../components/icon";
 import { Button } from "../../components/button";
@@ -377,6 +377,100 @@ function ContextItem({
   );
 }
 
+function ContextSubmenu({
+  children,
+  icon,
+  label,
+  disabled = false,
+  title,
+}: {
+  children: ReactNode;
+  icon: string;
+  label: string;
+  disabled?: boolean;
+  title?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [side, setSide] = useState<"left" | "right">("right");
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<number | null>(null);
+
+  const cancelClose = () => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => {
+      setOpen(false);
+      closeTimer.current = null;
+    }, 140);
+  };
+
+  useEffect(
+    () => () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  const show = () => {
+    if (disabled) return;
+    cancelClose();
+    const rect = anchorRef.current?.getBoundingClientRect();
+    if (rect) {
+      // Open into the viewport: flip left when a right-side submenu would clip.
+      setSide(rect.right + 288 > window.innerWidth ? "left" : "right");
+    }
+    setOpen(true);
+  };
+
+  return (
+    <div
+      ref={anchorRef}
+      className="relative"
+      onMouseEnter={show}
+      onMouseLeave={scheduleClose}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        title={title}
+        className="flex h-7 w-full items-center whitespace-nowrap rounded-[5px] px-2 text-left text-body text-text-secondary hover:bg-surface-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        onClick={(event) => {
+          event.stopPropagation();
+          if (open) setOpen(false);
+          else show();
+        }}
+      >
+        <Icon name={icon} size={11} className="mr-2" />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <Icon name="fa-chevron-right" size={9} className="ml-2 shrink-0 text-text-muted" />
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label={label}
+          className={`absolute top-0 z-[110] w-[280px] rounded-card border border-border bg-surface-1 p-1 shadow-[0_18px_48px_rgba(0,0,0,.55)] ${
+            side === "left" ? "right-full" : "left-full"
+          }`}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function ProgressTable({
   rows,
   loading,
@@ -495,7 +589,7 @@ export function ProgressTable({
           <h2 className="text-title font-semibold text-text-primary">Operational rows</h2>
           <p className="mt-0.5 text-meta text-text-secondary">
             Select a row for its stage timeline, paths and recovery actions. Right-click a row for
-            run-folder, copy and upload actions.
+            grouped run-folder, render, copy and upload actions.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -586,179 +680,201 @@ export function ProgressTable({
           <div
             role="menu"
             aria-label="Progress row actions"
-            className="fixed z-[100] max-h-[calc(100vh-16px)] w-[300px] overflow-y-auto rounded-card border border-border bg-surface-1 p-1 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
+            className="fixed z-[100] w-[300px] rounded-card border border-border bg-surface-1 p-1 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
             style={{ left: menu.x, top: menu.y }}
             onClick={(event) => event.stopPropagation()}
             data-testid="progress-row-menu"
           >
-            <ContextItem
-              disabled={!runDir}
-              onClick={() => run(() => onOpenFolder?.(runDir))}
-            >
-              <Icon name="fa-folder-open" size={11} className="mr-2" />
-              Open run folder
-            </ContextItem>
-            <ContextItem
-              disabled={!runDir}
-              onClick={() => run(() => onDownloadMissing?.(menu.row))}
-            >
-              <Icon name="fa-download" size={11} className="mr-2" />
-              Download missing MP3s{missingMp3s > 0 ? ` (${missingMp3s})` : ""}
-            </ContextItem>
-            <ContextItem
-              disabled={!runDir}
-              onClick={() => run(() => onChangeRunFolder?.(menu.row))}
-            >
-              <Icon name="fa-folder-tree" size={11} className="mr-2" />
-              Change run folder & resume…
-            </ContextItem>
-            <ContextItem
-              disabled={!menuLocal?.mergedPath && !menuLocal?.outputPath}
-              onClick={() =>
-                run(() => onReveal?.(menuLocal?.mergedPath ?? menuLocal?.outputPath ?? ""))
-              }
-            >
-              <Icon name="fa-film" size={11} className="mr-2" />
-              Reveal rendered video
-            </ContextItem>
-            <ContextItem
-              disabled={!menu.row.meta.batch_id}
-              onClick={() => run(() => onCopy?.(menu.row.meta.batch_id))}
-            >
-              <Icon name="fa-copy" size={11} className="mr-2" />
-              Copy batch ID
-            </ContextItem>
-            <ContextItem disabled={!rowAlbum} onClick={() => run(() => onCopy?.(rowAlbum))}>
-              <Icon name="fa-copy" size={11} className="mr-2" />
-              Copy album
-            </ContextItem>
-            {draftFailures.length > 0 ? (
-              <ContextItem onClick={() => run(() => onRetryDrafts?.(menu.row))}>
-                <Icon name="fa-rotate-right" size={11} className="mr-2" />
-                Retry failed drafts ({draftFailures.length})
-              </ContextItem>
-            ) : null}
-            {sunoFailures.length > 0 ? (
-              <ContextItem onClick={() => run(() => onRetrySuno?.(menu.row))}>
-                <Icon name="fa-rotate-right" size={11} className="mr-2" />
-                Retry failed Suno ({sunoFailures.length})
-              </ContextItem>
-            ) : null}
-            {manualFolder ? (
-              <ContextItem onClick={() => run(() => onOpenFolder?.(manualFolder))}>
-                <Icon name="fa-folder-open" size={11} className="mr-2" />
-                Open manual folder
-              </ContextItem>
-            ) : null}
-            <div className="my-1 h-px bg-border" />
-            <ContextItem
-              disabled={!canRetryImages}
-              onClick={() => run(() => onRetryImage?.(menu.row))}
-            >
-              <Icon name="fa-rotate-right" size={11} className="mr-2" />
-              Retry images
-            </ContextItem>
-            <ContextItem
-              disabled={!menuLocal?.running || !onPipelineCancel}
-              onClick={() => run(() => onPipelineCancel?.())}
-            >
-              <Icon name="fa-stop" size={11} className="mr-2" />
-              Cancel video render
-            </ContextItem>
-            <ContextItem
-              disabled={!onPipelineRenderRow || !menu.row.meta.batch_id || !menu.row.meta.profile_id}
-              onClick={() => run(() => onPipelineRenderRow?.(menu.row))}
-            >
-              <Icon name="fa-play" size={11} className="mr-2" />
-              Render this batch
-            </ContextItem>
-            <ContextItem
-              disabled={!onPipelineStart}
-              onClick={() => run(() => onPipelineStart?.())}
-            >
-              <Icon name="fa-play" size={11} className="mr-2" />
-              Continue video render
-            </ContextItem>
-            <ContextItem
-              disabled={!menuLocal?.retryBatchId || !onPipelineRetry}
-              onClick={() => run(() => onPipelineRetry?.(menuLocal?.retryBatchId ?? ""))}
-            >
-              <Icon name="fa-rotate-right" size={11} className="mr-2" />
-              Retry failed render
-            </ContextItem>
-            <ContextItem
-              disabled={!canMerge}
-              title={mergeHint}
-              onClick={() =>
-                run(() => onPipelineMerge?.(mergeBatchId ?? ""))
-              }
-            >
-              <Icon name="fa-object-group" size={11} className="mr-2" />
-              {menuLocal?.mergedPath ? "Merge videos again" : "Merge videos"}
-            </ContextItem>
-            <ContextItem
-              disabled={!menuLocal || menuLocal.total === 0 || !onPipelineForce}
-              onClick={() =>
-                run(() =>
-                  onPipelineForce?.({
-                    mode: "force",
-                    batchId: menuLocal?.jobs[0]
-                      ? pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId
-                      : undefined,
-                  }),
-                )
-              }
-            >
-              <Icon name="fa-rotate-right" size={11} className="mr-2" />
-              Force regenerate MP4s
-            </ContextItem>
-            <ContextItem
-              disabled={!menuLocal || menuLocal.total === 0 || !onPipelineForce}
-              onClick={() =>
-                run(() =>
-                  onPipelineForce?.({
-                    mode: "repair",
-                    batchId: menuLocal?.jobs[0]
-                      ? pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId
-                      : undefined,
-                  }),
-                )
-              }
-            >
-              <Icon name="fa-wrench" size={11} className="mr-2" />
-              Repair missing/broken MP4s
-            </ContextItem>
-            {menuLocal?.jobs.slice(0, 8).map((job) => (
+            <ContextSubmenu icon="fa-folder-open" label="Run & files">
               <ContextItem
-                key={job.id}
-                title={job.title}
-                onClick={() => run(() => onPipelineForce?.({ mode: "single", jobIds: [job.id] }))}
+                disabled={!runDir}
+                onClick={() => run(() => onOpenFolder?.(runDir))}
+              >
+                <Icon name="fa-folder-open" size={11} className="mr-2" />
+                Open run folder
+              </ContextItem>
+              <ContextItem
+                disabled={!runDir}
+                onClick={() => run(() => onDownloadMissing?.(menu.row))}
+              >
+                <Icon name="fa-download" size={11} className="mr-2" />
+                Download missing MP3s{missingMp3s > 0 ? ` (${missingMp3s})` : ""}
+              </ContextItem>
+              <ContextItem
+                disabled={!runDir}
+                onClick={() => run(() => onChangeRunFolder?.(menu.row))}
+              >
+                <Icon name="fa-folder-tree" size={11} className="mr-2" />
+                Change run folder & resume…
+              </ContextItem>
+              <ContextItem
+                disabled={!menuLocal?.mergedPath && !menuLocal?.outputPath}
+                onClick={() =>
+                  run(() => onReveal?.(menuLocal?.mergedPath ?? menuLocal?.outputPath ?? ""))
+                }
               >
                 <Icon name="fa-film" size={11} className="mr-2" />
-                <span className="min-w-0 flex-1 truncate">
-                  Regenerate {job.title || "track"}
-                </span>
+                Reveal rendered video
               </ContextItem>
-            ))}
-            <ContextItem
-              disabled={!youtubeUrl}
-              onClick={() => run(() => onOpenExternal(youtubeUrl))}
-            >
-              <Icon name="fa-arrow-up-right-from-square" size={11} className="mr-2" />
-              Open YouTube URL
-            </ContextItem>
-            <ContextItem disabled={!onUpload} onClick={() => run(() => onUpload?.(menu.row))}>
-              <Icon name="fa-arrow-up-from-bracket" size={11} className="mr-2" />
-              Upload to YouTube…
-            </ContextItem>
-            <div className="my-1 h-px bg-border" />
-            <ContextItem
-              disabled={!onDeleteBatch}
-              onClick={() => run(() => onDeleteBatch?.(menu.row))}
-            >
-              <Icon name="fa-trash" size={11} className="mr-2" />
-              Delete batch…
-            </ContextItem>
+              {manualFolder ? (
+                <ContextItem onClick={() => run(() => onOpenFolder?.(manualFolder))}>
+                  <Icon name="fa-folder-open" size={11} className="mr-2" />
+                  Open manual folder
+                </ContextItem>
+              ) : null}
+            </ContextSubmenu>
+
+            <ContextSubmenu icon="fa-rotate-right" label="Fix & retry">
+              {draftFailures.length > 0 ? (
+                <ContextItem onClick={() => run(() => onRetryDrafts?.(menu.row))}>
+                  <Icon name="fa-rotate-right" size={11} className="mr-2" />
+                  Retry failed drafts ({draftFailures.length})
+                </ContextItem>
+              ) : null}
+              {sunoFailures.length > 0 ? (
+                <ContextItem onClick={() => run(() => onRetrySuno?.(menu.row))}>
+                  <Icon name="fa-rotate-right" size={11} className="mr-2" />
+                  Retry failed Suno ({sunoFailures.length})
+                </ContextItem>
+              ) : null}
+              <ContextItem
+                disabled={!canRetryImages}
+                onClick={() => run(() => onRetryImage?.(menu.row))}
+              >
+                <Icon name="fa-rotate-right" size={11} className="mr-2" />
+                Retry images
+              </ContextItem>
+              <ContextItem
+                disabled={!menuLocal?.retryBatchId || !onPipelineRetry}
+                onClick={() => run(() => onPipelineRetry?.(menuLocal?.retryBatchId ?? ""))}
+              >
+                <Icon name="fa-rotate-right" size={11} className="mr-2" />
+                Retry failed render
+              </ContextItem>
+              <div className="my-1 h-px bg-border" />
+              <ContextItem
+                disabled={!menuLocal || menuLocal.total === 0 || !onPipelineForce}
+                onClick={() =>
+                  run(() =>
+                    onPipelineForce?.({
+                      mode: "force",
+                      batchId: menuLocal?.jobs[0]
+                        ? pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId
+                        : undefined,
+                    }),
+                  )
+                }
+              >
+                <Icon name="fa-rotate-right" size={11} className="mr-2" />
+                Force regenerate MP4s
+              </ContextItem>
+              <ContextItem
+                disabled={!menuLocal || menuLocal.total === 0 || !onPipelineForce}
+                onClick={() =>
+                  run(() =>
+                    onPipelineForce?.({
+                      mode: "repair",
+                      batchId: menuLocal?.jobs[0]
+                        ? pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId
+                        : undefined,
+                    }),
+                  )
+                }
+              >
+                <Icon name="fa-wrench" size={11} className="mr-2" />
+                Repair missing/broken MP4s
+              </ContextItem>
+              {menuLocal && menuLocal.jobs.length > 0 ? (
+                <ContextSubmenu
+                  icon="fa-film"
+                  label={`Regenerate a track… (${Math.min(menuLocal.jobs.length, 8)})`}
+                  disabled={!onPipelineForce}
+                >
+                  {menuLocal.jobs.slice(0, 8).map((job) => (
+                    <ContextItem
+                      key={job.id}
+                      title={job.title}
+                      onClick={() =>
+                        run(() => onPipelineForce?.({ mode: "single", jobIds: [job.id] }))
+                      }
+                    >
+                      <Icon name="fa-film" size={11} className="mr-2" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {job.title || "Untitled track"}
+                      </span>
+                    </ContextItem>
+                  ))}
+                </ContextSubmenu>
+              ) : null}
+            </ContextSubmenu>
+
+            <ContextSubmenu icon="fa-film" label="Render & merge">
+              <ContextItem
+                disabled={!onPipelineRenderRow || !menu.row.meta.batch_id || !menu.row.meta.profile_id}
+                onClick={() => run(() => onPipelineRenderRow?.(menu.row))}
+              >
+                <Icon name="fa-play" size={11} className="mr-2" />
+                Render this batch
+              </ContextItem>
+              <ContextItem
+                disabled={!canMerge}
+                title={mergeHint}
+                onClick={() => run(() => onPipelineMerge?.(mergeBatchId ?? ""))}
+              >
+                <Icon name="fa-object-group" size={11} className="mr-2" />
+                {menuLocal?.mergedPath ? "Merge this video again" : "Merge this video"}
+              </ContextItem>
+              <ContextItem
+                disabled={!onPipelineStart}
+                onClick={() => run(() => onPipelineStart?.())}
+              >
+                <Icon name="fa-play" size={11} className="mr-2" />
+                Continue video render
+              </ContextItem>
+              <ContextItem
+                disabled={!menuLocal?.running || !onPipelineCancel}
+                onClick={() => run(() => onPipelineCancel?.())}
+              >
+                <Icon name="fa-stop" size={11} className="mr-2" />
+                Cancel video render
+              </ContextItem>
+            </ContextSubmenu>
+
+            <ContextSubmenu icon="fa-copy" label="Copy & publish">
+              <ContextItem
+                disabled={!menu.row.meta.batch_id}
+                onClick={() => run(() => onCopy?.(menu.row.meta.batch_id))}
+              >
+                <Icon name="fa-copy" size={11} className="mr-2" />
+                Copy batch ID
+              </ContextItem>
+              <ContextItem disabled={!rowAlbum} onClick={() => run(() => onCopy?.(rowAlbum))}>
+                <Icon name="fa-copy" size={11} className="mr-2" />
+                Copy album
+              </ContextItem>
+              <div className="my-1 h-px bg-border" />
+              <ContextItem disabled={!onUpload} onClick={() => run(() => onUpload?.(menu.row))}>
+                <Icon name="fa-arrow-up-from-bracket" size={11} className="mr-2" />
+                Upload to YouTube…
+              </ContextItem>
+              <ContextItem
+                disabled={!youtubeUrl}
+                onClick={() => run(() => onOpenExternal(youtubeUrl))}
+              >
+                <Icon name="fa-arrow-up-right-from-square" size={11} className="mr-2" />
+                Open YouTube URL
+              </ContextItem>
+            </ContextSubmenu>
+
+            <ContextSubmenu icon="fa-trash" label="Danger">
+              <ContextItem
+                disabled={!onDeleteBatch}
+                onClick={() => run(() => onDeleteBatch?.(menu.row))}
+              >
+                <Icon name="fa-trash" size={11} className="mr-2" />
+                Delete batch…
+              </ContextItem>
+            </ContextSubmenu>
           </div>,
           document.body,
         )

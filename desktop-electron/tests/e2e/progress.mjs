@@ -497,29 +497,35 @@ async function successWithManualRecovery() {
     const targetRow = rowsLocator.filter({ hasText: "NS-2601" }).first();
     await targetRow.waitFor({ timeout: 10_000 });
 
-    // Right-click menu keeps the operational actions reachable from a row.
+    // Right-click exposes a small set of groups; operational actions live in
+    // the second tier (and track regeneration in the third).
     await targetRow.click({ button: "right" });
     const rowMenu = page.getByTestId("progress-row-menu");
     await rowMenu.waitFor({ timeout: 5_000 });
     const menuText = await rowMenu.innerText();
+    for (const label of ["Run & files", "Fix & retry", "Render & merge", "Copy & publish", "Danger"]) {
+      assert(menuText.includes(label), `Row menu missing group "${label}"`);
+    }
+    for (const label of ["Open run folder", "Merge this video", "Copy batch ID"]) {
+      assert(!menuText.includes(label), `Tier-2 action "${label}" must stay inside a submenu`);
+    }
+
+    const openGroup = async (name) => {
+      await rowMenu.getByRole("menuitem", { name, exact: true }).hover();
+      await page.waitForTimeout(200);
+    };
+
+    await openGroup("Run & files");
+    const runGroupText = await rowMenu.innerText();
     for (const label of [
       "Open run folder",
       "Reveal rendered video",
-      "Copy batch ID",
-      "Copy album",
-      "Retry images",
-      "Cancel video render",
-      "Continue video render",
-      "Retry failed render",
-      "Merge videos",
-      "Force regenerate MP4s",
-      "Repair missing/broken MP4s",
       "Change run folder & resume",
-      "Upload to YouTube",
+      "Download missing MP3s",
     ]) {
-      assert(menuText.includes(label), `Row menu missing "${label}"`);
+      assert(runGroupText.includes(label), `Run group missing "${label}"`);
     }
-    await rowMenu.getByRole("menuitem", { name: "Copy batch ID" }).click();
+    await page.keyboard.press("Escape");
     await rowMenu.waitFor({ state: "detached", timeout: 5_000 });
 
     const openRowMenu = async () => {
@@ -528,31 +534,60 @@ async function successWithManualRecovery() {
       return rowMenu;
     };
 
-    await (
-      await openRowMenu()
-    )
-      .getByRole("menuitem", { name: /Retry failed drafts/ })
-      .click();
+    await openRowMenu();
+    await openGroup("Render & merge");
+    const renderGroupText = await rowMenu.innerText();
+    for (const label of [
+      "Render this batch",
+      "Merge this video",
+      "Continue video render",
+      "Cancel video render",
+    ]) {
+      assert(renderGroupText.includes(label), `Render group missing "${label}"`);
+    }
+    await page.keyboard.press("Escape");
+    await rowMenu.waitFor({ state: "detached", timeout: 5_000 });
+
+    await openRowMenu();
+    await openGroup("Fix & retry");
+    const fixGroupText = await rowMenu.innerText();
+    for (const label of [
+      "Retry images",
+      "Retry failed render",
+      "Force regenerate MP4s",
+      "Repair missing/broken MP4s",
+    ]) {
+      assert(fixGroupText.includes(label), `Fix group missing "${label}"`);
+    }
+    await page.keyboard.press("Escape");
+    await rowMenu.waitFor({ state: "detached", timeout: 5_000 });
+
+    await openRowMenu();
+    await openGroup("Copy & publish");
+    await rowMenu.getByRole("menuitem", { name: "Copy batch ID" }).click();
+    await rowMenu.waitFor({ state: "detached", timeout: 5_000 });
+
+    await openRowMenu();
+    await openGroup("Fix & retry");
+    await rowMenu.getByRole("menuitem", { name: /Retry failed drafts/ }).click();
     await page.waitForTimeout(500);
     assert(menuCalls.includes("retry-draft"), "Retry failed drafts did not call the batch endpoint");
 
-    await (
-      await openRowMenu()
-    )
-      .getByRole("menuitem", { name: /Retry failed Suno/ })
-      .click();
+    await openRowMenu();
+    await openGroup("Fix & retry");
+    await rowMenu.getByRole("menuitem", { name: /Retry failed Suno/ }).click();
     await page.waitForTimeout(500);
     assert(menuCalls.includes("retry-suno"), "Retry failed Suno did not call the batch endpoint");
 
-    await (await openRowMenu()).getByRole("menuitem", { name: "Retry images" }).click();
+    await openRowMenu();
+    await openGroup("Fix & retry");
+    await rowMenu.getByRole("menuitem", { name: "Retry images" }).click();
     await page.waitForTimeout(500);
     assert(menuCalls.includes("image-retry"), "Retry images did not call the image endpoint");
 
-    await (
-      await openRowMenu()
-    )
-      .getByRole("menuitem", { name: /Download missing MP3s/ })
-      .click();
+    await openRowMenu();
+    await openGroup("Run & files");
+    await rowMenu.getByRole("menuitem", { name: /Download missing MP3s/ }).click();
     await page.waitForTimeout(800);
     assert(
       menuCalls.includes("redownload-plan") && menuCalls.includes("sync-local"),
