@@ -247,16 +247,17 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     validate_production_settings(settings)
 
     try:
-        from platform_api.migrations.runner import run_pending_migrations
-
-        await run_pending_migrations()
-
+        # Migrations run once, before any worker starts, via the
+        # `camxora-api.service` ExecStartPre hook, which calls the locked
+        # entrypoint (python -m platform_api.migrations.upgrade).
+        # Doing it here in every worker was a race: with four workers, one
+        # worker's Alembic run failed with "connection is closed" and left that
+        # worker alive with no DB pool, so it answered 500 to ~45% of all
+        # traffic while systemd still reported the unit healthy (2026-12-08).
+        #
         # Alembic's env.py runs logging.config.fileConfig(), which defaults to
-        # disable_existing_loggers=True and therefore disables every logger
-        # created before the migration — including the request/audit loggers.
-        # That is why no [access] line (and no 5xx) reached the journal for a
-        # week (2026-10-21). env.py now passes disable_existing_loggers=False;
-        # re-asserting here also covers any future reconfiguration.
+        # disable_existing_loggers=True. Migrations no longer run in-process;
+        # re-assert logging anyway so any future reconfiguration is covered.
         configure_api_logging()
 
         # --- Create asyncpg connection pool ---
@@ -635,9 +636,15 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.info("Platform API ready on port 8000 — idle until requests or batch generation.")
 
     except Exception as exc:
-        logger.error("Failed to initialize application resources: %s", exc)
-        # Still yield so the app can serve error responses / health degraded
-        # In production, you'd likely want to fail hard here.
+        logger.exception("Failed to initialize application resources: %s", exc)
+        # Fail hard. Swallowing this used to `yield` anyway, which left a
+        # half-initialised worker serving every request with HTTP 500 (no DB
+        # pool, no Redis, no auth/rate-limit middleware) while systemd saw a
+        # healthy unit — one of four workers took ~45% of all traffic and
+        # returned 100% 500s (2026-12-08). Raising makes uvicorn exit this
+        # worker so the parent/systemd replace it instead of degrading a
+        # fraction of every endpoint's traffic.
+        raise
 
     yield
 

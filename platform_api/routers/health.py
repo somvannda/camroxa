@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from platform_api.config import Settings, environment_display_label, get_settings
 from platform_api.dependencies import get_db_pool as get_app_db_pool
@@ -52,9 +52,17 @@ class DatabasePool(Protocol):
     async def execute(self, query: str) -> Any: ...
 
 
-def get_db_pool() -> DatabasePool:
-    """Dependency providing the real database pool for health checks."""
-    return get_app_db_pool()
+def get_db_pool() -> DatabasePool | None:
+    """Dependency providing the real database pool for health checks.
+
+    Returns ``None`` instead of raising when the lifespan has not initialised
+    the pool. Raising here turned every probe into an unhandled 500; a missing
+    pool is the API saying "not ready", which belongs in the 503 body.
+    """
+    try:
+        return get_app_db_pool()
+    except RuntimeError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -62,8 +70,11 @@ def get_db_pool() -> DatabasePool:
 # ---------------------------------------------------------------------------
 
 
-async def _check_database(pool: DatabasePool) -> bool:
+async def _check_database(pool: DatabasePool | None) -> bool:
     """Check database connectivity by running SELECT 1 with a timeout."""
+    if pool is None:
+        logger.debug("Health check: database pool not initialised")
+        return False
     try:
         await asyncio.wait_for(
             pool.execute("SELECT 1"),
@@ -123,8 +134,9 @@ async def _check_slai() -> bool:
 
 @router.get("/health")
 async def health_check(
+    response: Response,
     settings: Settings = Depends(get_settings),
-    db_pool: DatabasePool = Depends(get_db_pool),
+    db_pool: DatabasePool | None = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Return service health status.
 
@@ -163,6 +175,10 @@ async def health_check(
     # Determine overall status.
     if not db_result:
         status = "unhealthy"
+        # A worker that is up but has no database pool is not ready. Answering
+        # 200 here made a half-initialised worker look healthy to uptime
+        # monitors; 503 keeps the body but fails the probe honestly.
+        response.status_code = 503
     elif not (suno_ok and fal_ok and slai_ok):
         status = "degraded"
     else:
