@@ -629,7 +629,14 @@ jobs:
           done
           curl -fsS http://127.0.0.1:4003/health
 
-      # platform_api migrates on startup, so seed after it is healthy.
+      # platform_api no longer migrates inside each worker's lifespan (four
+      # workers raced for the advisory lock); apply the schema once first.
+      - name: Migrate platform_api database
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: python -m platform_api.migrations.upgrade
+
+      # Seed after the API is healthy (schema applied by the step above).
       - name: Start platform_api
         if: steps.changes.outputs.run == 'true'
         shell: bash
