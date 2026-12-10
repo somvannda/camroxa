@@ -12,10 +12,10 @@ export type PublicDesktopRelease = {
 
 /** Previous desktop line that stays downloadable beside the current release. */
 export const PREVIOUS_DESKTOP_RELEASE = {
-  version: "1.7.1",
-  label: "Camxora Desktop 1.7.1 (previous)",
+  version: "1.7.2",
+  label: "Camxora Desktop 1.7.2 (previous)",
   description:
-    "The earlier Python desktop. It is kept available for anyone who needs it; installing 2.0.0 replaces it.",
+    "The earlier Python desktop, kept available for anyone who needs it. 1.7.2 includes the MP3 download reliability fix; installing 2.x replaces it.",
 } as const;
 
 /** Public installer URL for any uploaded version (the API serves the storage file). */

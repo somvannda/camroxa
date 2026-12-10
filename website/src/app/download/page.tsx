@@ -202,7 +202,7 @@ export default async function DownloadPage() {
             rel="noopener noreferrer"
             target="_blank"
           >
-            Download 1.7.1
+            Download {PREVIOUS_DESKTOP_RELEASE.version}
             <Download className="h-4 w-4" />
           </a>
         </div>
