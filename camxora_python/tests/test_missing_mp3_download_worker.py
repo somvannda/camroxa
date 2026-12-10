@@ -160,3 +160,86 @@ def test_missing_mp3_worker_uses_fallback_url(
     synced = api.sync_music_downloads.call_args[0][0]
     assert synced[0].downloaded_secondary is True
     assert synced[0].downloaded_primary is None
+
+
+def test_missing_mp3_worker_surfaces_the_download_reason(
+    qapp: QApplication, tmp_path: Path, monkeypatch
+) -> None:
+    import shared.workers.data_workers as data_workers_module
+
+    monkeypatch.setattr(data_workers_module, "has_sufficient_free_space", lambda *_a, **_k: True)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    target = run_dir / "1. Track_OK.mp3"
+
+    api = MagicMock()
+    api.sync_local_progress.return_value = ProgressLocalSyncResponse(updated=1)
+    api.get_batch_redownload_plan.return_value = BatchRedownloadPlanResponse(
+        items=[
+            BatchRedownloadItem(
+                task_id="task-timeout",
+                title="Track",
+                track_number=1,
+                download_url="https://example.test/slow.mp3",
+                target_path=str(target),
+            )
+        ]
+    )
+
+    def _timed_out(_url: str, _target: str):
+        return data_workers_module._DownloadOutcome(
+            False, None, "The MP3 download timed out after 180s."
+        )
+
+    monkeypatch.setattr(
+        "shared.workers.data_workers.MusicDownloadSyncWorker._download_file",
+        staticmethod(_timed_out),
+    )
+
+    results: list[MissingMp3DownloadResult] = []
+    worker = MissingMp3DownloadWorker(
+        api,
+        batch_id="batch-1",
+        profile_id="profile-1",
+        role="OK",
+        run_dir=str(run_dir),
+    )
+    worker.succeeded.connect(results.append)
+    worker.start()
+    assert worker.wait(5_000)
+    _pump()
+
+    assert results[0].failed == 1
+    assert results[0].first_error == "The MP3 download timed out after 180s."
+    synced = api.sync_music_downloads.call_args[0][0]
+    assert synced[0].downloaded_primary is False
+
+
+def test_missing_mp3_worker_reports_unavailable_run_folder(
+    qapp: QApplication, tmp_path: Path, monkeypatch
+) -> None:
+    import shared.workers.data_workers as data_workers_module
+
+    monkeypatch.setattr(data_workers_module, "has_sufficient_free_space", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        "shared.services.file_service.ensure_directory", lambda *_a, **_k: None
+    )
+
+    api = MagicMock()
+    missing_dir = tmp_path / "detached-drive" / "run"
+    errors: list[str] = []
+    worker = MissingMp3DownloadWorker(
+        api,
+        batch_id="batch-1",
+        profile_id="profile-1",
+        role="OK",
+        run_dir=str(missing_dir),
+    )
+    worker.failed.connect(errors.append)
+    worker.start()
+    assert worker.wait(5_000)
+    _pump()
+
+    assert len(errors) == 1
+    assert "Run folder is not available on this PC" in errors[0]
+    api.get_batch_redownload_plan.assert_not_called()

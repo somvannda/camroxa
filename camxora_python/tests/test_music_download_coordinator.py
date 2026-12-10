@@ -229,32 +229,48 @@ def test_sync_worker_skips_item_with_unwritable_output_dir_but_syncs_others(
     assert synced[0].task_id == "task-good"
 
 
+class _FakeStreamResponse:
+    def __init__(self, content: bytes) -> None:
+        self._content = content
+        self.headers = {"content-length": str(len(content))}
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def iter_bytes(self):
+        yield self._content
+
+    def __enter__(self) -> "_FakeStreamResponse":
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+
+class _FakeStreamClient:
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def __enter__(self) -> "_FakeStreamClient":
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+    def stream(self, _method: str, url: str) -> _FakeStreamResponse:
+        return _FakeStreamResponse(b"")
+
+
 def test_download_file_rejects_empty_response_body(tmp_path, monkeypatch) -> None:
-    class _FakeResponse:
-        content = b""
-
-        def raise_for_status(self) -> None:
-            return None
-
-    class _FakeClient:
-        def __init__(self, *args, **kwargs) -> None:
-            pass
-
-        def __enter__(self) -> "_FakeClient":
-            return self
-
-        def __exit__(self, *args) -> None:
-            return None
-
-        def get(self, _url: str) -> _FakeResponse:
-            return _FakeResponse()
-
-    monkeypatch.setattr("httpx.Client", _FakeClient)
+    monkeypatch.setattr("httpx.Client", _FakeStreamClient)
 
     target = tmp_path / "empty.mp3"
-    ok = MusicDownloadSyncWorker._download_file("https://example.test/empty.mp3", str(target))
+    outcome = MusicDownloadSyncWorker._download_file(
+        "https://example.test/empty.mp3", str(target)
+    )
 
-    assert ok is False
+    assert outcome.ok is False
+    assert outcome.message == "The server returned an empty download."
     assert not target.exists()
 
 
@@ -263,68 +279,40 @@ def test_download_file_rewrites_suno_m4a_and_saves_mpeg(tmp_path, monkeypatch) -
     m4a = b"\x00\x00\x00\x20ftypisom" + b"\x00" * 300
     requested: list[str] = []
 
-    class _FakeResponse:
-        def __init__(self, content: bytes) -> None:
-            self.content = content
-
-        def raise_for_status(self) -> None:
-            return None
-
-    class _FakeClient:
-        def __init__(self, *args, **kwargs) -> None:
-            pass
-
-        def __enter__(self) -> "_FakeClient":
-            return self
-
-        def __exit__(self, *args) -> None:
-            return None
-
-        def get(self, url: str) -> _FakeResponse:
+    class _FakeClient(_FakeStreamClient):
+        def stream(self, _method: str, url: str) -> _FakeStreamResponse:
             requested.append(url)
-            if url.endswith(".mp3"):
-                return _FakeResponse(mpeg)
-            return _FakeResponse(m4a)
+            return _FakeStreamResponse(mpeg if url.endswith(".mp3") else m4a)
 
     monkeypatch.setattr("httpx.Client", _FakeClient)
 
     target = tmp_path / "track_OK.mp3"
-    ok = MusicDownloadSyncWorker._download_file(
+    outcome = MusicDownloadSyncWorker._download_file(
         "https://cdn1.suno.ai/441cb4bf-f013-4c88-8ea1-9d17499b1762.m4a",
         str(target),
     )
 
-    assert ok is True
+    assert outcome.ok is True
     assert requested == ["https://cdn1.suno.ai/441cb4bf-f013-4c88-8ea1-9d17499b1762.mp3"]
     assert target.read_bytes() == mpeg
 
 
 def test_download_file_rejects_opus_mp4_payload(tmp_path, monkeypatch) -> None:
-    class _FakeResponse:
-        content = b"\x00\x00\x00\x20ftypisom" + b"\x00" * 300
+    m4a = b"\x00\x00\x00\x20ftypisom" + b"\x00" * 300
 
-        def raise_for_status(self) -> None:
-            return None
-
-    class _FakeClient:
-        def __init__(self, *args, **kwargs) -> None:
-            pass
-
-        def __enter__(self) -> "_FakeClient":
-            return self
-
-        def __exit__(self, *args) -> None:
-            return None
-
-        def get(self, _url: str) -> _FakeResponse:
-            return _FakeResponse()
+    class _FakeClient(_FakeStreamClient):
+        def stream(self, _method: str, _url: str) -> _FakeStreamResponse:
+            return _FakeStreamResponse(m4a)
 
     monkeypatch.setattr("httpx.Client", _FakeClient)
 
     target = tmp_path / "opus.mp3"
-    ok = MusicDownloadSyncWorker._download_file("https://example.test/clip.mp3", str(target))
+    outcome = MusicDownloadSyncWorker._download_file(
+        "https://example.test/clip.mp3", str(target)
+    )
 
-    assert ok is False
+    assert outcome.ok is False
+    assert "non-MP3" in outcome.message
     assert not target.exists()
 
 
@@ -334,9 +322,12 @@ def test_download_file_rejects_when_disk_has_too_little_space(tmp_path, monkeypa
     monkeypatch.setattr(data_workers_module, "has_sufficient_free_space", lambda *_a, **_k: False)
 
     target = tmp_path / "track.mp3"
-    ok = MusicDownloadSyncWorker._download_file("https://example.test/track.mp3", str(target))
+    outcome = MusicDownloadSyncWorker._download_file(
+        "https://example.test/track.mp3", str(target)
+    )
 
-    assert ok is False
+    assert outcome.ok is False
+    assert "free disk space" in outcome.message
     assert not target.exists()
 
 

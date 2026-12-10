@@ -7,6 +7,20 @@ This is **not** the changelog for user portal, music portal, admin portal, platf
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.2] - 2026-12-10
+
+### Fixed
+
+- **Pipelines stuck at Music / Downloading.** The client downloaded four 3–6 MB
+  MP3s in parallel with a 30-second timeout, so a slow or busy connection could
+  time out every track and retry forever. MP3 downloads now stream to disk, use
+  two workers, and allow 180 seconds per track.
+- **Download failures were invisible.** The missing-MP3 notice now includes the
+  real reason (timeout, HTTP status, unavailable run folder, no free disk
+  space) instead of only "download failed".
+- **Partial files.** A failed or interrupted download now writes to a temporary
+  file and only replaces the target after the payload is a complete MP3.
+
 ## [1.7.1] - 2026-11-18
 
 ### Fixed

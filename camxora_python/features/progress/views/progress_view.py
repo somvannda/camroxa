@@ -977,7 +977,12 @@ class ProgressView(PollablePageMixin, QScrollArea):
             parts.append(f"{result.failed} failed")
         message = ". ".join(parts) + "."
         if result.had_any_failure:
-            message += " Check the log; Retry Failed Suno if a track has no URL."
+            detail = str(result.first_error or "").strip()
+            if detail:
+                message += f" {detail}"
+            else:
+                message += " Check the log for the download error."
+            message += " If the audio URL is dead, use Retry Failed Suno."
         self._show_retry_notice(message, tone=tone)
         self.refresh_data()
 
