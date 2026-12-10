@@ -34,10 +34,12 @@ if TYPE_CHECKING:
     from shared.services.workspace_cache import WorkspaceCache
 
 
-# MP3 downloads are network-bound; a small pool keeps one dead/slow Suno URL
-# from stalling the whole batch without hammering the CDN.
-_DOWNLOAD_PARALLELISM = 4
-_DOWNLOAD_TIMEOUT_S = 30.0
+# MP3 downloads are network-bound and each track is 3-6 MB. Keep the pool small
+# so a slow link is not split between four nearly-4 MB requests, and give each
+# request enough time to finish on a residential connection (the old 4 x 30 s
+# budget required roughly 4-5 Mbps aggregate or every attempt timed out).
+_DOWNLOAD_PARALLELISM = 2
+_DOWNLOAD_TIMEOUT_S = 180.0
 
 _HEADER_BACKFILL_LOCK = threading.Lock()
 _HEADER_BACKFILL_INFLIGHT: set[str] = set()
@@ -47,6 +49,14 @@ _HEADER_BACKFILL_INFLIGHT: set[str] = set()
 class _DownloadOutcome:
     ok: bool
     error: Exception | None = None
+    message: str = ""
+
+
+def _coerce_download_outcome(value: object) -> "_DownloadOutcome":
+    """Accept the historical bool return so existing test doubles keep working."""
+    if isinstance(value, _DownloadOutcome):
+        return value
+    return _DownloadOutcome(bool(value))
 
 
 def _download_many(
@@ -63,25 +73,29 @@ def _download_many(
     """
     from concurrent.futures import ThreadPoolExecutor
 
-    outcomes = [_DownloadOutcome(False, None) for _ in jobs]
+    outcomes = [_DownloadOutcome(False, None, "Download was not attempted.") for _ in jobs]
     if not jobs:
         return outcomes
 
     def _one(index: int, job: tuple[str, str, str]) -> tuple[int, _DownloadOutcome]:
         url, fallback_url, target_path = job
         try:
-            ok = MusicDownloadSyncWorker._download_file(url, target_path)
-            if not ok and fallback_url:
+            outcome = _coerce_download_outcome(
+                MusicDownloadSyncWorker._download_file(url, target_path)
+            )
+            if not outcome.ok and fallback_url:
                 from shared.services.app_logger import log_warn
 
                 log_warn(
                     "Suno URL expired; falling back to the archived copy.",
                     category="music",
                 )
-                ok = MusicDownloadSyncWorker._download_file(fallback_url, target_path)
-            return index, _DownloadOutcome(bool(ok), None)
+                outcome = _coerce_download_outcome(
+                    MusicDownloadSyncWorker._download_file(fallback_url, target_path)
+                )
+            return index, outcome
         except Exception as exc:
-            return index, _DownloadOutcome(False, exc)
+            return index, _DownloadOutcome(False, exc, str(exc) or "Download failed.")
 
     workers = max(1, min(int(max_workers or 1), len(jobs)))
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mp3-dl") as pool:
@@ -432,9 +446,10 @@ class MusicDownloadSyncWorker(QThread):
             from shared.services.app_logger import log_error
 
             for (task_id, channel, target, _path), outcome in zip(pending_downloads, outcomes):
-                if outcome.error is not None:
+                if not outcome.ok:
                     log_error(
-                        f"Skipping pending download for task {task_id} ({channel})",
+                        f"Skipping pending download for task {task_id} ({channel}): "
+                        f"{outcome.message or 'download failed'}",
                         category="music",
                         exc=outcome.error,
                     )
@@ -457,7 +472,12 @@ class MusicDownloadSyncWorker(QThread):
             self.failed.emit(str(exc) or "Music download sync failed.")
 
     @staticmethod
-    def _download_file(url: str, target_path: str) -> bool:
+    def _download_file(url: str, target_path: str) -> _DownloadOutcome:
+        """Stream one MP3 to disk and return the outcome plus a user-facing reason.
+
+        Streaming keeps memory flat and lets a slow-but-working link finish; the
+        previous version loaded the whole 3-6 MB body before writing it.
+        """
         from pathlib import Path
 
         import httpx
@@ -467,46 +487,93 @@ class MusicDownloadSyncWorker(QThread):
         from shared.services.file_service import sanitize_local_path
 
         path = Path(sanitize_local_path(target_path))
-        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            message = f"Could not create the output folder: {exc}"
+            log_error(f"MP3 download failed: {message}", category="music", exc=exc)
+            return _DownloadOutcome(False, exc, message)
+
         if not has_sufficient_free_space(path.parent):
-            log_error(
-                f"Not enough free disk space to download MP3, skipping: {path.parent}",
-                category="music",
-            )
-            return False
+            message = f"Not enough free disk space in {path.parent}."
+            log_error(f"MP3 download failed: {message}", category="music")
+            return _DownloadOutcome(False, None, message)
 
         requested = str(url or "").strip()
         candidate = prefer_suno_mpeg_cdn_url(requested) or requested
         if not candidate:
-            return False
-        try:
-            with httpx.Client(timeout=_DOWNLOAD_TIMEOUT_S, follow_redirects=True) as client:
-                response = client.get(candidate)
-                response.raise_for_status()
-                content = response.content
-            if not content:
-                log_error(f"MP3 download returned an empty response body: {candidate}", category="music")
-                return False
-            if not payload_is_mpeg_audio(content):
-                log_error(
-                    "Suno download was not MP3 (likely m4a/Opus). Waiting for MPEG URL.",
-                    category="music",
-                )
-                return False
-            path.write_bytes(content)
-        except (OSError, httpx.HTTPError) as exc:
-            log_error(f"MP3 download failed: {candidate}", category="music", exc=exc)
-            MusicDownloadSyncWorker._discard_empty_file(path)
-            return False
+            return _DownloadOutcome(False, None, "No download URL was provided.")
 
-        if not path.is_file() or path.stat().st_size != len(content):
-            log_error(
-                f"MP3 download wrote an incomplete file (disk full?): {path}",
-                category="music",
-            )
-            MusicDownloadSyncWorker._discard_empty_file(path)
-            return False
-        return True
+        # Write to a sibling temp file so a failed/interrupted attempt never
+        # leaves a partial file that looks downloaded to the next scan.
+        temp_path = path.with_name(f"{path.name}.{threading.get_ident()}.part")
+        try:
+            try:
+                with httpx.Client(
+                    timeout=_DOWNLOAD_TIMEOUT_S,
+                    follow_redirects=True,
+                ) as client:
+                    with client.stream("GET", candidate) as response:
+                        response.raise_for_status()
+                        first_bytes = bytearray()
+                        written = 0
+                        with temp_path.open("wb") as handle:
+                            for chunk in response.iter_bytes():
+                                if not chunk:
+                                    continue
+                                if len(first_bytes) < 4096:
+                                    first_bytes.extend(chunk[: 4096 - len(first_bytes)])
+                                handle.write(chunk)
+                                written += len(chunk)
+            except httpx.TimeoutException as exc:
+                message = f"The MP3 download timed out after {int(_DOWNLOAD_TIMEOUT_S)}s."
+                log_error(f"MP3 download failed: {candidate}", category="music", exc=exc)
+                return _DownloadOutcome(False, exc, message)
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                reason = str(exc.response.reason_phrase or "").strip()
+                message = f"The download server returned HTTP {status}"
+                message = f"{message} {reason}." if reason else f"{message}."
+                log_error(f"MP3 download failed: {candidate}", category="music", exc=exc)
+                return _DownloadOutcome(False, exc, message)
+            except httpx.HTTPError as exc:
+                message = f"Network error while downloading the MP3: {exc}"
+                log_error(f"MP3 download failed: {candidate}", category="music", exc=exc)
+                return _DownloadOutcome(False, exc, message)
+            except OSError as exc:
+                message = f"Could not write the MP3 to {path.parent}: {exc}"
+                log_error(f"MP3 download failed: {candidate}", category="music", exc=exc)
+                return _DownloadOutcome(False, exc, message)
+
+            if written <= 0:
+                message = "The server returned an empty download."
+                log_error(f"MP3 download failed: {message}: {candidate}", category="music")
+                return _DownloadOutcome(False, None, message)
+            if not payload_is_mpeg_audio(bytes(first_bytes)):
+                message = "The server returned a non-MP3 file (m4a/Opus or a block page)."
+                log_error(f"MP3 download failed: {message}: {candidate}", category="music")
+                return _DownloadOutcome(False, None, message)
+            if not temp_path.is_file() or temp_path.stat().st_size != written:
+                message = "The MP3 download wrote an incomplete file (disk full?)."
+                log_error(f"MP3 download failed: {message}: {path}", category="music")
+                return _DownloadOutcome(False, None, message)
+
+            temp_path.replace(path)
+            return _DownloadOutcome(True)
+        except OSError as exc:
+            message = f"Could not save the MP3: {exc}"
+            log_error(f"MP3 download failed: {candidate}", category="music", exc=exc)
+            return _DownloadOutcome(False, exc, message)
+        except Exception as exc:
+            message = f"Unexpected download error: {exc}"
+            log_error(f"MP3 download failed: {candidate}", category="music", exc=exc)
+            return _DownloadOutcome(False, exc, message)
+        finally:
+            try:
+                if temp_path.is_file():
+                    temp_path.unlink()
+            except OSError:
+                pass
 
     @staticmethod
     def _discard_empty_file(path) -> None:
@@ -714,10 +781,15 @@ class MissingMp3DownloadResult:
     downloaded: int = 0
     skipped: int = 0
     failed: int = 0
+    errors: list[str] = field(default_factory=list)
 
     @property
     def had_any_failure(self) -> bool:
         return self.failed > 0
+
+    @property
+    def first_error(self) -> str | None:
+        return self.errors[0] if self.errors else None
 
 
 class MissingMp3DownloadWorker(QThread):
@@ -778,6 +850,13 @@ class MissingMp3DownloadWorker(QThread):
             ensure_directory(normalized_dir)
         except Exception as exc:
             self.failed.emit(f"Could not create the local run folder: {exc}")
+            return
+
+        if not Path(normalized_dir).is_dir():
+            self.failed.emit(
+                f"Run folder is not available on this PC: {normalized_dir}. "
+                "Check the drive/path in Settings, or use Change Run Folder."
+            )
             return
 
         # Sync channel assets for this machine's folder only — do not rewrite
@@ -849,18 +928,22 @@ class MissingMp3DownloadWorker(QThread):
         )
         present_paths: list[str] = []
         for item, outcome in zip(missing_items, outcomes):
-            if outcome.error is not None:
-                result.failed += 1
-                log_error(
-                    f"Missing MP3 download failed for {item.title or item.task_id}",
-                    category="music",
-                    exc=outcome.error,
-                )
-            elif outcome.ok:
+            if outcome.ok:
                 result.downloaded += 1
                 present_paths.append(str(item.target_path or ""))
             else:
                 result.failed += 1
+                reason = str(outcome.message or "").strip()
+                if not reason and outcome.error is not None:
+                    reason = str(outcome.error).strip()
+                if reason and reason not in result.errors:
+                    result.errors.append(reason)
+                log_error(
+                    f"Missing MP3 download failed for {item.title or item.task_id}: "
+                    f"{reason or 'download failed'}",
+                    category="music",
+                    exc=outcome.error,
+                )
             sync_items.append(
                 MusicDownloadSyncItem(
                     task_id=item.task_id,

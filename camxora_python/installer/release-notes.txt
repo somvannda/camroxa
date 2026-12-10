@@ -1,26 +1,27 @@
-﻿Camxora 1.7.1
-Matched background and thumbnail prompt library
-November 18, 2026
+﻿Camxora 1.7.2
+MP3 download resilience
+December 10, 2026
 
 What's new
 ----------
-- The desktop image pipeline now uses the new matched background and thumbnail
-  prompt library from the admin portal.
-- Background generation uses all active background prompts instead of the old
-  JBL portable-speaker collection filter.
-- Admin-library thumbnails now run legacy thumbnail prompts as-is with the
-  generated background as the reference image.
-- Thumbnail text presets remain available for future lockup styles, but no
-  longer block generation when the active thumbnail styles are legacy prompts.
+- MP3 downloads now stream to disk instead of loading the whole track into
+  memory, so large tracks finish reliably on slower connections.
+- Each download now has a 180-second budget (previously 30 seconds) and the
+  client runs two downloads at a time instead of four. This prevents every
+  track from timing out on a slow or busy link.
+- Interrupted or failed downloads no longer leave a partial .mp3 behind.
+- Download failures now show the real reason in the Progress notice, for
+  example a timeout, HTTP status, unavailable run folder, or missing free disk
+  space.
 
-Changed
--------
-- This release is a forced update so every desktop client is on the current
-  version.
+Fixed
+-----
+- Pipelines stuck at Music / Downloading when the desktop could reach the API
+  but could not finish large MP3 downloads.
 
 Requirements
 ------------
-- Installer: CamxoraSetup-1.7.1.exe
+- Installer: CamxoraSetup-1.7.2.exe
 - Production API: https://api.camxora.com/api/v3
 
 Still included
