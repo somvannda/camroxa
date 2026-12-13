@@ -28,6 +28,7 @@ from platform_api.repositories.youtube_connection_repo import (
 )
 from platform_api.repositories.youtube_oauth_app_repo import YouTubeOAuthAppRepository
 from platform_api.services.key_encryption import KeyEncryption
+from platform_api.services.release_passport_batch import build_batch_policy_summary
 from platform_api.services.youtube_upload_runtime import (
     VideoProcessingStatus,
     get_video_processing_status,
@@ -147,6 +148,12 @@ class YouTubeMergeUploadEnqueueResult:
     file_path: str
     message: str
     blocked_reason: str | None = None
+    # Release Passport snapshot for the export screen. Fully Gen AI is allowed
+    # on YouTube but earns ad revenue only; the upload must not be silent about it.
+    ai_tier: str | None = None
+    ai_tier_label: str | None = None
+    subscription_payout_eligible: bool | None = None
+    policy_warnings: tuple[dict[str, Any], ...] = ()
 
 
 class YouTubeConnectionService:
@@ -489,7 +496,7 @@ class YouTubeConnectionService:
         if not file_path.lower().endswith(".mp4"):
             raise ValidationError("Merged output path must point to an MP4 file.")
 
-        batch = await self._ensure_batch_profile_lane(
+        await self._ensure_batch_profile_lane(
             user_id=user_id,
             batch_id=batch_id,
             profile_id=profile_id,
@@ -551,7 +558,8 @@ class YouTubeConnectionService:
         )
         if job is None:
             raise RuntimeError("Unable to enqueue the merged YouTube upload job.")
-        return self._to_merge_upload_result(job, blocked_reason)
+        policy = await build_batch_policy_summary(self._db, str(user_id), batch_id)
+        return self._to_merge_upload_result(job, blocked_reason, policy)
 
     async def build_refreshed_credentials_for_profile(
         self, *, user_id: UUID, profile_id: UUID
@@ -1232,13 +1240,21 @@ class YouTubeConnectionService:
 
     @staticmethod
     def _to_merge_upload_result(
-        job: YouTubeUploadJobRecord, blocked_reason: str | None
+        job: YouTubeUploadJobRecord,
+        blocked_reason: str | None,
+        policy: dict[str, Any] | None = None,
     ) -> YouTubeMergeUploadEnqueueResult:
         message = (
             "Merged upload job queued."
             if job.status == "pending"
             else "Merged upload job recorded but blocked until YouTube is connected."
         )
+        tier = str(policy["tier"]) if policy else None
+        if tier == "fully":
+            message = (
+                f"{message} Fully Gen AI: ad revenue only; excluded from YouTube "
+                "Premium / YouTube Music subscription payouts."
+            )
         return YouTubeMergeUploadEnqueueResult(
             job_uid=job.job_uid or "",
             status=job.status,
@@ -1248,6 +1264,12 @@ class YouTubeConnectionService:
             file_path=job.file_path or "",
             message=message,
             blocked_reason=blocked_reason,
+            ai_tier=tier,
+            ai_tier_label=str(policy["tier_label"]) if policy else None,
+            subscription_payout_eligible=(
+                None if tier in (None, "unknown") else tier != "fully"
+            ),
+            policy_warnings=tuple(policy.get("warnings", ())) if policy else (),
         )
 
     def _decrypt_client_secret(self, encrypted_secret: bytes) -> str:

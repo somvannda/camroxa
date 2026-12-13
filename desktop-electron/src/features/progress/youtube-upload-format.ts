@@ -9,6 +9,7 @@ import type {
   YoutubeAvailability,
   YoutubeChannelSummary,
   YoutubePlaylistOption,
+  YoutubeUploadPassport,
   YoutubeUploadRowState,
   YoutubeUploadState,
 } from "../../../electron/shared/types";
@@ -17,6 +18,16 @@ import type { ProgressRow } from "./progress-types";
 
 export const AUTO_UPLOAD_NOTE =
   "Auto-Upload stays off, exactly as in 1.7.1. Nothing uploads until you click Upload to YouTube.";
+
+/** At most three actionable passport warnings, critical first. */
+export function passportWarnings(passport: YoutubeUploadPassport): string[] {
+  const rank: Record<string, number> = { critical: 0, warning: 1 };
+  return passport.warnings
+    .filter((warning) => warning.severity === "critical" || warning.severity === "warning")
+    .sort((left, right) => (rank[left.severity] ?? 2) - (rank[right.severity] ?? 2))
+    .map((warning) => warning.message)
+    .slice(0, 3);
+}
 
 export function uploadRowQuery(row: ProgressRow): {
   key: string;

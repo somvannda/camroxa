@@ -5,7 +5,6 @@ import { ContentPageShell } from "@/components/marketing/content-page-shell";
 import {
   COMPANY,
   LEGAL_EFFECTIVE_DATE,
-  LEGAL_LAST_UPDATED,
   LegalList,
   LegalMeta,
   LegalSection,
@@ -14,7 +13,7 @@ import {
 export const metadata: Metadata = {
   title: "Terms & Conditions",
   description:
-    "Terms of service for Camxora — accounts, subscriptions, credits, AI content, and YouTube integrations.",
+    "Terms of service for Camxora — accounts, subscriptions, credits, AI disclosure, and YouTube integrations.",
 };
 
 export default function TermsPage() {
@@ -43,15 +42,15 @@ export default function TermsPage() {
         </div>
       }
     >
-      <LegalMeta effectiveDate={LEGAL_EFFECTIVE_DATE} lastUpdated={LEGAL_LAST_UPDATED} />
+      <LegalMeta effectiveDate={LEGAL_EFFECTIVE_DATE} lastUpdated="December 7, 2026" />
 
       <div className="space-y-12">
         <LegalSection id="introduction" title="1. Introduction">
           <p>
-            Welcome to {COMPANY.name}. {COMPANY.product} is an AI-assisted content creation platform
-            that helps users produce faceless music and video content for platforms such as YouTube.
-            Our services include the marketing website, user account portal, Windows desktop
-            application, billing, credits, and related APIs (collectively, the “Services”).
+            Welcome to {COMPANY.name}. {COMPANY.product} is a human-led, AI-assisted content creation
+            platform that helps users produce payout-eligible music and video content for platforms
+            such as YouTube. Our services include the marketing website, user account portal, Windows
+            desktop application, billing, credits, and related APIs (collectively, the “Services”).
           </p>
           <p>
             By creating an account, downloading the desktop app, connecting third-party services, or
@@ -102,8 +101,10 @@ export default function TermsPage() {
               "Paid plans renew according to the billing term you select (monthly, multi-month, or annual), unless cancelled.",
               "Payments may be processed by third-party providers (including CutLuy / Bakong KHQR where available).",
               "Taxes, bank fees, or payment-provider fees may apply.",
-              "Monetization guarantee: if you use Camxora to build and publish dual faceless music channels following our workflow and YouTube policies, and you do not reach YouTube monetization, contact support@camxora.com for a full refund of that plan payment (account, invoice, and channel details required). The refund covers the plan fee only — not AdSense earnings or third-party costs.",
-              "Except for that monetization guarantee, or where required by law, fees are otherwise non-refundable once a billing period starts.",
+              "Monetization-readiness, not a revenue guarantee: Camxora’s Release Passport checks each track’s disclosure tier and destination eligibility before export. Follow the workflow and keep your evidence accurate. Camxora does not guarantee YouTube monetization, subscription payouts, AdSense amounts, view counts, or algorithmic ranking.",
+              "Third-party policy changes (for example YouTube’s 2026-12-04 AI payout change or Tidal’s 2026-12-09 AI policy) can change eligibility after purchase; that is outside Camxora’s control.",
+              "Grandfathering: purchases made before 7 December 2026 keep the monetization guarantee that was published when you purchased, for that purchase only and subject to the conditions then in effect. Purchases made on or after 7 December 2026 are covered by these monetization-readiness terms and do not include a revenue or monetization guarantee.",
+              "Except where required by law, fees are non-refundable once a billing period starts. Credits follow the Credit System section.",
               "You may cancel renewal from your account portal; access continues until the end of the paid period unless earlier terminated for cause.",
             ]}
           />
@@ -128,17 +129,19 @@ export default function TermsPage() {
           />
         </LegalSection>
 
-        <LegalSection id="ai-content" title="6. AI-Generated Content">
+        <LegalSection id="ai-content" title="6. AI-Assisted Content & Disclosure">
           <p>
             Camxora uses third-party AI and media providers to help generate lyrics, music, images,
-            and related assets. You are responsible for reviewing outputs before publishing.
+            and related assets. You are responsible for reviewing outputs before publishing and for
+            recording what was made by a human and what was made by AI.
           </p>
           <LegalList
             items={[
               "You retain rights in your original prompts, uploads, and branding assets, subject to these Terms and third-party licenses.",
               "AI outputs may be similar to content generated for other users; Camxora does not guarantee uniqueness or copyright registration success.",
               "You are solely responsible for content you publish to YouTube or elsewhere, including copyright, trademarks, publicity rights, and platform policies.",
-              "Camxora offers a monetization guarantee on paid plans as described on the Pricing page and in Billing & Fees: if you follow the Camxora workflow and YouTube policies and still do not reach YouTube monetization, you may request a full refund of that plan payment. Camxora does not guarantee specific AdSense amounts, view counts, or algorithmic ranking.",
+              "You are responsible for the accuracy of the AI evidence recorded in the Release Passport and for the declaration you submit to YouTube, your distributor and other platforms. A wrong declaration can change payout or distribution eligibility.",
+              "Fully AI-generated tracks may be excluded from YouTube subscription payouts and rejected by some stores, including Tidal from 2026-12-09. Camxora does not guarantee monetization or a specific disclosure tier.",
               "Underlying AI/provider terms may further restrict commercial use; you must comply with those terms.",
             ]}
           />
