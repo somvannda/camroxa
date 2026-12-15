@@ -75,6 +75,9 @@ class DraftRequest:
     description_genres: list[str] = field(default_factory=list)
     preferred_structure_layout: str | None = None
     avoid_structures: list[str] = field(default_factory=list)
+    # Option B for Custom mode: SLAI sol writes a short description, Suno's
+    # lyrics API authors the title + lyrics, then Suno custom mode sings them.
+    suno_authored_lyrics: bool = False
 
 
 @dataclass(frozen=True, slots=True)
