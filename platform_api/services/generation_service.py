@@ -1692,6 +1692,192 @@ def build_suno_lyrics_prompt(
     return prompt
 
 
+SUNO_LYRICS_DESCRIPTION_MAX_LENGTH = 200
+SUNO_AUTHORED_LYRICS_MAX_LENGTH = 5000
+SUNO_DESCRIPTION_ANGLES: tuple[str, ...] = (
+    "a letter that was written but never sent",
+    "the last night shift before a new chapter",
+    "an object repaired instead of replaced",
+    "two strangers stuck together by a delay",
+    "returning to a childhood street after years away",
+    "a promise kept long after everyone forgot",
+    "a kitchen conversation after midnight",
+    "one last dance before moving away",
+    "a photograph found in an old coat pocket",
+    "a storm turning a short drive into a long night",
+    "a quiet disagreement resolved without words",
+    "a first day alone in a new city",
+    "a goodbye at a station gate",
+    "a surprise reunion at an ordinary bus stop",
+    "a family recipe carrying a secret",
+    "a celebration that feels unexpectedly lonely",
+    "a small kindness from a stranger",
+    "a map with one stop crossed out",
+    "a melody remembered from childhood",
+    "a power cut during a crowded celebration",
+)
+
+
+def _merge_unique_texts(*groups: Any, limit: int = 60) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for group in groups:
+        for raw in group or ():
+            value = str(raw or "").strip()
+            if not value:
+                continue
+            key = value.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(value)
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def build_suno_lyrics_description_prompts(
+    *,
+    style_description: str,
+    mood: str = "",
+    language: str = "en",
+    secondary_language: str | None = None,
+    structure_hint: str = "",
+    avoid_titles: list[str] | None = None,
+    avoid_openings: list[str] | None = None,
+    avoid_prompts: list[str] | None = None,
+    retry_feedback: str = "",
+    angle: str = "",
+) -> tuple[str, str]:
+    """Build prompts for SLAI sol to write a <=200-char Suno lyrics prompt.
+
+    Option B: SLAI writes only the song-idea description; Suno's lyrics API
+    writes the title and lyrics; our style description goes to Suno's style
+    field during the custom-mode song call.
+    """
+    from platform_api.ai.purposes.vocal_profile import (
+        build_monolingual_language_instruction,
+        language_label,
+    )
+
+    system = (
+        "You write ONE short prompt for Suno's lyrics-generation API. "
+        "Suno will generate the song title and lyrics from it; the music style is sent separately. "
+        "Return ONLY the prompt text - no quotes, markdown, labels, or explanation - "
+        "maximum 180 characters. "
+        "Describe a fresh, original song idea that fits the style: a specific situation, "
+        "a character or point of view, concrete imagery, and an emotional arc. "
+        "Do not include production or mix notes. Do not use artist or producer names. "
+        "Never reuse or paraphrase any title, opening line, or previous description "
+        "from the avoid lists. Change the protagonist, setting, action, and story arc; "
+        "do not just swap synonyms."
+    )
+    style_excerpt = re.sub(r"\s+", " ", str(style_description or "").strip())[:900]
+    user_parts: list[str] = []
+    if style_excerpt:
+        user_parts.append(
+            "Music style (for mood/genre fit only; do not copy production notes):\n"
+            f"{style_excerpt}"
+        )
+    mood_excerpt = re.sub(r"\s+", " ", str(mood or "").strip())[:300]
+    if mood_excerpt:
+        user_parts.append(f"Mood:\n{mood_excerpt}")
+    lang_label = language_label(language)
+    if secondary_language:
+        policy = (
+            f"{build_monolingual_language_instruction(language)} "
+            f"Optional secondary language: {language_label(secondary_language)}."
+        )
+    else:
+        policy = build_monolingual_language_instruction(language)
+    user_parts.append(f"Language:\n{lang_label}. {policy}")
+    if structure_hint.strip():
+        user_parts.append(
+            "Optional section shape hint (Suno may choose its own headers):\n"
+            f"{structure_hint.strip()[:160]}"
+        )
+    if angle.strip():
+        user_parts.append(
+            "Creative seed (use as a starting point; do not copy literally):\n"
+            f"{angle.strip()}"
+        )
+    titles = _merge_unique_texts(avoid_titles or (), limit=25)
+    if titles:
+        user_parts.append(
+            "Recent titles to avoid (global; do not reuse or paraphrase):\n"
+            + "; ".join(titles)
+        )
+    openings = _merge_unique_texts(avoid_openings or (), limit=15)
+    if openings:
+        user_parts.append(
+            "Recent lyric opening lines / hooks to avoid:\n"
+            + "; ".join(openings)
+        )
+    prompts = _merge_unique_texts(avoid_prompts or (), limit=12)
+    if prompts:
+        user_parts.append(
+            "Previous song descriptions to avoid (different protagonist, situation, and arc):\n"
+            + "\n".join(f"- {item}" for item in prompts)
+        )
+    if retry_feedback.strip():
+        user_parts.append(f"CORRECTION REQUIRED:\n{retry_feedback.strip()}")
+    user_parts.append("Write the <=180 character lyrics prompt now.")
+    return system, "\n\n".join(user_parts)
+
+
+def clean_suno_lyrics_description(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
+    text = re.sub(r"\s*```$", "", text).strip()
+    for _ in range(2):
+        text = text.strip().strip('"').strip("'").strip()
+        text = re.sub(
+            r"^(?:prompt|description|lyrics prompt|song prompt)\s*:\s*",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).strip()
+    text = re.sub(r"\s+", " ", text)
+    return text.strip(" -–—•")
+
+
+def validate_suno_lyrics_description(description: str) -> str | None:
+    text = str(description or "").strip()
+    if not text:
+        return "Description is empty."
+    if len(text) > SUNO_LYRICS_DESCRIPTION_MAX_LENGTH:
+        return (
+            f"Description is too long ({len(text)} chars; "
+            f"Suno lyrics limit is {SUNO_LYRICS_DESCRIPTION_MAX_LENGTH})."
+        )
+    return None
+
+
+def normalize_suno_authored_lyrics(raw: Any) -> str:
+    text = parse_plain_lyric_text(str(raw or ""))
+    return text.strip()
+
+
+def describe_suno_authored_lyrics_failure(lyrics: str) -> str | None:
+    text = str(lyrics or "").strip()
+    if not text:
+        return "Lyrics are empty."
+    if len(text) > SUNO_AUTHORED_LYRICS_MAX_LENGTH:
+        return (
+            f"Lyrics exceed Suno V6's {SUNO_AUTHORED_LYRICS_MAX_LENGTH}-character limit "
+            f"({len(text)} characters)."
+        )
+    quality_failure = describe_lyric_quality_failure(text)
+    if quality_failure is not None:
+        return quality_failure
+    content = extract_freeform_lyric_lines(text)
+    if len(content) < 8:
+        return "Lyrics need at least 8 content lines."
+    return None
+
+
 def compute_suno_request_hash(
     model: str,
     title: str,
@@ -2410,6 +2596,23 @@ class GenerationService:
                         attempt=album_attempt_used,
                     )
 
+            if request.suno_authored_lyrics:
+                suno_title, suno_lyrics = await self._generate_suno_authored_title_lyrics(
+                    user_id=user_id,
+                    request=request,
+                    album=album,
+                    structure_headers=structure_headers,
+                    structure_mode=structure_mode,
+                    routing=routing,
+                    skip_pricing=skip_pricing,
+                    price=price,
+                    ref_id=ref_id,
+                    usage_metadata=usage_metadata,
+                    executed_out=executed_out,
+                    refund_failed_draft=refund_failed_draft,
+                )
+                return SongDraft(title=suno_title, album=album, lyrics=suno_lyrics)
+
             title: str | None = request.forced_title
             title_attempt_used = 1
             if title:
@@ -2772,6 +2975,391 @@ class GenerationService:
                 is_retryable=False,
                 details={"error": str(exc)},
             ) from exc
+
+    async def _generate_suno_authored_title_lyrics(
+        self,
+        *,
+        user_id: str,
+        request: DraftRequest,
+        album: str,
+        structure_headers: list[str],
+        structure_mode: str,
+        routing: DraftRouting,
+        skip_pricing: bool,
+        price: int,
+        ref_id: str,
+        usage_metadata: dict[str, Any] | None,
+        executed_out: dict[str, tuple[str, str]] | None,
+        refund_failed_draft: Any,
+    ) -> tuple[str, str]:
+        """Option B: SLAI sol writes the description, Suno writes title + lyrics.
+
+        The shared registry is checked and claimed before accepting each piece.
+        Typical retries are for description length, title collision, or lyrics
+        near-duplicates; on terminal failure the draft refund callback runs.
+        """
+        from platform_api.ai.purposes.metadata_text import (
+            is_valid_metadata_name,
+            sanitize_metadata_name,
+        )
+        from platform_api.ai.purposes.vocal_profile import sanitize_production_description
+        from platform_api.services import song_diversity_service as diversity
+        from platform_api.services.draft_progress_log import (
+            log_lyrics_generated,
+            log_song_draft_complete,
+            log_title_generated,
+        )
+
+        description_routing = routing.lyric
+        if str(description_routing.provider).strip().lower() == "suno":
+            if str(routing.album.provider).strip().lower() != "suno":
+                description_routing = routing.album
+            elif str(routing.title.provider).strip().lower() != "suno":
+                description_routing = routing.title
+            else:
+                description_routing = TextRouting(
+                    provider="slai", sub_model="gpt-5.6-sol"
+                )
+        desc_provider = str(description_routing.provider or "").strip() or "slai"
+        desc_model = str(description_routing.sub_model or "").strip()
+        desc_chain = await self._text_provider_chain(
+            "lyric", provider=desc_provider, model=desc_model
+        )
+        desc_chain = [
+            (provider, model)
+            for provider, model in desc_chain
+            if str(provider).strip().lower() != "suno"
+        ]
+        if not desc_chain:
+            desc_chain = [(desc_provider, desc_model)]
+
+        style_description = sanitize_production_description(
+            str(request.description or "").strip()
+        )
+        structure_hint = ""
+        if not is_free_structure_mode(structure_mode) and structure_headers:
+            structure_hint = ", ".join(
+                lyric_header_line(header).strip("[]")
+                for header in structure_headers[:5]
+            )
+
+        snapshot = await diversity.get_avoid_snapshot(user_id)
+        merged_titles = _merge_unique_texts(
+            request.avoid_titles, snapshot.titles, limit=60
+        )
+        merged_openings = _merge_unique_texts(
+            request.avoid_openings, snapshot.openings, limit=40
+        )
+        merged_prompts = _merge_unique_texts(snapshot.prompts, limit=25)
+
+        description_calls = 0
+        lyric_calls = 0
+        attempt = 0
+        retry_feedback = ""
+        failure_reason = "Unknown failure"
+        chosen_title = ""
+        chosen_lyrics = ""
+        active_claims: list[Any] = []
+        finalized = False
+        try:
+            for attempt in range(1, MAX_LYRIC_ATTEMPTS + 1):
+                attempt_claims: list[Any] = []
+                active_claims = attempt_claims
+                angle = SUNO_DESCRIPTION_ANGLES[
+                    uuid4().int % len(SUNO_DESCRIPTION_ANGLES)
+                ]
+                system_prompt, user_prompt = build_suno_lyrics_description_prompts(
+                    style_description=style_description,
+                    mood=str(request.mood or ""),
+                    language=request.language,
+                    secondary_language=request.secondary_language,
+                    structure_hint=structure_hint,
+                    avoid_titles=merged_titles,
+                    avoid_openings=merged_openings,
+                    avoid_prompts=merged_prompts,
+                    retry_feedback=retry_feedback,
+                    angle=angle,
+                )
+                try:
+                    raw_description = await self._get_text_gateway().generate_text(
+                        provider=desc_provider,
+                        model=desc_model,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        temperature=0.95,
+                        max_tokens=160,
+                        prefer_json=False,
+                        provider_chain=desc_chain,
+                    )
+                    description_calls += 1
+                    _remember_executed_text(executed_out, "lyric")
+                except ExternalServiceError as exc:
+                    failure_reason = (
+                        f"Description writer error on attempt {attempt}: {exc}"
+                    )
+                    logger.warning(failure_reason, exc_info=True)
+                    if attempt >= MAX_LYRIC_ATTEMPTS:
+                        await refund_failed_draft(
+                            attempts_used=attempt,
+                            reason="suno_draft_description_failed",
+                        )
+                        raise
+                    retry_feedback = (
+                        "The previous attempt failed while writing the description. "
+                        "Try again with a fresh song idea."
+                    )
+                    continue
+
+                description = clean_suno_lyrics_description(raw_description)
+                desc_failure = validate_suno_lyrics_description(description)
+                if desc_failure is not None:
+                    failure_reason = (
+                        f"Description validation failed on attempt {attempt}: "
+                        f"{desc_failure}"
+                    )
+                    retry_feedback = (
+                        f"The previous description was rejected: {desc_failure} "
+                        "Write a fresh <=180 character description with no extra text."
+                    )
+                    continue
+
+                prompt_similarity = diversity.best_text_similarity(
+                    description, merged_prompts, kind=diversity.KIND_PROMPT
+                )
+                if prompt_similarity >= diversity.PROMPT_SIMILARITY_THRESHOLD:
+                    failure_reason = (
+                        "Description too similar to a recent song idea "
+                        f"(similarity {prompt_similarity:.2f})."
+                    )
+                    retry_feedback = (
+                        "The previous description was too similar to a recent song idea. "
+                        "Choose a completely different protagonist, setting, conflict, "
+                        "and imagery."
+                    )
+                    merged_prompts = _merge_unique_texts(
+                        [description], merged_prompts, limit=25
+                    )
+                    continue
+
+                prompt_claim = await diversity.reserve_text_claim(
+                    kind=diversity.KIND_PROMPT,
+                    text=description,
+                    user_id=user_id,
+                    batch_id=request.batch_id,
+                    song_id=request.song_id,
+                    source="custom_draft",
+                    provider=desc_provider,
+                    model=desc_model,
+                    language=request.language,
+                )
+                if not prompt_claim.claimed:
+                    failure_reason = "Description collided with a recent song idea."
+                    retry_feedback = (
+                        "That song idea was just used by another song. "
+                        "Choose a completely different protagonist, setting, conflict, "
+                        "and imagery."
+                    )
+                    merged_prompts = _merge_unique_texts(
+                        [description], merged_prompts, limit=25
+                    )
+                    continue
+                if not prompt_claim.unavailable:
+                    attempt_claims.append(prompt_claim)
+
+                try:
+                    raw_lyrics, raw_title = await self.generate_suno_lyrics(
+                        prompt=description
+                    )
+                    lyric_calls += 1
+                except ExternalServiceError as exc:
+                    await diversity.release_claims(attempt_claims)
+                    failure_reason = f"Suno lyrics error on attempt {attempt}: {exc}"
+                    logger.warning(failure_reason, exc_info=True)
+                    if attempt >= MAX_LYRIC_ATTEMPTS:
+                        await refund_failed_draft(
+                            attempts_used=attempt,
+                            reason="suno_lyrics_failed",
+                        )
+                        raise
+                    retry_feedback = (
+                        "Suno did not finish the previous lyrics prompt. "
+                        "Write a different, clearer song idea."
+                    )
+                    merged_prompts = _merge_unique_texts(
+                        [description], merged_prompts, limit=25
+                    )
+                    continue
+
+                lyrics = normalize_suno_authored_lyrics(raw_lyrics)
+                title = sanitize_metadata_name(
+                    str(raw_title or "").strip(), field="title"
+                )
+                lyrics_failure = describe_suno_authored_lyrics_failure(lyrics)
+                title_valid = bool(title) and is_valid_metadata_name(
+                    title, field="title"
+                )
+                if lyrics_failure is not None or not title_valid:
+                    await diversity.release_claims(attempt_claims)
+                    reasons: list[str] = []
+                    if lyrics_failure is not None:
+                        reasons.append(lyrics_failure)
+                    if not title_valid:
+                        reasons.append("Suno returned no usable title.")
+                    reason_text = " ".join(reasons)
+                    failure_reason = (
+                        f"Suno text validation failed on attempt {attempt}: "
+                        f"{reason_text}"
+                    )
+                    retry_feedback = (
+                        f"The previous Suno output was rejected: {reason_text} "
+                        "Write a different, more concrete song idea."
+                    )
+                    merged_prompts = _merge_unique_texts(
+                        [description], merged_prompts, limit=25
+                    )
+                    continue
+
+                lyrics_match = await diversity.check_lyrics_similarity(
+                    lyrics, exclude_song_id=request.song_id
+                )
+                if lyrics_match is not None:
+                    await diversity.release_claims(attempt_claims)
+                    failure_reason = (
+                        "Lyrics too similar to a recent song "
+                        f"(similarity {lyrics_match.similarity:.2f})."
+                    )
+                    retry_feedback = (
+                        "The generated lyrics were too similar to a recent song. "
+                        "Choose a completely different story, imagery, and chorus hook."
+                    )
+                    merged_prompts = _merge_unique_texts(
+                        [description], merged_prompts, limit=25
+                    )
+                    continue
+
+                title_claim = await diversity.reserve_text_claim(
+                    kind=diversity.KIND_TITLE,
+                    text=title,
+                    user_id=user_id,
+                    batch_id=request.batch_id,
+                    song_id=request.song_id,
+                    source="custom_draft",
+                    provider="suno",
+                    model="lyrics",
+                    language=request.language,
+                )
+                if not title_claim.claimed:
+                    await diversity.release_claims(attempt_claims)
+                    failure_reason = f'Title "{title}" collided with a recent title.'
+                    retry_feedback = (
+                        f'The previous title "{title}" was already used recently. '
+                        "Create a different song idea that will produce a completely "
+                        "different title."
+                    )
+                    merged_titles = _merge_unique_texts(
+                        [title], merged_titles, limit=60
+                    )
+                    merged_prompts = _merge_unique_texts(
+                        [description], merged_prompts, limit=25
+                    )
+                    continue
+                if not title_claim.unavailable:
+                    attempt_claims.append(title_claim)
+
+                lyrics_claim = await diversity.reserve_text_claim(
+                    kind=diversity.KIND_LYRICS,
+                    text=lyrics,
+                    user_id=user_id,
+                    batch_id=request.batch_id,
+                    song_id=request.song_id,
+                    source="custom_draft",
+                    provider="suno",
+                    model="lyrics",
+                    language=request.language,
+                    opening_line=diversity.extract_opening_line(lyrics),
+                    hook=diversity.extract_hook(lyrics),
+                    simhash=diversity.simhash64(diversity.normalize_lyrics(lyrics)),
+                )
+                if not lyrics_claim.claimed:
+                    await diversity.release_claims(attempt_claims)
+                    failure_reason = "Lyrics hash collided with a recent song."
+                    retry_feedback = (
+                        "The generated lyrics were already used by another song. "
+                        "Write a completely different story, imagery, and hook."
+                    )
+                    merged_prompts = _merge_unique_texts(
+                        [description], merged_prompts, limit=25
+                    )
+                    continue
+                if not lyrics_claim.unavailable:
+                    attempt_claims.append(lyrics_claim)
+
+                await diversity.finalize_claims(attempt_claims)
+                finalized = True
+                active_claims = []
+                chosen_title = title
+                chosen_lyrics = lyrics
+                break
+        finally:
+            if not finalized and active_claims:
+                await diversity.release_claims(active_claims)
+
+        if not chosen_title or not chosen_lyrics:
+            await refund_failed_draft(
+                attempts_used=attempt or MAX_LYRIC_ATTEMPTS,
+                reason="suno_draft_failed",
+            )
+            raise ExternalServiceError(
+                f"Song draft generation failed after all attempts. "
+                f"Last failure: {failure_reason}",
+                is_retryable=False,
+                details={"last_failure_reason": failure_reason},
+            )
+
+        if request.batch_id:
+            log_title_generated(
+                batch_id=request.batch_id,
+                song_number=request.song_number,
+                title=chosen_title,
+                attempt=attempt,
+            )
+            log_lyrics_generated(
+                batch_id=request.batch_id,
+                song_number=request.song_number,
+                lyric_calls=lyric_calls,
+                attempts=attempt,
+            )
+            log_song_draft_complete(
+                batch_id=request.batch_id,
+                song_number=request.song_number,
+                title=chosen_title,
+                album=album,
+                song_id=request.song_id,
+            )
+        logger.info(
+            "Suno-authored draft generated for user %s "
+            "(description_calls=%d, suno_lyric_calls=%d, attempts=%d)",
+            user_id,
+            description_calls,
+            lyric_calls,
+            attempt,
+        )
+        if not skip_pricing and ref_id:
+            completion_patch = {
+                "attempts_used": attempt,
+                "llm_calls_title": 0,
+                "llm_calls_album": 0,
+                "llm_calls_lyric": description_calls,
+                "status": "completed",
+            }
+            if usage_metadata:
+                usage_metadata = {**usage_metadata, **completion_patch}
+            await self._credit_service.patch_transaction_metadata(
+                user_id,
+                ref_id,
+                completion_patch,
+            )
+        return chosen_title, chosen_lyrics
 
     # ------------------------------------------------------------------
     # submit_suno (Requirements 11.1, 11.5, 11.7, 7.1, 7.6)

@@ -2603,6 +2603,7 @@ def test_build_draft_requests_preserves_ai_free_structure_mode() -> None:
     requests = service._build_draft_requests(batch)
     assert len(requests) == 2
     assert all(request.structure_mode == "ai_free" for request in requests)
+    assert all(request.suno_authored_lyrics for request in requests)
 
 
 def test_build_draft_requests_preserves_suno_structure_mode() -> None:
@@ -2618,6 +2619,7 @@ def test_build_draft_requests_preserves_suno_structure_mode() -> None:
     requests = service._build_draft_requests(batch)
     assert len(requests) == 2
     assert all(request.structure_mode == "suno" for request in requests)
+    assert all(not request.suno_authored_lyrics for request in requests)
 
 
 @pytest.mark.asyncio

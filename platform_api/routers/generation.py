@@ -433,6 +433,7 @@ async def generate_draft(
         album_seed=request.album_seed,
         description_genres=description_genres,
         preferred_structure_layout=preferred_structure_layout,
+        suno_authored_lyrics=str(structure_mode or "template") != "suno",
     )
 
     # Match batch: charge draft meter + list price per lyric/title/album slot

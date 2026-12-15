@@ -2432,6 +2432,7 @@ class BatchService:
             build_mood_writing_context,
             build_title_slot_prompts,
         )
+        from platform_api.services import song_diversity_service as diversity
 
         batch = await self._batch_repo.get_batch_for_user(batch_id, UUID(user_id))
         if batch is None:
@@ -2473,6 +2474,15 @@ class BatchService:
         )
         if title_seed:
             avoid_titles.append(title_seed)
+        registry_snapshot = await diversity.get_avoid_snapshot(user_id)
+        avoid_titles = [
+            *avoid_titles,
+            *[
+                title
+                for title in registry_snapshot.titles
+                if title.lower() not in {item.lower() for item in avoid_titles if item}
+            ],
+        ]
 
         draft_routing = await self._resolve_draft_routing()
         provider = str(getattr(draft_routing.title, "provider", "") or "").strip() or "deepseek"
@@ -2526,6 +2536,22 @@ class BatchService:
                     continue
                 if any(candidate.lower() == item.lower() for item in avoid_titles if item):
                     last_failure = f"Title '{candidate}' collided with existing titles"
+                    continue
+                registry_ok = await diversity.replace_song_text(
+                    song_id=str(song_id),
+                    user_id=user_id,
+                    batch_id=str(batch_id),
+                    kind=diversity.KIND_TITLE,
+                    text=candidate,
+                    source="title_rewrite",
+                    provider=str(draft_routing.title.provider or ""),
+                    model=str(draft_routing.title.sub_model or ""),
+                )
+                if not registry_ok:
+                    last_failure = (
+                        f"Title '{candidate}' collided with the shared song registry"
+                    )
+                    avoid_titles.append(candidate)
                     continue
                 new_title = candidate
                 break
@@ -3059,6 +3085,27 @@ class BatchService:
             song.title = resolved_title or ("Untitled" if not description else "")
             song.album = resolved_album
             song.lyrics = resolved_lyrics
+            if not description:
+                from platform_api.services import song_diversity_service as diversity
+
+                if title is not None and resolved_title:
+                    await diversity.replace_song_text(
+                        song_id=str(song_id),
+                        user_id=user_id,
+                        batch_id=str(batch_id),
+                        kind=diversity.KIND_TITLE,
+                        text=resolved_title,
+                        source="manual_override",
+                    )
+                if lyrics is not None and resolved_lyrics:
+                    await diversity.replace_song_text(
+                        song_id=str(song_id),
+                        user_id=user_id,
+                        batch_id=str(batch_id),
+                        kind=diversity.KIND_LYRICS,
+                        text=resolved_lyrics,
+                        source="manual_override",
+                    )
 
         if not description and (not resolved_title or not resolved_lyrics):
             raise ValidationError(
@@ -5759,6 +5806,7 @@ class BatchService:
                 structure="",
                 mood="",
                 structure_mode=structure_mode,
+                suno_authored_lyrics=structure_mode != "suno",
             )
             for _ in range(batch.song_count)
         ]
