@@ -300,6 +300,7 @@ describe("settings preferences helpers", () => {
       backgroundSource: "category",
       thumbnailSource: "category",
       thumbnailGeneration: "background_text",
+      reelDurationSec: 30,
     });
 
     const stored = buildPreferencesDraft({
@@ -318,6 +319,7 @@ describe("settings preferences helpers", () => {
       imageThumbnailSourceMode: "category",
       imageThumbnailPromptSource: "admin_library",
       thumbnailReferenceMode: "composite",
+      reelDurationSec: 90,
     });
     expect(stored).toMatchObject({
       ffmpegPath: "C:\\tools\\ffmpeg.exe",
@@ -334,7 +336,12 @@ describe("settings preferences helpers", () => {
       backgroundSource: "prompt_only",
       thumbnailSource: "admin_library",
       thumbnailGeneration: "composite",
+      reelDurationSec: 90,
     });
+
+    expect(buildPreferencesDraft({ reelDurationSec: 0 }).reelDurationSec).toBe(0);
+    expect(buildPreferencesDraft({ reelDurationSec: 12 }).reelDurationSec).toBe(30);
+    expect(buildPreferencesDraft({ reelDurationSec: "60" }).reelDurationSec).toBe(60);
 
     const locked = buildPreferencesDraft({
       imagePromptLibraryOnly: true,
@@ -372,6 +379,7 @@ describe("settings preferences helpers", () => {
         backgroundSource: "admin_library",
         thumbnailGeneration: "composite",
         styleStrength: 60,
+        reelDurationSec: 90,
       },
       baseline,
     );
@@ -383,6 +391,7 @@ describe("settings preferences helpers", () => {
       outputResolution: "1080x1080",
       imageResolution: "1080x1080",
       styleStrength: 60,
+      reelDurationSec: 90,
       imageBackgroundSourceMode: "prompt_only",
       imageBackgroundPromptSource: "admin_library",
       thumbnailReferenceMode: "composite",
@@ -399,8 +408,10 @@ describe("settings preferences helpers", () => {
       mergeWorkers: 3,
       chunkSizeMb: 64,
       styleStrength: 101,
+      reelDurationSec: 12 as never,
     });
     expect(errors.musicWorkers).toContain("1 and 5");
+    expect(errors.reelDurationSec).toContain("listed reel duration");
     expect(errors.imageWorkers).toContain("1 and 8");
     expect(errors.mergeWorkers).toContain("1 and 2");
     expect(errors.chunkSizeMb).toContain("128");

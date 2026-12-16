@@ -157,6 +157,7 @@ export function jobInfoFrom(job: PipelineQueueItem, templateName: string): Pipel
     elapsedMs: job.elapsedMs,
     durationSec: job.durationSec,
     frames: job.frames,
+    reelDurationSec: job.reelDurationSec ?? 0,
     merge: job.merge,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,

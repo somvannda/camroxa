@@ -85,6 +85,24 @@ describe("pipeline render plan", () => {
     expect(plan.settings.end).toBe(18);
   });
 
+  it("lets a reel duration override both audio and fixed template durations", () => {
+    const source = template("reel");
+    const audioPlan = buildPipelineRenderPlan(source, {
+      audioDurationSec: 180,
+      durationOverrideSec: 30,
+    });
+    expect(audioPlan.durationSec).toBe(30);
+    expect(audioPlan.settings).toMatchObject({ start: 0, end: 30 });
+
+    const fixed = { ...source, pipeline: { ...source.pipeline, duration: { mode: "fixed" as const, seconds: 18 } } };
+    const fixedPlan = buildPipelineRenderPlan(fixed, {
+      audioDurationSec: 180,
+      durationOverrideSec: 90,
+    });
+    expect(fixedPlan.durationSec).toBe(90);
+    expect(fixedPlan.settings.end).toBe(90);
+  });
+
   it("reuses the Export settings saved with the template", () => {
     const source = template();
     const saved = {

@@ -490,6 +490,8 @@ export interface PipelineJobInfo {
   durationSec: number | null;
   /** Frames the exporter produced. */
   frames: number | null;
+  /** Reel branch requested highlight length; 0 means full song. */
+  reelDurationSec?: number;
   merge: boolean;
   createdAt: number;
   updatedAt: number;
@@ -546,6 +548,8 @@ export interface PipelineEnqueueJob {
   album?: string;
   backgroundPath?: string;
   logoPath?: string;
+  /** Reel branch: highlight length in seconds; 0 means full song. */
+  reelDurationSec?: number;
 }
 
 export interface PipelineEnqueueRequest {

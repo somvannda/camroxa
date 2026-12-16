@@ -24,6 +24,8 @@ export interface MusicPipelineOptions {
   reelTemplateId: string;
   merge: boolean;
   reel: boolean;
+  /** Reel highlight length in seconds; 0 means full song. */
+  reelDurationSec?: number;
 }
 
 export interface MusicPipelinePlan {
@@ -118,7 +120,14 @@ export function buildMusicPipelinePlan(options: MusicPipelineOptions): MusicPipe
             const text = `No reel template is selected for ${label}. Choose one in Settings, or turn Auto-Reel off.`;
             if (!templateErrors.includes(text)) templateErrors.push(text);
           } else {
-            batchJobs.push({ branch: "reel", ...base, templateId: reelTemplate });
+            batchJobs.push({
+              branch: "reel",
+              ...base,
+              templateId: reelTemplate,
+              ...(options.reelDurationSec !== undefined
+                ? { reelDurationSec: options.reelDurationSec }
+                : {}),
+            });
           }
         }
         batchSongs.add(songKey);

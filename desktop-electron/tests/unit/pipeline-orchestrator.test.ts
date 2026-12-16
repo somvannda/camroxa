@@ -17,6 +17,7 @@ import {
   queueProgressFor,
   queueStageFor,
   type PipelineOrchestratorDeps,
+  type PipelineRenderInput,
 } from "../../electron/services/pipeline-orchestrator";
 import { PipelineCancelledError } from "../../electron/services/pipeline-batch";
 import { buildPipelineTemplate } from "../../electron/services/pipeline-templates";
@@ -39,6 +40,25 @@ function templateSource(id = "template-a") {
     pipeline: buildPipelineTemplate({
       name: "Orchestrator template",
       snapshot,
+      bindings: { audio: { mode: "replace" } },
+    }),
+  };
+}
+
+const reelSnapshot = {
+  project: { name: "Reel template", width: 180, height: 320, fps: 30, duration: 2 },
+  nodes: [],
+};
+
+function reelTemplateSource(id = "reel-template") {
+  return {
+    id,
+    name: "Reel template",
+    projectJson: JSON.stringify(reelSnapshot),
+    pipeline: buildPipelineTemplate({
+      name: "Reel template",
+      snapshot: reelSnapshot,
+      kind: "reel",
       bindings: { audio: { mode: "replace" } },
     }),
   };
@@ -172,6 +192,146 @@ describe("pipeline orchestrator", () => {
     expect(failed?.error).toMatch(/does not exist/);
     expect(rows.find((row) => row.status === "done")?.output).toBeTruthy();
     deps.store.close();
+  });
+
+  it("cuts a reel highlight excerpt, forces the duration and cleans up the clip", async () => {
+    const clipPath = path.join(root, "reel-clip.wav");
+    const requests: number[] = [];
+    const rendered: PipelineRenderInput[] = [];
+    let cleanups = 0;
+    const deps = baseDeps({
+      readTemplate: () => reelTemplateSource(),
+      probeDuration: async () => 150,
+      probeMedia: async () => ({
+        durationSec: 30,
+        width: 180,
+        height: 320,
+        videoCodec: "h264",
+      }),
+      prepareReelAudio: async (job, _audioPath, requested) => {
+        expect(job.branch).toBe("reel");
+        requests.push(requested);
+        return {
+          audioPath: clipPath,
+          clipStartSec: 64,
+          clipDurationSec: 30,
+          cleanup: () => {
+            cleanups += 1;
+          },
+        };
+      },
+      render: async (input) => {
+        rendered.push(input);
+        return { output: path.join(root, `${input.outputName}.mp4`) };
+      },
+    });
+    seedBatch(deps, "batch-1", false);
+    enqueuePipelineJobs(deps.store, [
+      item({ branch: "reel", templateId: "reel-template", reelDurationSec: 30 }),
+    ]);
+
+    const summary = await new PipelineRunner(deps).run();
+    expect(summary).toMatchObject({ done: 1, failed: 0 });
+    expect(requests).toEqual([30]);
+    expect(rendered[0]?.audioPath).toBe(clipPath);
+    expect(rendered[0]?.plan.durationSec).toBe(30);
+    expect(rendered[0]?.plan.settings.end).toBe(30);
+    expect(cleanups).toBe(1);
+    expect(listQueue(deps.store)[0]).toMatchObject({
+      status: "done",
+      reelDurationSec: 30,
+      durationSec: 30,
+    });
+    deps.store.close();
+  });
+
+  it("renders the full song for a reel with duration 0 even when the template has a fixed length", async () => {
+    const source = reelTemplateSource();
+    let prepared = 0;
+    const rendered: PipelineRenderInput[] = [];
+    const deps = baseDeps({
+      readTemplate: () => ({
+        ...source,
+        pipeline: { ...source.pipeline, duration: { mode: "fixed", seconds: 18 } },
+      }),
+      probeDuration: async () => 95,
+      probeMedia: async () => ({
+        durationSec: 95,
+        width: 180,
+        height: 320,
+        videoCodec: "h264",
+      }),
+      prepareReelAudio: async () => {
+        prepared += 1;
+        return null;
+      },
+      render: async (input) => {
+        rendered.push(input);
+        return { output: path.join(root, `${input.outputName}.mp4`) };
+      },
+    });
+    seedBatch(deps, "batch-1", false);
+    enqueuePipelineJobs(deps.store, [
+      item({ branch: "reel", templateId: "reel-template", reelDurationSec: 0 }),
+    ]);
+
+    const summary = await new PipelineRunner(deps).run();
+    expect(summary).toMatchObject({ done: 1, failed: 0 });
+    expect(prepared).toBe(0);
+    expect(rendered[0]?.audioPath).toBe(path.join(root, "song-1.mp3"));
+    expect(rendered[0]?.plan.durationSec).toBe(95);
+    expect(rendered[0]?.plan.settings.end).toBe(95);
+    deps.store.close();
+  });
+
+  it("rejects a reel whose rendered length or resolution does not match the plan", async () => {
+    const deps = baseDeps({
+      readTemplate: () => reelTemplateSource(),
+      probeDuration: async () => 120,
+      probeMedia: async () => ({
+        durationSec: 60,
+        width: 180,
+        height: 320,
+        videoCodec: "h264",
+      }),
+      prepareReelAudio: async () => ({
+        audioPath: path.join(root, "reel-clip.wav"),
+        clipDurationSec: 30,
+      }),
+      render: async (input) => ({ output: path.join(root, `${input.outputName}.mp4`) }),
+    });
+    seedBatch(deps, "batch-1", false);
+    enqueuePipelineJobs(deps.store, [
+      item({ branch: "reel", templateId: "reel-template", reelDurationSec: 30 }),
+    ]);
+    const summary = await new PipelineRunner(deps).run();
+    expect(summary.failed).toBe(1);
+    expect(listQueue(deps.store)[0].error).toMatch(/expected 30\.0s/i);
+    deps.store.close();
+
+    const wrongSize = baseDeps({
+      readTemplate: () => reelTemplateSource(),
+      probeDuration: async () => 120,
+      probeMedia: async () => ({
+        durationSec: 30,
+        width: 320,
+        height: 180,
+        videoCodec: "h264",
+      }),
+      prepareReelAudio: async () => ({
+        audioPath: path.join(root, "reel-clip.wav"),
+        clipDurationSec: 30,
+      }),
+      render: async (input) => ({ output: path.join(root, `${input.outputName}.mp4`) }),
+    });
+    seedBatch(wrongSize, "batch-1", false);
+    enqueuePipelineJobs(wrongSize.store, [
+      item({ branch: "reel", templateId: "reel-template", reelDurationSec: 30 }),
+    ]);
+    const second = await new PipelineRunner(wrongSize).run();
+    expect(second.failed).toBe(1);
+    expect(listQueue(wrongSize.store)[0].error).toMatch(/expected 180x320/i);
+    wrongSize.store.close();
   });
 
   it("rejects a render that ffprobe cannot validate", async () => {

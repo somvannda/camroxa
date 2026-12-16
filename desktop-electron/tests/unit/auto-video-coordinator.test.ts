@@ -247,6 +247,7 @@ describe("AutoVideoCoordinator", () => {
               autoVideoAfterSuno: false,
               autoReelAfterVideo: true,
               autoMergeAfterVideo: false,
+              reelDurationSec: 60,
             });
           case "/profiles":
             return response([{ id: "p1", name: "Night Shift", reel_template_id: "reel-1" }]);
@@ -301,6 +302,7 @@ describe("AutoVideoCoordinator", () => {
       branch: "reel",
       templateId: "reel-1",
       backgroundPath: path.join(runDir, "background-9x16.png"),
+      reelDurationSec: 60,
     });
     store.close();
   });

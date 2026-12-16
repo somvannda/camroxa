@@ -38,6 +38,8 @@ export interface PipelineRenderInput {
   job: PipelineQueueItem;
   plan: PipelineRenderPlan;
   templateName: string;
+  /** Audio file to load; defaults to `job.audioPath` (reels use a temp excerpt). */
+  audioPath?: string;
   /** File stem; the render host turns it into `<slug>-<timestamp>.mp4`. */
   outputName: string;
   /** Export progress mapped to the queue stages. */
@@ -63,6 +65,13 @@ export interface PipelineMediaInfo {
   audioCodec?: string | null;
 }
 
+export interface PreparedReelClip {
+  audioPath: string;
+  clipStartSec?: number;
+  clipDurationSec: number;
+  cleanup?: () => void;
+}
+
 export interface PipelineOrchestratorDeps {
   store: Store;
   readTemplate: (id: string) => PipelineTemplateSource;
@@ -71,6 +80,13 @@ export interface PipelineOrchestratorDeps {
   /** FFprobe the rendered file; used to accept or reject the output. */
   probeMedia: (filePath: string) => Promise<PipelineMediaInfo>;
   render: (input: PipelineRenderInput) => Promise<PipelineRenderResult>;
+  /** Reel branch: choose the highlight and return a clipped audio file. */
+  prepareReelAudio?: (
+    job: PipelineQueueItem,
+    audioPath: string,
+    requestedDurationSec: number,
+    sourceDurationSec: number,
+  ) => Promise<PreparedReelClip | null>;
   /** FFmpeg concat; `output` is the absolute merged path. */
   merge?: (inputs: string[], output: string) => Promise<{ output: string }>;
   /** `camxora-media://` URL for a run background/logo. */
@@ -296,78 +312,130 @@ export class PipelineRunner {
     });
     this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" });
     const template = this.deps.readTemplate(job.templateId);
-    const audioDurationSec = await this.deps.probeDuration(job.audioPath);
+    const sourceDurationSec = await this.deps.probeDuration(job.audioPath);
     if (this.cancelled) throw new PipelineCancelledError();
-    if (!Number.isFinite(audioDurationSec) || audioDurationSec <= 0) {
+    if (!Number.isFinite(sourceDurationSec) || sourceDurationSec <= 0) {
       throw new Error("The run audio has no usable duration.");
     }
 
-    const inputs: Parameters<typeof buildPipelineRenderPlan>[1]["inputs"] = {
-      title: job.title || undefined,
-      artist: job.artist || undefined,
-      album: job.album || undefined,
-    };
-    if (job.backgroundPath && this.deps.toMediaUrl) {
-      const url = this.deps.toMediaUrl(job.backgroundPath);
-      if (url) inputs.backgroundUrl = url;
-    }
-    if (job.logoPath && this.deps.toMediaUrl) {
-      const url = this.deps.toMediaUrl(job.logoPath);
-      if (url) inputs.logoUrl = url;
-    }
-
-    const plan = buildPipelineRenderPlan(
-      { id: template.id, projectJson: template.projectJson, pipeline: template.pipeline },
-      { audioDurationSec, inputs, expectedKind: job.branch },
-    );
-
-    const throttle = createProgressThrottle(this.deps.progressIntervalMs ?? 500, this.now);
-    const writeProgress = (percent: number, stage: PipelineJobStatus, force = false) => {
-      if (!throttle.shouldWrite(percent, force)) return;
-      updateQueueJob(store, job.id, { status: stage, stage, progress: percent });
-      this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" });
-    };
-
-    const result = await this.deps.render({
-      job,
-      plan,
-      templateName: template.name,
-      outputName: job.title || path.basename(job.audioPath, path.extname(job.audioPath)),
-      onProgress: (progress) => {
-        writeProgress(progress.percent, progress.stage);
-      },
-      registerCancel: (cancel) => {
-        this.cancelRender = cancel;
-        if (this.cancelled) cancel?.();
-      },
-      isCancelled: () => this.cancelled,
-    });
-
-    if (this.cancelled) {
-      // A cancel that lands after the exporter settled still leaves no file.
-      removeQuietly(result.output);
-      throw new PipelineCancelledError();
+    let renderAudioPath = job.audioPath;
+    let audioDurationSec = sourceDurationSec;
+    let durationOverrideSec: number | undefined;
+    let reelClip: PreparedReelClip | null = null;
+    const requestedReelDuration = Math.round(Number(job.reelDurationSec) || 0);
+    if (job.branch === "reel") {
+      // Every reel follows the configured length: a positive value cuts a
+      // highlight excerpt, 0 means the full song. Both override a template's
+      // saved fixed duration so Preferences always wins.
+      if (requestedReelDuration <= 0 || requestedReelDuration >= sourceDurationSec - 0.05) {
+        durationOverrideSec = sourceDurationSec;
+      } else {
+        durationOverrideSec = Math.min(requestedReelDuration, sourceDurationSec);
+        if (this.deps.prepareReelAudio) {
+          reelClip = await this.deps.prepareReelAudio(
+            job,
+            job.audioPath,
+            requestedReelDuration,
+            sourceDurationSec,
+          );
+          if (reelClip?.audioPath) {
+            renderAudioPath = reelClip.audioPath;
+            audioDurationSec = reelClip.clipDurationSec;
+            durationOverrideSec = reelClip.clipDurationSec;
+          }
+        }
+      }
     }
 
-    const media = await this.deps.probeMedia(result.output);
-    if (!media.width || !media.height || !media.durationSec) {
-      throw new Error(
-        `The render is not a valid video (${media.videoCodec ?? "no video stream"}).`,
+    try {
+      const inputs: Parameters<typeof buildPipelineRenderPlan>[1]["inputs"] = {
+        title: job.title || undefined,
+        artist: job.artist || undefined,
+        album: job.album || undefined,
+      };
+      if (job.backgroundPath && this.deps.toMediaUrl) {
+        const url = this.deps.toMediaUrl(job.backgroundPath);
+        if (url) inputs.backgroundUrl = url;
+      }
+      if (job.logoPath && this.deps.toMediaUrl) {
+        const url = this.deps.toMediaUrl(job.logoPath);
+        if (url) inputs.logoUrl = url;
+      }
+
+      const plan = buildPipelineRenderPlan(
+        { id: template.id, projectJson: template.projectJson, pipeline: template.pipeline },
+        { audioDurationSec, durationOverrideSec, inputs, expectedKind: job.branch },
       );
+
+      const throttle = createProgressThrottle(this.deps.progressIntervalMs ?? 500, this.now);
+      const writeProgress = (percent: number, stage: PipelineJobStatus, force = false) => {
+        if (!throttle.shouldWrite(percent, force)) return;
+        updateQueueJob(store, job.id, { status: stage, stage, progress: percent });
+        this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" });
+      };
+
+      const result = await this.deps.render({
+        job,
+        plan,
+        templateName: template.name,
+        audioPath: renderAudioPath,
+        outputName: job.title || path.basename(job.audioPath, path.extname(job.audioPath)),
+        onProgress: (progress) => {
+          writeProgress(progress.percent, progress.stage);
+        },
+        registerCancel: (cancel) => {
+          this.cancelRender = cancel;
+          if (this.cancelled) cancel?.();
+        },
+        isCancelled: () => this.cancelled,
+      });
+
+      if (this.cancelled) {
+        // A cancel that lands after the exporter settled still leaves no file.
+        removeQuietly(result.output);
+        throw new PipelineCancelledError();
+      }
+
+      const media = await this.deps.probeMedia(result.output);
+      if (!media.width || !media.height || !media.durationSec) {
+        throw new Error(
+          `The render is not a valid video (${media.videoCodec ?? "no video stream"}).`,
+        );
+      }
+      if (job.branch === "reel") {
+        const expectedDuration = durationOverrideSec ?? plan.durationSec;
+        const lengthTolerance = Math.max(1.25, expectedDuration * 0.05);
+        if (Math.abs(media.durationSec - expectedDuration) > lengthTolerance) {
+          throw new Error(
+            `The reel render is ${media.durationSec.toFixed(1)}s long; expected ${expectedDuration.toFixed(1)}s.`,
+          );
+        }
+        if (media.width !== plan.output.width || media.height !== plan.output.height) {
+          throw new Error(
+            `The reel render is ${media.width}x${media.height}; expected ${plan.output.width}x${plan.output.height}.`,
+          );
+        }
+      }
+      this.cancelRender = null;
+      updateQueueJob(store, job.id, {
+        status: "done",
+        stage: "done",
+        progress: 100,
+        error: null,
+        output: result.output,
+        elapsedMs: Math.max(0, this.now() - renderStartedAt),
+        durationSec: media.durationSec,
+        frames: result.frames ?? null,
+      });
+      this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" });
+      return { output: result.output };
+    } finally {
+      try {
+        reelClip?.cleanup?.();
+      } catch {
+        // Temporary clip cleanup is best-effort.
+      }
     }
-    this.cancelRender = null;
-    updateQueueJob(store, job.id, {
-      status: "done",
-      stage: "done",
-      progress: 100,
-      error: null,
-      output: result.output,
-      elapsedMs: Math.max(0, this.now() - renderStartedAt),
-      durationSec: media.durationSec,
-      frames: result.frames ?? null,
-    });
-    this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" });
-    return { output: result.output };
   }
 
   /**

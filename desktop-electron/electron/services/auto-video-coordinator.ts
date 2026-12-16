@@ -81,6 +81,11 @@ function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function normalizeReelDuration(value: unknown): number {
+  const numeric = Math.round(Number(value));
+  return [10, 15, 30, 60, 90, 0].includes(numeric) ? numeric : 30;
+}
+
 interface Cache<T> {
   at: number;
   value: T;
@@ -309,6 +314,7 @@ export class AutoVideoCoordinator {
       long: readBoolean(data.autoVideoAfterSuno),
       reel: readBoolean(data.autoReelAfterVideo),
       merge: readBoolean(data.autoMergeAfterVideo),
+      reelDurationSec: normalizeReelDuration(data.reelDurationSec),
     };
   }
 
