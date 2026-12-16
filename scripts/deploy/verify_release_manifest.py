@@ -48,7 +48,16 @@ def load_manifest(path: Path) -> dict:
 def _in_scope(rel: str, scope: Sequence[str]) -> bool:
     if not scope:
         return True
-    return rel.split("/", 1)[0] in scope
+    for entry in scope:
+        prefix = entry.strip("/")
+        if not prefix:
+            continue
+        if "/" in prefix:
+            if rel == prefix or rel.startswith(prefix + "/"):
+                return True
+        elif rel.split("/", 1)[0] == prefix:
+            return True
+    return False
 
 
 def verify_tree(

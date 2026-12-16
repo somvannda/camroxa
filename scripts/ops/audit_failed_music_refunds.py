@@ -13,6 +13,9 @@ attempt under the same song id and is retried after a failure:
 * every refund for the reference (``direction='refund'`` or a ``%refund%``
   reason — the automatic paths are named ``suno_generation_failed`` and
   ``web_music_generation_failed``) counts as settled;
+* a refund keyed to the debit row itself (``v3_refund_music`` written by the
+  worker's ``_refund_v3_music_by_reference``, whose ``ref_id`` is the debit
+  transaction id rather than the task id) settles that specific charge;
 * every **successful** task for the reference settles one charge too.
 
 The reference is reported only when charges > refunds + successes, it has a
@@ -44,7 +47,19 @@ WITH debits AS (
     SELECT ct.user_id,
            ct.ref_id AS ref,
            count(*) AS charges,
-           sum(ct.amount) AS units
+           sum(ct.amount) AS units,
+           count(*) FILTER (
+               WHERE EXISTS (
+                   SELECT 1
+                   FROM credit_transactions r
+                   WHERE r.user_id = ct.user_id
+                     AND (r.direction = 'refund' OR r.reason ILIKE '%refund%')
+                     AND (
+                           r.ref_id = ct.id::text
+                           OR r.ref_id = ('orphan:' || ct.id::text)
+                     )
+               )
+           ) AS direct_refunds
     FROM credit_transactions ct
     WHERE ct.reason = 'v3_music'
       AND ct.direction = 'debit'
@@ -70,7 +85,8 @@ WITH debits AS (
 )
 SELECT u.email,
        a.ref,
-       a.charges - COALESCE(rf.settled, 0) - COALESCE(su.settled, 0) AS charges,
+       a.charges - COALESCE(rf.settled, 0) - COALESCE(su.settled, 0)
+           - a.direct_refunds AS charges,
        a.units,
        a.charges AS total_charges,
        (SELECT string_agg(DISTINCT t.status, ',' ORDER BY t.status)
@@ -81,7 +97,8 @@ FROM debits a
 JOIN users u ON u.id = a.user_id
 LEFT JOIN refunds rf ON rf.user_id = a.user_id AND rf.ref = a.ref
 LEFT JOIN successes su ON su.user_id = a.user_id AND su.ref = a.ref
-WHERE a.charges - COALESCE(rf.settled, 0) - COALESCE(su.settled, 0) > 0
+WHERE a.charges - COALESCE(rf.settled, 0) - COALESCE(su.settled, 0)
+        - a.direct_refunds > 0
   -- A reference only counts once it has a terminal failure...
   AND EXISTS (
       SELECT 1 FROM suno_tasks t

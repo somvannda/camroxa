@@ -3,7 +3,10 @@
 
 Companion to ``audit_orphan_music_charges.py``. That script reports; this one
 fixes, through the same credit service the app uses, so the wallet, the ledger
-and the refund idempotency all behave exactly like a normal refund.
+and the refund idempotency all behave exactly like a normal refund. Detection
+matches both task keys (web charges use the task id, desktop charges the batch
+song id) and every refund key the worker/admin paths write (reference, debit
+row id, and ``orphan:<debit id>``).
 
 Dry run by default. ``--apply`` additionally requires ``--confirm-credits`` to
 match the total found, so a stale plan cannot silently refund the wrong amount.
@@ -43,7 +46,9 @@ WITH debits AS (
 SELECT d.id, u.email, d.user_id, d.created_at, d.amount, d.ref_id, d.product
 FROM debits d
 JOIN users u ON u.id = d.user_id
-WHERE NOT EXISTS (SELECT 1 FROM suno_tasks t WHERE t.id::text = d.ref_id)
+WHERE NOT EXISTS (
+        SELECT 1 FROM suno_tasks t
+        WHERE t.id::text = d.ref_id OR t.song_id::text = d.ref_id)
   AND NOT EXISTS (
         SELECT 1 FROM job_queue q
         WHERE q.payload->>'task_id' = d.ref_id
@@ -51,9 +56,12 @@ WHERE NOT EXISTS (SELECT 1 FROM suno_tasks t WHERE t.id::text = d.ref_id)
   AND NOT EXISTS (
         SELECT 1 FROM credit_transactions r
         WHERE r.user_id = d.user_id
-          AND r.direction = 'credit'
-          AND r.ref_id = d.ref_id
-          AND r.reason ILIKE '%refund%')
+          AND (r.direction = 'refund' OR r.reason ILIKE '%refund%')
+          AND (
+                r.ref_id = d.ref_id
+                OR r.ref_id = d.id::text
+                OR r.ref_id = ('orphan:' || d.id::text)
+              ))
 ORDER BY d.created_at;
 """
 

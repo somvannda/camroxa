@@ -7,7 +7,8 @@ like a normal refund.
 
 Charges and refunds are keyed differently by product (web: task id, desktop:
 batch song id), so a refund is keyed on the charge's own reference and the
-"already refunded?" check matches that reference plus either task key.
+"already refunded?" check matches that reference plus either task key and the
+debit row id (the worker refund path keys ``v3_refund_music`` on the debit id).
 
 Dry run by default. ``--apply`` additionally requires ``--confirm-credits`` to
 match the total found, so a stale plan cannot refund the wrong amount.
@@ -53,6 +54,8 @@ WHERE ct.reason = 'v3_music'
           -- them and made this tool refund the same charge twice.
           AND (r.direction = 'refund' OR r.reason ILIKE '%refund%')
           AND (r.ref_id = ct.ref_id
+               OR r.ref_id = ct.id::text
+               OR r.ref_id = ('orphan:' || ct.id::text)
                OR r.ref_id = t.id::text
                OR r.ref_id = t.song_id::text))
 ORDER BY ct.created_at;
