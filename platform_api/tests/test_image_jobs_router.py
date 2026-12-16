@@ -183,6 +183,48 @@ async def test_retry_image_jobs_force(
 
 
 @pytest.mark.asyncio
+async def test_force_retry_expands_to_sibling_resolution_jobs(
+    client: AsyncClient,
+    mock_image_job_service: AsyncMock,
+    mock_batch_service: AsyncMock,
+) -> None:
+    from platform_api.models.enums import ChannelRole, ImageKind
+
+    batch_id = uuid4()
+    profile_id = uuid4()
+    long_id = uuid4()
+    portrait_id = uuid4()
+    long_job = SimpleNamespace(
+        id=str(long_id),
+        batch_id=batch_id,
+        profile_id=profile_id,
+        channel_role=ChannelRole.OK,
+        kind=ImageKind.BACKGROUND,
+    )
+    portrait_job = SimpleNamespace(
+        id=str(portrait_id),
+        batch_id=batch_id,
+        profile_id=profile_id,
+        channel_role=ChannelRole.OK,
+        kind=ImageKind.BACKGROUND,
+    )
+    mock_image_job_service.list_jobs = AsyncMock(return_value=[long_job, portrait_job])
+    mock_image_job_service.retry_jobs = AsyncMock(return_value=2)
+
+    response = await client.post(
+        "/api/v1/image-jobs/retry",
+        json={"job_ids": [str(long_id)], "batch_id": str(batch_id), "force": True},
+    )
+
+    assert response.status_code == 200
+    refresh_kwargs = mock_batch_service.refresh_image_job_prompts_for_retry.await_args.kwargs
+    assert refresh_kwargs["job_ids"] == [str(long_id), str(portrait_id)]
+    retry_kwargs = mock_image_job_service.retry_jobs.await_args.kwargs
+    assert retry_kwargs["job_ids"] == [str(long_id), str(portrait_id)]
+    assert retry_kwargs["force"] is True
+
+
+@pytest.mark.asyncio
 async def test_manual_generate_image_jobs(client: AsyncClient, mock_batch_service: AsyncMock) -> None:
     mock_batch_service.create_manual_image_generation = AsyncMock(
         return_value={

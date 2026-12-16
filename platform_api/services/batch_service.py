@@ -4811,7 +4811,9 @@ class BatchService:
 
         Normal retry keeps a prompt that came from the admin prompt library so the
         same style is not randomly swapped on a failure. Force regenerate picks a
-        new style (and bills a fresh image job as before).
+        genuinely different style (never the job's previous style when another
+        active style exists), and keeps 16:9/9:16 jobs of the same album/channel
+        on the same new style while pairing thumbnails to their new background.
         """
         user_uuid = UUID(user_id)
         parsed_job_ids = [UUID(value) for value in (job_ids or []) if str(value or "").strip()]
@@ -4835,9 +4837,17 @@ class BatchService:
         else:
             requested = {str(job.id) for job in jobs}
 
+        def _job_kind(job: Any) -> ImageKind:
+            value = getattr(job, "kind", ImageKind.BACKGROUND)
+            return value if isinstance(value, ImageKind) else ImageKind(str(value).strip().lower())
+
         refreshed = 0
         batch_cache: dict[UUID, Batch | None] = {}
         used_prompt_ids: dict[ImageKind, list[str]] = {
+            ImageKind.BACKGROUND: [],
+            ImageKind.THUMBNAIL: [],
+        }
+        force_exclude_ids: dict[ImageKind, list[str]] = {
             ImageKind.BACKGROUND: [],
             ImageKind.THUMBNAIL: [],
         }
@@ -4851,38 +4861,57 @@ class BatchService:
         background_collection = (
             str(settings.get("imageBackgroundCollection") or "").strip() or None
         )
+
+        def _slot_key(job: Any) -> tuple[Any, Any, Any]:
+            return (job.batch_id, job.profile_id, job.channel_role)
+
+        def _combined_excludes(kind: ImageKind) -> list[str]:
+            combined: list[str] = []
+            for style_id in (
+                *used_prompt_ids.get(kind, []),
+                *force_exclude_ids.get(kind, []),
+            ):
+                value = str(style_id or "").strip()
+                if value and value not in combined:
+                    combined.append(value)
+            return combined
+
+        # Batch siblings keep their styles; the requested jobs' own previous
+        # styles are excluded only for forced regeneration so the re-roll cannot
+        # hand back the same prompt the user asked to replace.
         for sibling in all_jobs:
             if str(sibling.id) in requested:
                 continue
             style_id = str(getattr(sibling, "prompt_style_id", "") or "").strip()
             if not style_id:
                 continue
-            kind = (
-                sibling.kind
-                if isinstance(sibling.kind, ImageKind)
-                else ImageKind(str(sibling.kind).strip().lower())
-            )
-            used_prompt_ids.setdefault(kind, []).append(style_id)
-
-        def _job_kind(job: Any) -> ImageKind:
-            value = getattr(job, "kind", ImageKind.BACKGROUND)
-            return value if isinstance(value, ImageKind) else ImageKind(str(value).strip().lower())
+            kind = _job_kind(sibling)
+            if style_id not in used_prompt_ids.setdefault(kind, []):
+                used_prompt_ids[kind].append(style_id)
+        if force:
+            for job in jobs:
+                style_id = str(getattr(job, "prompt_style_id", "") or "").strip()
+                if not style_id:
+                    continue
+                kind = _job_kind(job)
+                if style_id not in force_exclude_ids.setdefault(kind, []):
+                    force_exclude_ids[kind].append(style_id)
 
         jobs = sorted(
             jobs,
             key=lambda job: 0 if _job_kind(job) == ImageKind.BACKGROUND else 1,
         )
         paired_background_styles: dict[tuple[Any, Any, Any], Any] = {}
+        chosen_thumbnail_styles: dict[tuple[Any, Any, Any], Any] = {}
         background_job_by_slot: dict[tuple[Any, Any, Any], Any] = {}
         for sibling in all_jobs:
             if _job_kind(sibling) == ImageKind.BACKGROUND:
-                background_job_by_slot[
-                    (sibling.batch_id, sibling.profile_id, sibling.channel_role)
-                ] = sibling
+                background_job_by_slot.setdefault(_slot_key(sibling), sibling)
 
         for job in jobs:
             if job.song_id is None or job.profile_id is None or job.batch_id is None:
                 continue
+            kind = _job_kind(job)
             if (
                 not force
                 and str(job.prompt or "").strip()
@@ -4900,7 +4929,7 @@ class BatchService:
             if song is None or profile is None:
                 continue
             image_config = getattr(profile, "image_config", None) or {}
-            if job.kind == ImageKind.BACKGROUND:
+            if kind == ImageKind.BACKGROUND:
                 profile_prompt = image_config.get("background_prompt", "")
             else:
                 profile_prompt = image_config.get("thumbnail_prompt", "")
@@ -4914,70 +4943,89 @@ class BatchService:
             )
             use_text_for_kind = (
                 use_text_presets
-                and job.kind == ImageKind.THUMBNAIL
+                and kind == ImageKind.THUMBNAIL
                 and thumbnail_mode == "background_text"
             )
             style = None
             thumbnail_text = ""
             thumbnail_lockup = None
-            if is_admin_prompt_source(settings, job.kind):
-                paired_style = None
-                slot = (job.batch_id, job.profile_id, job.channel_role)
-                if job.kind == ImageKind.THUMBNAIL and self._image_prompt_library is not None:
-                    background_style = paired_background_styles.get(slot)
-                    if background_style is None:
-                        background_job = background_job_by_slot.get(slot)
-                        background_style_id = (
-                            str(getattr(background_job, "prompt_style_id", "") or "").strip()
-                            if background_job is not None
-                            else ""
+            slot = _slot_key(job)
+            if is_admin_prompt_source(settings, kind):
+                if kind == ImageKind.BACKGROUND:
+                    # 16:9 and 9:16 jobs of one album/channel share one style.
+                    style = paired_background_styles.get(slot)
+                    if style is None:
+                        style, _ = await self._pick_admin_prompt_style_with_lockup_fallback(
+                            kind=kind,
+                            batch=batch,
+                            used_prompt_ids=used_prompt_ids,
+                            previous_batch_id=None,
+                            text_mode=None,
+                            tag=background_collection,
+                            extra_exclude_ids=list(force_exclude_ids.get(kind, [])),
                         )
-                        if background_style_id:
-                            background_style = await self._image_prompt_library.get_style(
-                                background_style_id
-                            )
-                    if background_style is not None:
-                        if use_text_for_kind:
-                            paired_style = (
-                                await self._image_prompt_library.pick_paired_thumbnail(
-                                    background_sort_order=int(background_style.sort_order),
-                                    exclude_ids=used_prompt_ids.get(
-                                        ImageKind.THUMBNAIL, []
-                                    ),
-                                    text_mode="lockup",
-                                )
-                            )
-                        if paired_style is None:
-                            paired_style = (
-                                await self._image_prompt_library.pick_paired_thumbnail(
-                                    background_sort_order=int(background_style.sort_order),
-                                    exclude_ids=used_prompt_ids.get(
-                                        ImageKind.THUMBNAIL, []
-                                    ),
-                                    text_mode="legacy",
-                                )
-                            )
-                if paired_style is not None:
-                    style = paired_style
-                    lockup_mode = bool(
-                        use_text_for_kind
-                        and str(getattr(style, "text_mode", "") or "").strip().lower()
-                        == "lockup"
-                    )
-                    used_prompt_ids.setdefault(job.kind, []).append(style.id)
+                        paired_background_styles[slot] = style
                 else:
-                    style, lockup_mode = await self._pick_admin_prompt_style_with_lockup_fallback(
-                        kind=job.kind,
-                        batch=batch,
-                        used_prompt_ids=used_prompt_ids,
-                        previous_batch_id=None,
-                        text_mode="lockup" if use_text_for_kind else None,
-                        tag=background_collection if job.kind == ImageKind.BACKGROUND else None,
-                    )
-                if job.kind == ImageKind.BACKGROUND:
-                    paired_background_styles[slot] = style
+                    style = chosen_thumbnail_styles.get(slot)
+                    if style is None:
+                        paired_style = None
+                        background_style = paired_background_styles.get(slot)
+                        if background_style is None and self._image_prompt_library is not None:
+                            background_job = background_job_by_slot.get(slot)
+                            background_style_id = (
+                                str(getattr(background_job, "prompt_style_id", "") or "").strip()
+                                if background_job is not None
+                                else ""
+                            )
+                            if background_style_id:
+                                background_style = await self._image_prompt_library.get_style(
+                                    background_style_id
+                                )
+                        if (
+                            background_style is not None
+                            and self._image_prompt_library is not None
+                        ):
+                            paired_excludes = _combined_excludes(ImageKind.THUMBNAIL)
+                            if use_text_for_kind:
+                                paired_style = (
+                                    await self._image_prompt_library.pick_paired_thumbnail(
+                                        background_sort_order=int(background_style.sort_order),
+                                        exclude_ids=paired_excludes,
+                                        text_mode="lockup",
+                                    )
+                                )
+                            if paired_style is None:
+                                paired_style = (
+                                    await self._image_prompt_library.pick_paired_thumbnail(
+                                        background_sort_order=int(background_style.sort_order),
+                                        exclude_ids=paired_excludes,
+                                        text_mode="legacy",
+                                    )
+                                )
+                        if paired_style is not None:
+                            style = paired_style
+                            used_prompt_ids.setdefault(kind, []).append(style.id)
+                        else:
+                            # The old paired thumbnail style is excluded on a
+                            # force regenerate, so fall back to library rotation
+                            # for a genuinely different thumbnail prompt.
+                            style, _ = await self._pick_admin_prompt_style_with_lockup_fallback(
+                                kind=kind,
+                                batch=batch,
+                                used_prompt_ids=used_prompt_ids,
+                                previous_batch_id=None,
+                                text_mode="lockup" if use_text_for_kind else None,
+                                tag=None,
+                                extra_exclude_ids=list(force_exclude_ids.get(kind, [])),
+                            )
+                        chosen_thumbnail_styles[slot] = style
+                lockup_mode = bool(
+                    use_text_for_kind
+                    and str(getattr(style, "text_mode", "") or "").strip().lower()
+                    == "lockup"
+                )
                 ui_prompt = style.prompt_text
-                if job.kind == ImageKind.THUMBNAIL:
+                if kind == ImageKind.THUMBNAIL:
                     if lockup_mode:
                         record = await self._pick_thumbnail_text(batch, used_text_ids)
                         if record is not None:
@@ -7223,6 +7271,7 @@ class BatchService:
         previous_batch_id: UUID | None,
         text_mode: str | None = None,
         tag: str | None = None,
+        extra_exclude_ids: list[str] | None = None,
     ) -> Any:
         from platform_api.exceptions import ValidationError
         from platform_api.services.image_source_mode import empty_prompt_library_message
@@ -7232,11 +7281,16 @@ class BatchService:
                 empty_prompt_library_message(kind),
                 details={"kind": kind.value, "source": "admin_library"},
             )
+        exclude_ids = list(used_prompt_ids.get(kind, []))
+        for style_id in extra_exclude_ids or []:
+            value = str(style_id or "").strip()
+            if value and value not in exclude_ids:
+                exclude_ids.append(value)
         style = await self._image_prompt_library.pick_style(
             user_id=batch.user_id,
             kind=kind,
             batch_id=batch.id,
-            exclude_ids=used_prompt_ids.get(kind, []),
+            exclude_ids=exclude_ids,
             previous_batch_id=previous_batch_id,
             text_mode=text_mode,
             tag=tag,
@@ -7253,6 +7307,7 @@ class BatchService:
         previous_batch_id: UUID | None,
         text_mode: str | None = None,
         tag: str | None = None,
+        extra_exclude_ids: list[str] | None = None,
     ) -> tuple[Any, bool]:
         """Pick an admin style, falling back to legacy when no lockup style exists.
 
@@ -7273,6 +7328,7 @@ class BatchService:
                     previous_batch_id=previous_batch_id,
                     text_mode="lockup",
                     tag=tag,
+                    extra_exclude_ids=extra_exclude_ids,
                 )
                 return style, True
             except ValidationError:
@@ -7289,6 +7345,7 @@ class BatchService:
             previous_batch_id=previous_batch_id,
             text_mode=None,
             tag=tag,
+            extra_exclude_ids=extra_exclude_ids,
         )
         return style, False
 

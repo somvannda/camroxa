@@ -279,15 +279,63 @@ async def retry_image_jobs(
         batch_id=request.batch_id,
         job_ids=request.job_ids,
     )
+    effective_job_ids = list(request.job_ids or [])
+    if request.force and effective_job_ids:
+        # Force regeneration is a row-level action. Older desktop builds send
+        # only the preferred 16:9 or 9:16 job; include its sibling resolution
+        # jobs so the row preview cannot keep showing the untouched old prompt.
+        requested_ids = {
+            str(job_id).strip() for job_id in effective_job_ids if str(job_id).strip()
+        }
+        try:
+            user_jobs = await service.list_jobs(
+                ctx.user_id,
+                batch_id=request.batch_id,
+                statuses=None,
+                limit=500,
+            )
+        except Exception:
+            user_jobs = []
+
+        def _slot(job: object) -> tuple[str, str, str, str] | None:
+            batch_val = getattr(job, "batch_id", None)
+            profile_val = getattr(job, "profile_id", None)
+            role_val = getattr(job, "channel_role", None)
+            kind_val = getattr(job, "kind", None)
+            if batch_val is None or profile_val is None or role_val is None or kind_val is None:
+                return None
+            return (
+                str(batch_val),
+                str(profile_val),
+                str(role_val),
+                str(getattr(kind_val, "value", kind_val)).strip().lower(),
+            )
+
+        requested_slots = {
+            slot
+            for job in user_jobs
+            if str(getattr(job, "id", "")) in requested_ids
+            and (slot := _slot(job)) is not None
+        }
+        if requested_slots:
+            seen_ids = set(effective_job_ids)
+            for job in user_jobs:
+                job_id_value = str(getattr(job, "id", "") or "").strip()
+                if not job_id_value or job_id_value in seen_ids:
+                    continue
+                if _slot(job) in requested_slots:
+                    effective_job_ids.append(job_id_value)
+                    seen_ids.add(job_id_value)
+    job_ids_param = effective_job_ids if effective_job_ids else request.job_ids
     await batch_service.refresh_image_job_prompts_for_retry(
         user_id=ctx.user_id,
-        job_ids=request.job_ids,
+        job_ids=job_ids_param,
         batch_id=request.batch_id,
         force=bool(request.force),
     )
     updated = await service.retry_jobs(
         ctx.user_id,
-        job_ids=request.job_ids,
+        job_ids=job_ids_param,
         batch_id=request.batch_id,
         force=bool(request.force),
     )
