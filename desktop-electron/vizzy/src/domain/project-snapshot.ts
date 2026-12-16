@@ -13,9 +13,11 @@
  */
 import {
   createNode,
+  SpectrumNode,
   type AnyNode,
   type NodeContext,
 } from "./nodes";
+import { migrateLegacyScaleMultiplier } from "./reference-scale";
 import type { Analyzer } from "./analyzers";
 import type { EffectInstance } from "./effects";
 import type { Project, CompositionLayer, MediaAsset } from "./project";
@@ -23,7 +25,7 @@ import type { Automation, AutomationGroup, NodeKind } from "./types";
 import { newId } from "./types";
 
 export const PROJECT_FORMAT = "studio-project";
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 
 interface NodeSnapshot {
   id: string;
@@ -246,7 +248,42 @@ export function restoreProject(
   snapshot: ProjectSnapshot,
   ctx: NodeContext,
 ): AnyNode[] {
+  const legacyScale = (snapshot.version ?? 1) < 2;
   const nodes = snapshot.nodes.map((node) => restoreNode(node, ctx));
+  const savedById = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const spectrumIds = new Set<string>();
+  if (legacyScale) {
+    for (const node of nodes) {
+      if (!(node instanceof SpectrumNode)) continue;
+      spectrumIds.add(node.id);
+      const props = savedById.get(node.id)?.props ?? {};
+      // v1 rendered the raw reference factor; normalise the percent controller
+      // to the same visual scale without changing the path renderer's output.
+      const referenceFactor = Number(props.referenceScaleMultiplier);
+      if (Number.isFinite(referenceFactor)) {
+        node.objectMapping.set("transform.scaleMultiplier", referenceFactor * 100);
+        node.referenceScaleMultiplier = referenceFactor;
+      }
+      // The old path renderer ignored behaviour.scale. Preserve the old look
+      // where it mirrored the reference scaleX or was Trap Motion's 125% default.
+      const scaleX = Number(props.scaleX);
+      const scaleY = Number(props.scaleY);
+      const behaviourScale = node.readNumber("behaviour.scale");
+      if (
+        Number.isFinite(scaleX) &&
+        scaleX !== 1 &&
+        Math.abs(behaviourScale - scaleX * 100) < 0.01
+      ) {
+        node.objectMapping.set("behaviour.scale", 100);
+      } else if (
+        (scaleX === 1 || !Number.isFinite(scaleX)) &&
+        (scaleY === 1 || !Number.isFinite(scaleY)) &&
+        Math.abs(behaviourScale - 125) < 0.01
+      ) {
+        node.objectMapping.set("behaviour.scale", 100);
+      }
+    }
+  }
   Object.assign(project, snapshot.project);
   // Older saves have no `muted` flag.
   project.muted = snapshot.project.muted === true;
@@ -265,6 +302,30 @@ export function restoreProject(
   project.nodes = nodes;
   project.layers = cloneJson(snapshot.layers ?? []);
   project.automations = cloneJson(snapshot.automations ?? []);
+  if (legacyScale) {
+    for (const automation of project.automations) {
+      if (automation.type !== "audioImpact" || !automation.impact) continue;
+      const direct =
+        Boolean(automation.nodeId) &&
+        spectrumIds.has(automation.nodeId ?? "") &&
+        automation.propertyId === "transform.scaleMultiplier";
+      const connected = Object.entries(automation.connections ?? {}).some(
+        ([objectId, properties]) =>
+          spectrumIds.has(objectId) &&
+          properties.includes("transform.scaleMultiplier"),
+      );
+      if (!direct && !connected) continue;
+      const impact = automation.impact;
+      impact.min = migrateLegacyScaleMultiplier(impact.min);
+      impact.max = migrateLegacyScaleMultiplier(impact.max);
+      if (typeof impact.deltaDecay === "number") {
+        impact.deltaDecay = migrateLegacyScaleMultiplier(impact.deltaDecay);
+      }
+      if (typeof impact.deltaThreshold === "number") {
+        impact.deltaThreshold = migrateLegacyScaleMultiplier(impact.deltaThreshold);
+      }
+    }
+  }
   // Older saves have no ids or groups; give every automation a stable id.
   const automationIds = new Set<string>();
   for (const automation of project.automations) {

@@ -8,12 +8,12 @@
 | Field | Value |
 |---|---|
 | Source | `G:/Developments/Rea/editor` |
-| Synced at | 2026-11-30T13:33:26.866Z |
-| Files in tree | 260 |
+| Synced at | 2026-12-16T04:31:15.662Z |
+| Files in tree | 261 |
 | Public dirs | `export/`, `fonts/`, `img/`, `lottie/`, `media/`, `models/`, `particles/`, `presets/`, `vendor/` (no `creations/`) |
 | Camxora-owned | `src/ai/**` (preserved), `patches/**` |
 
-Vendored tree sha256: `7850a77849304cc668318cc78ef9b4c4551ef84e4e0f90753947895c954da22e`
+Vendored tree sha256: `0a6b07dbe7788d08cfcc11dfb532e1c2499bf652a58c3eeae030e6bcbce8305f`
 
 The hash excludes `src/ai/**`, `patches/ai.css` and `UPSTREAM.md`; it verifies
 the upstream tree plus the base patches, so editing AI code does not break `--check`.

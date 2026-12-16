@@ -1752,20 +1752,62 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
     }
 
     const previous = Number(previousValue ?? node.objectMapping.get(propertyId) ?? 0);
+    const next = Number(value);
+    // A manual Scale multiplier edit would be overwritten on the next playing
+    // frame when an Audio Impact row pumps the same controller. Rebase that
+    // automation's range by the same ratio so the new size sticks.
+    const scaleAutomations =
+      propertyId === "transform.scaleMultiplier" && node instanceof SpectrumNode
+        ? spectrumScaleAudioImpactAutomations(node.id)
+        : [];
+    const beforeScale = scaleAutomations.map((automation) => ({
+      automation,
+      impact: automation.impact ? { ...automation.impact } : null,
+    }));
+    const ratio = previous > 0 && Number.isFinite(previous) ? next / previous : 1;
+    if (Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {
+      for (const automation of scaleAutomations) {
+        if (!automation.impact) continue;
+        automation.impact.min *= ratio;
+        automation.impact.max *= ratio;
+        if (typeof automation.impact.deltaDecay === "number") {
+          automation.impact.deltaDecay *= ratio;
+        }
+        if (typeof automation.impact.deltaThreshold === "number") {
+          automation.impact.deltaThreshold *= ratio;
+        }
+      }
+    }
+    const afterScale = scaleAutomations.map((automation) => ({
+      automation,
+      impact: automation.impact ? { ...automation.impact } : null,
+    }));
+    const restoreScale = (
+      snapshots: Array<{
+        automation: (typeof scaleAutomations)[number];
+        impact: NonNullable<(typeof scaleAutomations)[number]["impact"]> | null;
+      }>,
+    ): void => {
+      for (const entry of snapshots) {
+        if (entry.impact) entry.automation.impact = { ...entry.impact };
+      }
+    };
     if (!coalescer.shouldCoalesce(`${project.id}:${node.id}:${propertyId}`)) {
       history.push({
         label: `change ${label}`,
         undo: () => {
           node.writeNumber(propertyId, previous);
+          restoreScale(beforeScale);
           refreshInspector();
         },
         redo: () => {
-          node.writeNumber(propertyId, Number(value));
+          node.writeNumber(propertyId, next);
+          restoreScale(afterScale);
           refreshInspector();
         },
       });
     } else {
-      node.writeNumber(propertyId, Number(value));
+      node.writeNumber(propertyId, next);
     }
     // A multi-selection shares the primary object's edit when both expose the
     // same controller (numeric, colour, toggle, select, text, path).
@@ -2370,6 +2412,20 @@ function automationsFor(nodeId: string): InspectorAutomationInfo[] {
  * `audioImpact` rows whose target is one of the item's transform controllers
  * belong to this group; anything else stays in the timeline.
  */
+/** Enabled Audio Impact rows currently pumping a Spectrum's scale controller. */
+function spectrumScaleAudioImpactAutomations(nodeId: string): Automation[] {
+  return project.automations.filter((automation) => {
+    if (automation.type !== "audioImpact" || !automation.impact) return false;
+    if (automation.nodeId === nodeId && automation.propertyId === "transform.scaleMultiplier") {
+      return true;
+    }
+    return Object.entries(automation.connections ?? {}).some(
+      ([objectId, properties]) =>
+        objectId === nodeId && properties.includes("transform.scaleMultiplier"),
+    );
+  });
+}
+
 function spectrumReactionAutomation(nodeId: string): Automation | null {
   return (
     project.automations.find(

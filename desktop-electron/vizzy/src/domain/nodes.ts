@@ -2711,11 +2711,28 @@ export class SpectrumNode extends SceneNode {
   scaleX = 1;
   scaleY = 1;
   /**
-   * The reference's own `scaleMultiplier` factor, kept alongside the calibrated
-   * `transform.scaleMultiplier` percent. Audio-impact automations are calibrated
-   * for the shader, but the path renderer must use the raw reference factor.
+   * The reference's own `scaleMultiplier` factor. `transform.scaleMultiplier` is
+   * the same value as percent (factor x100) and is shared by the inspector,
+   * presets, automations and the path renderer; this mirrors it for the Audio
+   * Impact readout and older saves.
    */
   referenceScaleMultiplier = 1;
+
+  /** Write the percent controller and keep the reference-factor mirror in sync. */
+  private setScaleMultiplierPercent(value: number): void {
+    const next = Number.isFinite(value) ? value : 100;
+    this.objectMapping.set("transform.scaleMultiplier", next);
+    this.referenceScaleMultiplier = next / 100;
+  }
+
+  /** Numeric writes (inspector, undo, automations) keep both scale fields in sync. */
+  override writeNumber(path: string, value: number): void {
+    if (path === "transform.scaleMultiplier") {
+      this.setScaleMultiplierPercent(value);
+      return;
+    }
+    super.writeNumber(path, value);
+  }
   /** Optional image used by the Custom / Image spectrum types. */
   assetId: string | null = null;
   /** Remote image source (the reference's Link row). */
@@ -3629,7 +3646,8 @@ export class SpectrumNode extends SceneNode {
     const width = this.readNumber("transform.width") / 100;
     const height = this.readNumber("transform.height") / 100;
     pass.mesh.visible = true;
-    pass.mesh.scale.set(scale * width, scale * height, 1);
+    // Shader fallback shares the reference item scale fields with the path renderer.
+    pass.mesh.scale.set(scale * width * this.scaleX, scale * height * this.scaleY, 1);
     pass.mesh.position.x = (this.readNumber("transform.x") / 100) * 1.8;
     pass.mesh.position.y = (this.readNumber("transform.y") / 100) * 0.8;
     // Coplanar passes need a stable paint order: the reference draws layer 0
@@ -3753,12 +3771,22 @@ export class SpectrumNode extends SceneNode {
       pathEffect: this.pathEffect,
       dashOffset: this.dashOffset,
       opacity: this.readNumber("behaviour.opacity"),
-      positionX: this.positionX,
-      positionY: this.positionY,
-      scaleX: this.scaleX,
-      scaleY: this.scaleY,
+      // Inspector transform controllers compose on top of the reference item
+      // fields so manual edits actually move/resize the path-rendered item.
+      // transform.y is positive up (three.js stage convention); the Canvas2D
+      // item canvas is positive down.
+      positionX: this.positionX + this.readNumber("transform.x"),
+      positionY: this.positionY - this.readNumber("transform.y"),
+      scaleX:
+        this.scaleX *
+        (this.readNumber("behaviour.scale") / 100) *
+        (this.readNumber("transform.width") / 100),
+      scaleY:
+        this.scaleY *
+        (this.readNumber("behaviour.scale") / 100) *
+        (this.readNumber("transform.height") / 100),
       rotation: this.rotationDegrees(),
-      scaleMultiplier: this.referenceScaleMultiplier,
+      scaleMultiplier: this.readNumber("transform.scaleMultiplier") / 100,
       globalShadow: this.readNumber("channel.shadow") > 0.5,
       globalShadowScale: this.readNumber("channel.shadowScale"),
       globalShadowAlpha: this.readNumber("channel.shadowAlpha"),
@@ -3916,6 +3944,7 @@ export class SpectrumNode extends SceneNode {
       clipCircle: this.readNumber("channel.clipCircle") > 0.5,
       circleSize: this.readNumber("channel.circleSize"),
       scaleMultiplier: this.readNumber("transform.scaleMultiplier"),
+      scale: this.readNumber("behaviour.scale"),
       spinSpeed: this.spinSpeed,
       shadowEnabled: this.readNumber("channel.shadow") > 0.5,
       shadowScale: this.readNumber("channel.shadowScale"),
@@ -3983,7 +4012,7 @@ export class SpectrumNode extends SceneNode {
       this.objectMapping.set("channel.circleSize", params.circleSize);
     }
     if (params.scaleMultiplier !== undefined) {
-      this.objectMapping.set("transform.scaleMultiplier", params.scaleMultiplier);
+      this.setScaleMultiplierPercent(params.scaleMultiplier);
     }
     if (params.spinSpeed !== undefined) this.spinSpeed = params.spinSpeed;
     if (params.shadowEnabled !== undefined) {
@@ -4275,7 +4304,7 @@ export class SpectrumNode extends SceneNode {
           max: 300,
           unit: "%",
           get: () => this.readNumber("transform.scaleMultiplier"),
-          set: (v) => this.objectMapping.set("transform.scaleMultiplier", v),
+          set: (v) => this.setScaleMultiplierPercent(v),
         }),
         this.toggle("channel.aspectFix", "Disable aspect scaling", {
           parentId: "transform",
@@ -4293,17 +4322,20 @@ export class SpectrumNode extends SceneNode {
         }),
         this.slider("transform.x", "X", {
           parentId: "transform",
-          min: -100,
-          max: 100,
-          unit: "%",
+          // 1000-unit reference stage coordinates (AI Studio writes ±500).
+          min: -500,
+          max: 500,
+          step: 1,
+          unit: "",
           get: () => this.readNumber("transform.x"),
           set: (v) => this.objectMapping.set("transform.x", v),
         }),
         this.slider("transform.y", "Y", {
           parentId: "transform",
-          min: -100,
-          max: 100,
-          unit: "%",
+          min: -500,
+          max: 500,
+          step: 1,
+          unit: "",
           get: () => this.readNumber("transform.y"),
           set: (v) => this.objectMapping.set("transform.y", v),
         }),

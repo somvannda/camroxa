@@ -256,7 +256,9 @@ export function applySpectrumExport(
   }
   // Built-in presets may spin the whole item; ordinary project exports omit it.
   node.spinSpeed = num(entry.spinSpeed, 0);
-  if (entry.scaleX !== undefined) setMapping("behaviour.scale", num(entry.scaleX, 1) * 100);
+  // Reference scaleX/scaleY remain item-space scales on the node (`node.scaleX`,
+  // `node.scaleY` below). `behaviour.scale` is the inspector's uniform Scale
+  // multiplier and stays at 100 so the reference values are not applied twice.
   if (entry.downSample !== undefined) setMapping("behaviour.downsample", Math.max(1, num(entry.downSample, 1)));
   if (entry.lineWidth !== undefined) setMapping("behaviour.lineWidth", num(entry.lineWidth, 3));
   if (entry.smoothingWidth !== undefined) setMapping("behaviour.smoothWidth", num(entry.smoothingWidth, 10));

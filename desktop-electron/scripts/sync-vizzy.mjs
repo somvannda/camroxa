@@ -205,6 +205,9 @@ const TEXT_EXTENSIONS = new Set([
 
 function normaliseLineEndings(directory) {
   for (const relative of walk(directory)) {
+    // Camxora-owned AI sources are preserved byte-for-byte; normalising them
+    // rewrote existing files on every sync for no hash benefit.
+    if (relative.split(path.sep).join("/").startsWith("ai/")) continue;
     if (!TEXT_EXTENSIONS.has(path.extname(relative).toLowerCase())) continue;
     const full = path.join(directory, relative);
     const text = fs.readFileSync(full, "utf8");
@@ -1091,6 +1094,541 @@ function sync(sourceRoot) {
       "    ReferenceWasmExporter.supported();",
     ].join("\n"),
     "main.ts prefer WebCodecs for long exports",
+  );
+
+  // Spectrum transform controls: all spectra render through the Canvas2D path
+  // renderer, so its transform inputs must come from the inspector controllers
+  // (Scale multiplier / Scale / X / Y / Width / Height) instead of only the
+  // imported reference fields. The controller percent is the reference factor
+  // x100, matching the reference exports and the path renderer 1:1.
+  replaceOnce(
+    path.join(target, "src", "domain", "reference-scale.ts"),
+    [
+      " * Conversion between the reference's `scaleMultiplier` and ours.",
+      " *",
+      " * The reference draws the spectrum's ring at `curRad = 120` px of its own render",
+      " * canvas and scales the whole item by `scaleMultiplier`. Its 1280x720 snapshot",
+      " * shows a 178 px ring, so the reference's factor there is 2.225:",
+      " *",
+      " *   178 px / (120 px * 720/1080) = 2.225",
+      " *",
+      " * Our spectrum is drawn in a calibrated plane, where that same 178 px ring needs",
+      " * a scaleMultiplier of 102 (percent). So one reference factor equals",
+      " * `OUR_SCALE_AT_SNAPSHOT / REFERENCE_SCALE_AT_SNAPSHOT` of ours.",
+      " *",
+      " * Keeping this as an explicit conversion means the reference's own numbers -",
+      " * including an audio-impact automation's `minValue`/`maxValue` - can be imported",
+      " * unchanged instead of being rewritten by hand.",
+    ].join("\n"),
+    [
+      " * Conversion between the reference's `scaleMultiplier` and the editor's percent",
+      " * controller. The path renderer draws the reference item 1:1, so the controller",
+      " * stores the reference factor x100 (1.75x = 175%). The old shader-calibrated",
+      " * conversion is kept only to migrate studio-project v1 saves.",
+    ].join("\n"),
+    "reference-scale header",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "reference-scale.ts"),
+    [
+      "export const REFERENCE_SCALE_AT_SNAPSHOT = 2.225;",
+      "export const OUR_SCALE_AT_SNAPSHOT = 103;",
+      "",
+      "export function scaleMultiplierFromReference(value: number): number {",
+      "  return (value * OUR_SCALE_AT_SNAPSHOT) / REFERENCE_SCALE_AT_SNAPSHOT;",
+      "}",
+      "",
+      "export function scaleMultiplierToReference(value: number): number {",
+      "  return (value * REFERENCE_SCALE_AT_SNAPSHOT) / OUR_SCALE_AT_SNAPSHOT;",
+      "}",
+    ].join("\n"),
+    [
+      "// The path renderer draws the reference item 1:1, so the controller stores",
+      "// the reference factor x100 (1.75x = 175%). The shader-era calibration is",
+      "// kept only to migrate studio-project v1 saves.",
+      "export const REFERENCE_SCALE_AT_SNAPSHOT = 1;",
+      "export const OUR_SCALE_AT_SNAPSHOT = 100;",
+      "const LEGACY_OUR_SCALE_AT_SNAPSHOT = 103;",
+      "const LEGACY_REFERENCE_SCALE_AT_SNAPSHOT = 2.225;",
+      "",
+      "export function scaleMultiplierFromReference(value: number): number {",
+      "  return value * OUR_SCALE_AT_SNAPSHOT;",
+      "}",
+      "",
+      "export function scaleMultiplierToReference(value: number): number {",
+      "  return value / OUR_SCALE_AT_SNAPSHOT;",
+      "}",
+      "",
+      "/** Convert an old shader-calibrated controller value to the current percent. */",
+      "export function migrateLegacyScaleMultiplier(value: number): number {",
+      "  const legacyUnitsPerReference =",
+      "    LEGACY_OUR_SCALE_AT_SNAPSHOT / LEGACY_REFERENCE_SCALE_AT_SNAPSHOT;",
+      "  return (value / legacyUnitsPerReference) * OUR_SCALE_AT_SNAPSHOT;",
+      "}",
+    ].join("\n"),
+    "reference-scale controller percent",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "nodes.ts"),
+    [
+      "  /**",
+      "   * The reference's own `scaleMultiplier` factor, kept alongside the calibrated",
+      "   * `transform.scaleMultiplier` percent. Audio-impact automations are calibrated",
+      "   * for the shader, but the path renderer must use the raw reference factor.",
+      "   */",
+      "  referenceScaleMultiplier = 1;",
+    ].join("\n"),
+    [
+      "  /**",
+      "   * The reference's own `scaleMultiplier` factor. `transform.scaleMultiplier` is",
+      "   * the same value as percent (factor x100) and is shared by the inspector,",
+      "   * presets, automations and the path renderer; this mirrors it for the Audio",
+      "   * Impact readout and older saves.",
+      "   */",
+      "  referenceScaleMultiplier = 1;",
+      "",
+      "  /** Write the percent controller and keep the reference-factor mirror in sync. */",
+      "  private setScaleMultiplierPercent(value: number): void {",
+      "    const next = Number.isFinite(value) ? value : 100;",
+      "    this.objectMapping.set(\"transform.scaleMultiplier\", next);",
+      "    this.referenceScaleMultiplier = next / 100;",
+      "  }",
+      "",
+      "  /** Numeric writes (inspector, undo, automations) keep both scale fields in sync. */",
+      "  override writeNumber(path: string, value: number): void {",
+      "    if (path === \"transform.scaleMultiplier\") {",
+      "      this.setScaleMultiplierPercent(value);",
+      "      return;",
+      "    }",
+      "    super.writeNumber(path, value);",
+      "  }",
+    ].join("\n"),
+    "nodes.ts spectrum scale setter",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "nodes.ts"),
+    [
+      "      positionX: this.positionX,",
+      "      positionY: this.positionY,",
+      "      scaleX: this.scaleX,",
+      "      scaleY: this.scaleY,",
+      "      rotation: this.rotationDegrees(),",
+      "      scaleMultiplier: this.referenceScaleMultiplier,",
+    ].join("\n"),
+    [
+      "      // Inspector transform controllers compose on top of the reference item",
+      "      // fields so manual edits actually move/resize the path-rendered item.",
+      "      // transform.y is positive up (three.js stage convention); the Canvas2D",
+      "      // item canvas is positive down.",
+      "      positionX: this.positionX + this.readNumber(\"transform.x\"),",
+      "      positionY: this.positionY - this.readNumber(\"transform.y\"),",
+      "      scaleX:",
+      "        this.scaleX *",
+      "        (this.readNumber(\"behaviour.scale\") / 100) *",
+      "        (this.readNumber(\"transform.width\") / 100),",
+      "      scaleY:",
+      "        this.scaleY *",
+      "        (this.readNumber(\"behaviour.scale\") / 100) *",
+      "        (this.readNumber(\"transform.height\") / 100),",
+      "      rotation: this.rotationDegrees(),",
+      "      scaleMultiplier: this.readNumber(\"transform.scaleMultiplier\") / 100,",
+    ].join("\n"),
+    "nodes.ts spectrum path transform",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "nodes.ts"),
+    [
+      "      scaleMultiplier: this.readNumber(\"transform.scaleMultiplier\"),",
+      "      spinSpeed: this.spinSpeed,",
+    ].join("\n"),
+    [
+      "      scaleMultiplier: this.readNumber(\"transform.scaleMultiplier\"),",
+      "      scale: this.readNumber(\"behaviour.scale\"),",
+      "      spinSpeed: this.spinSpeed,",
+    ].join("\n"),
+    "nodes.ts spectrum readParams scale",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "nodes.ts"),
+    [
+      "    if (params.scaleMultiplier !== undefined) {",
+      "      this.objectMapping.set(\"transform.scaleMultiplier\", params.scaleMultiplier);",
+      "    }",
+    ].join("\n"),
+    [
+      "    if (params.scaleMultiplier !== undefined) {",
+      "      this.setScaleMultiplierPercent(params.scaleMultiplier);",
+      "    }",
+    ].join("\n"),
+    "nodes.ts spectrum applyParams scale",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "nodes.ts"),
+    [
+      "          get: () => this.readNumber(\"transform.scaleMultiplier\"),",
+      "          set: (v) => this.objectMapping.set(\"transform.scaleMultiplier\", v),",
+    ].join("\n"),
+    [
+      "          get: () => this.readNumber(\"transform.scaleMultiplier\"),",
+      "          set: (v) => this.setScaleMultiplierPercent(v),",
+    ].join("\n"),
+    "nodes.ts spectrum scale slider",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "nodes.ts"),
+    [
+      "        this.slider(\"transform.x\", \"X\", {",
+      "          parentId: \"transform\",",
+      "          min: -100,",
+      "          max: 100,",
+      "          unit: \"%\",",
+      "          get: () => this.readNumber(\"transform.x\"),",
+      "          set: (v) => this.objectMapping.set(\"transform.x\", v),",
+      "        }),",
+      "        this.slider(\"transform.y\", \"Y\", {",
+      "          parentId: \"transform\",",
+      "          min: -100,",
+      "          max: 100,",
+      "          unit: \"%\",",
+      "          get: () => this.readNumber(\"transform.y\"),",
+      "          set: (v) => this.objectMapping.set(\"transform.y\", v),",
+      "        }),",
+    ].join("\n"),
+    [
+      "        this.slider(\"transform.x\", \"X\", {",
+      "          parentId: \"transform\",",
+      "          // 1000-unit reference stage coordinates (AI Studio writes ±500).",
+      "          min: -500,",
+      "          max: 500,",
+      "          step: 1,",
+      "          unit: \"\",",
+      "          get: () => this.readNumber(\"transform.x\"),",
+      "          set: (v) => this.objectMapping.set(\"transform.x\", v),",
+      "        }),",
+      "        this.slider(\"transform.y\", \"Y\", {",
+      "          parentId: \"transform\",",
+      "          min: -500,",
+      "          max: 500,",
+      "          step: 1,",
+      "          unit: \"\",",
+      "          get: () => this.readNumber(\"transform.y\"),",
+      "          set: (v) => this.objectMapping.set(\"transform.y\", v),",
+      "        }),",
+    ].join("\n"),
+    "nodes.ts spectrum position controls",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "nodes.ts"),
+    [
+      "    pass.mesh.visible = true;",
+      "    pass.mesh.scale.set(scale * width, scale * height, 1);",
+    ].join("\n"),
+    [
+      "    pass.mesh.visible = true;",
+      "    // Shader fallback shares the reference item scale fields with the path renderer.",
+      "    pass.mesh.scale.set(scale * width * this.scaleX, scale * height * this.scaleY, 1);",
+    ].join("\n"),
+    "nodes.ts spectrum shader fallback scale",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "import-project.ts"),
+    "  if (entry.scaleX !== undefined) setMapping(\"behaviour.scale\", num(entry.scaleX, 1) * 100);",
+    [
+      "  // Reference scaleX/scaleY remain item-space scales on the node (`node.scaleX`,",
+      "  // `node.scaleY` below). `behaviour.scale` is the inspector's uniform Scale",
+      "  // multiplier and stays at 100 so the reference values are not applied twice.",
+    ].join("\n"),
+    "import-project spectrum uniform scale",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "presets.ts"),
+    [
+      "  // Reference factor 2.225 at the 1.026s snapshot (see reference-scale.ts).",
+      "  scaleMultiplier: 103,",
+      "  scale: 125,",
+    ].join("\n"),
+    [
+      "  // Reference factor 2.225 at the 1.026s snapshot (see reference-scale.ts).",
+      "  // Controllers store the factor as percent (2.225x = 222.5%).",
+      "  scaleMultiplier: 222.5,",
+      "  // The path renderer applies Scale directly; 100 keeps the authored ring size.",
+      "  scale: 100,",
+    ].join("\n"),
+    "presets.ts trap motion scale",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "spectrum-reaction.ts"),
+    [
+      "export function spectrumReactionValue(",
+      "  node: { referenceScaleMultiplier: number; readNumber(path: string): number },",
+      "  propertyId: SpectrumReactionProperty,",
+      "): number {",
+      "  return propertyId === \"transform.scaleMultiplier\"",
+      "    ? node.referenceScaleMultiplier",
+      "    : node.readNumber(propertyId);",
+      "}",
+    ].join("\n"),
+    [
+      "export function spectrumReactionValue(",
+      "  node: { referenceScaleMultiplier: number; readNumber(path: string): number },",
+      "  propertyId: SpectrumReactionProperty,",
+      "): number {",
+      "  return propertyId === \"transform.scaleMultiplier\"",
+      "    ? scaleMultiplierToReference(node.readNumber(propertyId))",
+      "    : node.readNumber(propertyId);",
+      "}",
+    ].join("\n"),
+    "spectrum-reaction current value from controller",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "project-snapshot.ts"),
+    [
+      "import {",
+      "  createNode,",
+      "  type AnyNode,",
+      "  type NodeContext,",
+      "} from \"./nodes\";",
+    ].join("\n"),
+    [
+      "import {",
+      "  createNode,",
+      "  SpectrumNode,",
+      "  type AnyNode,",
+      "  type NodeContext,",
+      "} from \"./nodes\";",
+      "import { migrateLegacyScaleMultiplier } from \"./reference-scale\";",
+    ].join("\n"),
+    "project-snapshot imports spectrum migration",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "project-snapshot.ts"),
+    "export const PROJECT_VERSION = 1;",
+    "export const PROJECT_VERSION = 2;",
+    "project-snapshot version 2",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "project-snapshot.ts"),
+    [
+      "  const nodes = snapshot.nodes.map((node) => restoreNode(node, ctx));",
+      "  Object.assign(project, snapshot.project);",
+    ].join("\n"),
+    [
+      "  const legacyScale = (snapshot.version ?? 1) < 2;",
+      "  const nodes = snapshot.nodes.map((node) => restoreNode(node, ctx));",
+      "  const savedById = new Map(snapshot.nodes.map((node) => [node.id, node]));",
+      "  const spectrumIds = new Set<string>();",
+      "  if (legacyScale) {",
+      "    for (const node of nodes) {",
+      "      if (!(node instanceof SpectrumNode)) continue;",
+      "      spectrumIds.add(node.id);",
+      "      const props = savedById.get(node.id)?.props ?? {};",
+      "      // v1 rendered the raw reference factor; normalise the percent controller",
+      "      // to the same visual scale without changing the path renderer's output.",
+      "      const referenceFactor = Number(props.referenceScaleMultiplier);",
+      "      if (Number.isFinite(referenceFactor)) {",
+      "        node.objectMapping.set(\"transform.scaleMultiplier\", referenceFactor * 100);",
+      "        node.referenceScaleMultiplier = referenceFactor;",
+      "      }",
+      "      // The old path renderer ignored behaviour.scale. Preserve the old look",
+      "      // where it mirrored the reference scaleX or was Trap Motion's 125% default.",
+      "      const scaleX = Number(props.scaleX);",
+      "      const scaleY = Number(props.scaleY);",
+      "      const behaviourScale = node.readNumber(\"behaviour.scale\");",
+      "      if (",
+      "        Number.isFinite(scaleX) &&",
+      "        scaleX !== 1 &&",
+      "        Math.abs(behaviourScale - scaleX * 100) < 0.01",
+      "      ) {",
+      "        node.objectMapping.set(\"behaviour.scale\", 100);",
+      "      } else if (",
+      "        (scaleX === 1 || !Number.isFinite(scaleX)) &&",
+      "        (scaleY === 1 || !Number.isFinite(scaleY)) &&",
+      "        Math.abs(behaviourScale - 125) < 0.01",
+      "      ) {",
+      "        node.objectMapping.set(\"behaviour.scale\", 100);",
+      "      }",
+      "    }",
+      "  }",
+      "  Object.assign(project, snapshot.project);",
+    ].join("\n"),
+    "project-snapshot restore spectrum scale migration",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "domain", "project-snapshot.ts"),
+    "  project.automations = cloneJson(snapshot.automations ?? []);",
+    [
+      "  project.automations = cloneJson(snapshot.automations ?? []);",
+      "  if (legacyScale) {",
+      "    for (const automation of project.automations) {",
+      "      if (automation.type !== \"audioImpact\" || !automation.impact) continue;",
+      "      const direct =",
+      "        Boolean(automation.nodeId) &&",
+      "        spectrumIds.has(automation.nodeId ?? \"\") &&",
+      "        automation.propertyId === \"transform.scaleMultiplier\";",
+      "      const connected = Object.entries(automation.connections ?? {}).some(",
+      "        ([objectId, properties]) =>",
+      "          spectrumIds.has(objectId) &&",
+      "          properties.includes(\"transform.scaleMultiplier\"),",
+      "      );",
+      "      if (!direct && !connected) continue;",
+      "      const impact = automation.impact;",
+      "      impact.min = migrateLegacyScaleMultiplier(impact.min);",
+      "      impact.max = migrateLegacyScaleMultiplier(impact.max);",
+      "      if (typeof impact.deltaDecay === \"number\") {",
+      "        impact.deltaDecay = migrateLegacyScaleMultiplier(impact.deltaDecay);",
+      "      }",
+      "      if (typeof impact.deltaThreshold === \"number\") {",
+      "        impact.deltaThreshold = migrateLegacyScaleMultiplier(impact.deltaThreshold);",
+      "      }",
+      "    }",
+      "  }",
+    ].join("\n"),
+    "project-snapshot restore legacy scale impacts",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "    const previous = Number(previousValue ?? node.objectMapping.get(propertyId) ?? 0);",
+      "    if (!coalescer.shouldCoalesce(`${project.id}:${node.id}:${propertyId}`)) {",
+      "      history.push({",
+      "        label: `change ${label}`,",
+      "        undo: () => {",
+      "          node.writeNumber(propertyId, previous);",
+      "          refreshInspector();",
+      "        },",
+      "        redo: () => {",
+      "          node.writeNumber(propertyId, Number(value));",
+      "          refreshInspector();",
+      "        },",
+      "      });",
+      "    } else {",
+      "      node.writeNumber(propertyId, Number(value));",
+      "    }",
+    ].join("\n"),
+    [
+      "    const previous = Number(previousValue ?? node.objectMapping.get(propertyId) ?? 0);",
+      "    const next = Number(value);",
+      "    // A manual Scale multiplier edit would be overwritten on the next playing",
+      "    // frame when an Audio Impact row pumps the same controller. Rebase that",
+      "    // automation's range by the same ratio so the new size sticks.",
+      "    const scaleAutomations =",
+      "      propertyId === \"transform.scaleMultiplier\" && node instanceof SpectrumNode",
+      "        ? spectrumScaleAudioImpactAutomations(node.id)",
+      "        : [];",
+      "    const beforeScale = scaleAutomations.map((automation) => ({",
+      "      automation,",
+      "      impact: automation.impact ? { ...automation.impact } : null,",
+      "    }));",
+      "    const ratio = previous > 0 && Number.isFinite(previous) ? next / previous : 1;",
+      "    if (Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {",
+      "      for (const automation of scaleAutomations) {",
+      "        if (!automation.impact) continue;",
+      "        automation.impact.min *= ratio;",
+      "        automation.impact.max *= ratio;",
+      "        if (typeof automation.impact.deltaDecay === \"number\") {",
+      "          automation.impact.deltaDecay *= ratio;",
+      "        }",
+      "        if (typeof automation.impact.deltaThreshold === \"number\") {",
+      "          automation.impact.deltaThreshold *= ratio;",
+      "        }",
+      "      }",
+      "    }",
+      "    const afterScale = scaleAutomations.map((automation) => ({",
+      "      automation,",
+      "      impact: automation.impact ? { ...automation.impact } : null,",
+      "    }));",
+      "    const restoreScale = (",
+      "      snapshots: Array<{",
+      "        automation: (typeof scaleAutomations)[number];",
+      "        impact: NonNullable<(typeof scaleAutomations)[number][\"impact\"]> | null;",
+      "      }>,",
+      "    ): void => {",
+      "      for (const entry of snapshots) {",
+      "        if (entry.impact) entry.automation.impact = { ...entry.impact };",
+      "      }",
+      "    };",
+      "    if (!coalescer.shouldCoalesce(`${project.id}:${node.id}:${propertyId}`)) {",
+      "      history.push({",
+      "        label: `change ${label}`,",
+      "        undo: () => {",
+      "          node.writeNumber(propertyId, previous);",
+      "          restoreScale(beforeScale);",
+      "          refreshInspector();",
+      "        },",
+      "        redo: () => {",
+      "          node.writeNumber(propertyId, next);",
+      "          restoreScale(afterScale);",
+      "          refreshInspector();",
+      "        },",
+      "      });",
+      "    } else {",
+      "      node.writeNumber(propertyId, next);",
+      "    }",
+    ].join("\n"),
+    "main.ts spectrum scale automation rebase",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      '    if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;',
+      "    const key = event.key.toLowerCase();",
+    ].join("\n"),
+    [
+      '    if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;',
+      "    // The AI chat is readable content, not a canvas selection. Let Ctrl+C copy",
+      "    // the selected message text instead of the composition selection.",
+      "    const selection = window.getSelection();",
+      "    const anchor = selection?.anchorNode;",
+      "    const anchorElement =",
+      "      anchor instanceof Element ? anchor : anchor?.parentElement ?? null;",
+      '    if (target?.closest("#ai-panel") || anchorElement?.closest("#ai-panel")) {',
+      "      return;",
+      "    }",
+      "    const key = event.key.toLowerCase();",
+    ].join("\n"),
+    "main.ts AI transcript copy shortcut",
+  );
+
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "function spectrumReactionAutomation(nodeId: string): Automation | null {",
+    ].join("\n"),
+    [
+      "/** Enabled Audio Impact rows currently pumping a Spectrum's scale controller. */",
+      "function spectrumScaleAudioImpactAutomations(nodeId: string): Automation[] {",
+      "  return project.automations.filter((automation) => {",
+      "    if (automation.type !== \"audioImpact\" || !automation.impact) return false;",
+      "    if (automation.nodeId === nodeId && automation.propertyId === \"transform.scaleMultiplier\") {",
+      "      return true;",
+      "    }",
+      "    return Object.entries(automation.connections ?? {}).some(",
+      "      ([objectId, properties]) =>",
+      "        objectId === nodeId && properties.includes(\"transform.scaleMultiplier\"),",
+      "    );",
+      "  });",
+      "}",
+      "",
+      "function spectrumReactionAutomation(nodeId: string): Automation | null {",
+    ].join("\n"),
+    "main.ts spectrum scale automation lookup",
   );
 
   const themePatch = path.join(target, "patches", "theme.css");

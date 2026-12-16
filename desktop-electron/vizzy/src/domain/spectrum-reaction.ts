@@ -156,6 +156,6 @@ export function spectrumReactionValue(
   propertyId: SpectrumReactionProperty,
 ): number {
   return propertyId === "transform.scaleMultiplier"
-    ? node.referenceScaleMultiplier
+    ? scaleMultiplierToReference(node.readNumber(propertyId))
     : node.readNumber(propertyId);
 }

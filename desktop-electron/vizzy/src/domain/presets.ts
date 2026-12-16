@@ -177,8 +177,10 @@ const TRAP_MOTION_BASE: Preset = preset("trap-motion", "Trap Motion", "Circle", 
   clipCircle: false,
   circleSize: 100,
   // Reference factor 2.225 at the 1.026s snapshot (see reference-scale.ts).
-  scaleMultiplier: 103,
-  scale: 125,
+  // Controllers store the factor as percent (2.225x = 222.5%).
+  scaleMultiplier: 222.5,
+  // The path renderer applies Scale directly; 100 keeps the authored ring size.
+  scale: 100,
   shadowEnabled: true,
   // The export's global shadow: scaling 1, alpha 1, sigma 20.
   shadowSigma: 20,
