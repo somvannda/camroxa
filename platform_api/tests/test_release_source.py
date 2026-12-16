@@ -140,6 +140,15 @@ def test_verify_tree_and_archive_detect_drift(repo: Path, tmp_path: Path) -> Non
     assert any("missing deployed file" in p for p in deploy.verify_tree(repo, manifest))
 
 
+def test_scope_supports_nested_path_prefix() -> None:
+    deploy = _load("verify_release_manifest")
+
+    assert deploy._in_scope("platform_api/app.py", ("platform_api", "scripts/ops"))
+    assert deploy._in_scope("scripts/ops/audit_failed_music_refunds.py", ("platform_api", "scripts/ops"))
+    assert not deploy._in_scope("scripts/deploy/ops-alert.sh", ("platform_api", "scripts/ops"))
+    assert not deploy._in_scope("scripts/ops-extra/file.py", ("platform_api", "scripts/ops"))
+
+
 def test_stale_files_are_pruned_but_runtime_files_survive(repo: Path, tmp_path: Path) -> None:
     module = _load("release_source")
     deploy = _load("verify_release_manifest")

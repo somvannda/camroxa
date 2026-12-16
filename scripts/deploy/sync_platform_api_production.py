@@ -78,11 +78,11 @@ def main() -> int:
 set -e
 REPO=/opt/camxora/repo
 cp -f "$REPO/.deploy-manifest.json" "$REPO/.deploy-manifest.prev.json" 2>/dev/null || true
-tar -xzf /tmp/camxora-src.tar.gz -C $REPO platform_api .deploy-manifest.json
+tar -xzf /tmp/camxora-src.tar.gz -C $REPO platform_api scripts/ops .deploy-manifest.json
 python3 /tmp/camxora-verify-manifest.py \
   --repo $REPO \
   --manifest $REPO/.deploy-manifest.json \
-  --scope platform_api \
+  --scope platform_api scripts/ops \
   --prev-manifest $REPO/.deploy-manifest.prev.json
 rm -f $REPO/.deploy-manifest.prev.json
 """
@@ -90,7 +90,7 @@ rm -f $REPO/.deploy-manifest.prev.json
             + r"""
 mkdir -p $REPO/scripts/deploy/systemd
 tar -xzf /tmp/camxora-worker-units.tar.gz -C $REPO
-chown -R camxora:camxora $REPO/platform_api $REPO/scripts/deploy/systemd
+chown -R camxora:camxora $REPO/platform_api $REPO/scripts/ops $REPO/scripts/deploy/systemd
 systemctl restart camxora-api
 # Refresh stage worker unit labels, then restart workers so new code + names load.
 install -m 644 $REPO/scripts/deploy/systemd/camxora-worker-draft@.service /etc/systemd/system/camxora-worker-draft@.service
