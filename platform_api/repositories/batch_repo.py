@@ -70,6 +70,7 @@ class BatchRepository:
                 or "planned_to_date" in message
                 or "auto_gen_image" in message
                 or "auto_gsuno" in message
+                or "use_original_custom_mode" in message
             )
         )
 
@@ -100,8 +101,8 @@ class BatchRepository:
                     (id, user_id, ok_profile_id, alt_profile_id, song_count,
                      language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
                      planned_from_date, planned_to_date, ok_run_dir, alt_run_dir, structure_mode,
-                     auto_upload_youtube, created_at, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW(), NOW())
+                     auto_upload_youtube, use_original_custom_mode, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW())
                 """,
                 batch.id,
                 batch.user_id,
@@ -121,6 +122,7 @@ class BatchRepository:
                 batch.alt_run_dir,
                 getattr(batch, "structure_mode", "template") or "template",
                 getattr(batch, "auto_upload_youtube", None),
+                bool(getattr(batch, "use_original_custom_mode", False)),
             )
         except Exception as error:
             if not self._is_batch_schema_drift(error):
@@ -221,7 +223,7 @@ class BatchRepository:
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
-                       created_at, updated_at
+                       use_original_custom_mode, created_at, updated_at
                 FROM batches
                 WHERE id = $1
                 """,
@@ -283,7 +285,7 @@ class BatchRepository:
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
-                       created_at, updated_at
+                       use_original_custom_mode, created_at, updated_at
                 FROM batches
                 WHERE id = $1 AND user_id = $2
                 """,
@@ -373,7 +375,7 @@ class BatchRepository:
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
-                       created_at, updated_at
+                       use_original_custom_mode, created_at, updated_at
                 FROM batches
                 WHERE user_id = $1
                 ORDER BY created_at DESC
@@ -434,7 +436,7 @@ class BatchRepository:
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
-                       created_at, updated_at
+                       use_original_custom_mode, created_at, updated_at
                 FROM batches
                 ORDER BY created_at DESC
                 """
@@ -2491,6 +2493,9 @@ class BatchRepository:
             ok_album=BatchRepository._row_value(row, "ok_album"),
             alt_album=BatchRepository._row_value(row, "alt_album"),
             structure_mode=str(BatchRepository._row_value(row, "structure_mode") or "template"),
+            use_original_custom_mode=bool(
+                BatchRepository._row_value(row, "use_original_custom_mode", False)
+            ),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

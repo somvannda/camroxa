@@ -102,6 +102,9 @@ class DraftGenerationRequest(BaseModel):
     forced_opening: str | None = None
     title_seed: str | None = None
     album_seed: str | None = None
+    # Checked: original custom mode (SLAI writes title/lyrics, structure
+    # required). Unchecked: Option B (SLAI idea, Suno writes title/lyrics).
+    use_original_custom_mode: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -118,6 +121,7 @@ class BatchCreateRequest(BaseModel):
     structure_id: str | None = None
     mood_id: str | None = None
     structure_mode: str = Field(default="template", pattern=r"^(template|ai_free|suno)$")
+    use_original_custom_mode: bool = False
     shuffle_structure: bool = False
     shuffle_mood: bool = False
     auto_gen_image: bool = False
@@ -159,6 +163,7 @@ class BatchCreateResponse(BaseModel):
     # understood its request. Older builds drop the field, which is the
     # signal that the batch will run the template pipeline instead.
     structure_mode: str = "template"
+    use_original_custom_mode: bool = False
     ok_run_dir: str | None = None
     alt_run_dir: str | None = None
 

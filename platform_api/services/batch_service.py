@@ -854,6 +854,7 @@ class BatchService:
         structure_id: str | None = None,
         mood_id: str | None = None,
         structure_mode: str = "template",
+        use_original_custom_mode: bool = False,
         shuffle_structure: bool = False,
         shuffle_mood: bool = False,
         auto_gen_image: bool = False,
@@ -1066,6 +1067,10 @@ class BatchService:
             alt_run_dir=resolved_alt,
             ok_album=str(album or "").strip() or None,
             structure_mode=normalized_mode,
+            use_original_custom_mode=(
+                bool(use_original_custom_mode)
+                and normalized_mode != STRUCTURE_MODE_SUNO
+            ),
         )
         batch = await self._batch_repo.create_batch(batch)
 
@@ -5797,6 +5802,9 @@ class BatchService:
         """Create one draft request per song using persisted batch settings."""
         secondary_language = getattr(batch, "secondary_language", None)
         structure_mode = str(getattr(batch, "structure_mode", "template") or "template")
+        original_custom_mode = bool(
+            getattr(batch, "use_original_custom_mode", False)
+        )
         return [
             DraftRequest(
                 language=batch.language,
@@ -5806,7 +5814,9 @@ class BatchService:
                 structure="",
                 mood="",
                 structure_mode=structure_mode,
-                suno_authored_lyrics=structure_mode != "suno",
+                suno_authored_lyrics=(
+                    structure_mode != "suno" and not original_custom_mode
+                ),
             )
             for _ in range(batch.song_count)
         ]

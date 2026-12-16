@@ -103,3 +103,27 @@ async def test_create_batch_enqueues_execute_job(
     mock_job_queue.enqueue.assert_awaited_once()
     call_kwargs = mock_job_queue.enqueue.await_args.kwargs
     assert call_kwargs["job_type"] == "execute_batch"
+
+
+@pytest.mark.asyncio
+async def test_create_batch_forwards_original_custom_mode_flag(
+    client: AsyncClient,
+    mock_batch_service: AsyncMock,
+) -> None:
+    response = await client.post(
+        "/api/v1/batches",
+        json={
+            "ok_profile_id": str(uuid4()),
+            "alt_profile_id": str(uuid4()),
+            "song_count": 1,
+            "language": "en",
+            "creativity_level": 55,
+            "pairing_mode": "match_key",
+            "structure_mode": "template",
+            "use_original_custom_mode": True,
+            "from_date": "2026-06-25",
+            "to_date": "2026-06-25",
+        },
+    )
+    assert response.status_code == 201
+    assert mock_batch_service.create_batch.await_args.kwargs["use_original_custom_mode"] is True

@@ -143,6 +143,7 @@ async def create_batch(
         structure_id=request.structure_id,
         mood_id=request.mood_id,
         structure_mode=request.structure_mode,
+        use_original_custom_mode=request.use_original_custom_mode,
         shuffle_structure=request.shuffle_structure,
         shuffle_mood=request.shuffle_mood,
         auto_gen_image=request.auto_gen_image,
@@ -177,6 +178,9 @@ async def create_batch(
         to_date=batch.planned_to_date or request.to_date,
         planned_days=((batch.planned_to_date or request.to_date) - (batch.planned_from_date or request.from_date)).days + 1,
         structure_mode=str(getattr(batch, "structure_mode", "") or "template"),
+        use_original_custom_mode=bool(
+            getattr(batch, "use_original_custom_mode", False)
+        ),
         ok_run_dir=batch.ok_run_dir,
         alt_run_dir=batch.alt_run_dir,
     )

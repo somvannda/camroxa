@@ -2622,6 +2622,21 @@ def test_build_draft_requests_preserves_suno_structure_mode() -> None:
     assert all(not request.suno_authored_lyrics for request in requests)
 
 
+def test_build_draft_requests_original_custom_mode_uses_llm_draft() -> None:
+    batch = Batch(song_count=2, structure_mode="template", use_original_custom_mode=True)
+    service = BatchService(
+        batch_repo=AsyncMock(),
+        credit_service=AsyncMock(),
+        pricing_service=AsyncMock(),
+        generation_service=AsyncMock(),
+        profile_repo=AsyncMock(),
+        ai_routing_service=AsyncMock(),
+    )
+    requests = service._build_draft_requests(batch)
+    assert len(requests) == 2
+    assert all(not request.suno_authored_lyrics for request in requests)
+
+
 @pytest.mark.asyncio
 async def test_create_batch_rejects_structure_id_for_suno_mode(
     batch_repo: AsyncMock,
