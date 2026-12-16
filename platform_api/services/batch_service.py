@@ -571,13 +571,14 @@ class BatchService:
                         )
 
         # Local video export + merge run after music/images. Each song package
-        # yields one track per channel (Primary + Secondary), and each album is
-        # merged once per channel. Auto-Reel adds a second export+merge branch.
+        # yields one track per channel (Primary + Secondary), and each long-form
+        # album is merged once per channel. Auto-Reel adds a second export branch
+        # but reels are never auto-merged.
         auto_video = bool(auto_video_after_suno) and auto_gsuno
         auto_merge = auto_video and bool(auto_merge_after_video)
         branch_multiplier = 2 if auto_reel_after_video else 1
         video_ops = total_songs * TRACKS_PER_SONG_PACKAGE * branch_multiplier if auto_video else 0
-        merge_ops = batch_count * TRACKS_PER_SONG_PACKAGE * branch_multiplier if auto_merge else 0
+        merge_ops = batch_count * TRACKS_PER_SONG_PACKAGE if auto_merge else 0
         video_wallet_cost = 0
         merge_wallet_cost = 0
         if video_ops > 0:
@@ -642,7 +643,7 @@ class BatchService:
                                 song_count * TRACKS_PER_SONG_PACKAGE * branch_multiplier
                             )
                         if auto_merge:
-                            daily_merge_ops += TRACKS_PER_SONG_PACKAGE * branch_multiplier
+                            daily_merge_ops += TRACKS_PER_SONG_PACKAGE
                     if billable_auto_gen_image and run_date == today:
                         ok_jobs = await self._estimate_profile_image_job_count(
                             ok_profile_id, settings=settings
@@ -1093,13 +1094,15 @@ class BatchService:
         )
 
         # Local video export + merge for this batch (charged per stage later).
+        # Reels add export operations but are never auto-merged; only long 16:9
+        # albums count toward merge operations.
         from platform_api.services.billing_mode_service import TRACKS_PER_SONG_PACKAGE
 
         auto_video = bool(auto_video_after_suno) and auto_gsuno
         auto_merge = auto_video and bool(auto_merge_after_video)
         branch_multiplier = 2 if auto_reel_after_video else 1
         video_ops = song_count * TRACKS_PER_SONG_PACKAGE * branch_multiplier if auto_video else 0
-        merge_ops = TRACKS_PER_SONG_PACKAGE * branch_multiplier if auto_merge else 0
+        merge_ops = TRACKS_PER_SONG_PACKAGE if auto_merge else 0
         if video_ops > 0:
             total_cost += (await self._local_operation_price("video")) * video_ops
         if merge_ops > 0:

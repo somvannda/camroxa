@@ -639,6 +639,8 @@ export interface PreferencesDraft {
   imageReelThumbnail: boolean;
   /** 9:16 reel highlight length; 0 renders the full song. */
   reelDurationSec: ReelDurationSec;
+  /** Auto-merge long 16:9 videos only; reels are never auto-merged. Off by default. */
+  autoMergeAfterVideo: boolean;
 }
 
 export function normalizeImageSourceMode(value: unknown): "ai" | "manual" {
@@ -686,6 +688,7 @@ export function defaultPreferencesDraft(): PreferencesDraft {
     imageReelBackground: true,
     imageReelThumbnail: false,
     reelDurationSec: DEFAULT_REEL_DURATION_SEC,
+    autoMergeAfterVideo: false,
   };
 }
 
@@ -736,6 +739,7 @@ export function buildPreferencesDraft(settings: Record<string, unknown> | null |
     imageReelBackground: readBooleanSetting(raw, "imageReelBackground", true),
     imageReelThumbnail: readBooleanSetting(raw, "imageReelThumbnail", false),
     reelDurationSec: normalizeReelDuration(raw.reelDurationSec),
+    autoMergeAfterVideo: readBooleanSetting(raw, "autoMergeAfterVideo", false),
   };
 }
 
@@ -806,6 +810,7 @@ export function buildPreferencesPatch(
     ["imageLongThumbnail", "imageLongThumbnail"],
     ["imageReelBackground", "imageReelBackground"],
     ["imageReelThumbnail", "imageReelThumbnail"],
+    ["autoMergeAfterVideo", "autoMergeAfterVideo"],
   ];
   for (const [field, key] of booleanKeys) {
     if (draft[field] !== baseline[field]) patch[key] = Boolean(draft[field]);

@@ -131,6 +131,16 @@ describe("pipeline queue", () => {
     store.close();
   });
 
+  it("never keeps merge enabled on reel jobs", () => {
+    const store = createDatabase(":memory:");
+    const [job] = enqueuePipelineJobs(store, [
+      item({ branch: "reel", merge: true }),
+    ]);
+    expect(job.merge).toBe(false);
+    expect(listQueue(store)[0].merge).toBe(false);
+    store.close();
+  });
+
   it("ignores malformed payloads", () => {
     const store = createDatabase(":memory:");
     store.createJob({

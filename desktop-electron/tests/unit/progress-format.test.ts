@@ -472,6 +472,36 @@ describe("row presentation", () => {
     expect(steps[4].state).toBe("pending");
   });
 
+  it("exposes long and reel job branches and ignores merged reel batches", () => {
+    const snapshot = pipelineSnapshot({ merged: false });
+    const longBatch = snapshot.jobs[0].batchId;
+    const reelBatch = longBatch.replace(":long:", ":reel:");
+    const longJobs = snapshot.jobs.map((job) => ({ ...job, merge: true }));
+    const reelJobs = snapshot.jobs.map((job, index) => ({
+      ...job,
+      id: `reel-${index}`,
+      batchId: reelBatch,
+      branch: "reel" as const,
+      merge: false,
+    }));
+    snapshot.jobs = [...longJobs, ...reelJobs];
+    snapshot.batches = [
+      ...snapshot.batches,
+      {
+        ...snapshot.batches[0],
+        batchId: reelBatch,
+        merge: false,
+        mergedOutput: "C:\\runs\\Night Drive_REEL.mp4",
+      },
+    ];
+
+    const local = localVideoForRow(row(), snapshot);
+    expect(local.jobs.filter((job) => job.branch === "long")).toHaveLength(3);
+    expect(local.jobs.filter((job) => job.branch === "reel")).toHaveLength(3);
+    // A legacy reel merged file must not masquerade as the long album merge.
+    expect(local.mergedPath).toBeNull();
+  });
+
   it("formats render wall time and video length", () => {
     expect(formatRenderTime(892_000)).toBe("14m 52s");
     expect(formatRenderTime(3_720_000)).toBe("1h 02m");

@@ -239,9 +239,11 @@ export function planCostBreakdown(input: PlanCostInput): PlanCostBreakdown | nul
 
   const branches = input.autoReel ? 2 : 1;
   const videoBillable = input.autoVideo && input.autoGSuno;
+  // Long videos are required for the auto-merge path; reels add exports only.
   const mergeBillable = videoBillable && input.autoMerge;
   const videoOps = videoBillable ? songJobs * TRACKS_PER_SONG_PACKAGE * branches : 0;
-  const mergeOps = mergeBillable ? batchCount * MERGE_OPS_PER_BATCH * branches : 0;
+  // Auto-merge applies only to long 16:9 videos; reels are never merged automatically.
+  const mergeOps = mergeBillable ? batchCount * MERGE_OPS_PER_BATCH : 0;
 
   const videoUnit = operationUnitCost(input.videoCost);
   const mergeUnit = operationUnitCost(input.mergeCost);

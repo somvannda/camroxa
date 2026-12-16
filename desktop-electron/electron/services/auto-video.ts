@@ -80,7 +80,7 @@ export interface AutoVideoSwitches {
   long: boolean;
   /** Video (9:16) */
   reel: boolean;
-  /** Merge Video */
+  /** Merge Long Video (16:9 only; reels never auto-merge) */
   merge: boolean;
   /** Reel highlight length in seconds; 0 means full song. */
   reelDurationSec?: number;
@@ -319,7 +319,8 @@ export function selectAutoVideoCandidate(
         templateId,
         outputDir: runDir,
         backgroundPath,
-        merge: input.settings.merge,
+        // Only long 16:9 albums auto-merge; reel renders stay per-track.
+        merge: branch === "long" && input.settings.merge,
         mergeName: `${batchAlbum || "album"}${mergeDate ? `_${mergeDate}` : ""}`,
         jobs,
       };

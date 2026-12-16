@@ -3917,6 +3917,48 @@ async def test_preflight_includes_video_and_merge_credits(
 
 
 @pytest.mark.asyncio
+async def test_preflight_never_prices_auto_merge_for_reel_branch(
+    batch_repo: AsyncMock,
+    credit_service: AsyncMock,
+    pricing_service: AsyncMock,
+    generation_service: AsyncMock,
+    profile_repo: AsyncMock,
+    ai_routing_service: AsyncMock,
+    prompt_service: AsyncMock,
+    settings_service: AsyncMock,
+) -> None:
+    """Auto-Reel doubles exports but reels are never auto-merged."""
+    service = make_service(
+        batch_repo,
+        credit_service,
+        pricing_service,
+        generation_service,
+        profile_repo,
+        ai_routing_service,
+        prompt_service,
+        settings_service,
+    )
+    result = await service.preflight_music_plan(
+        user_id="00000000-0000-0000-0000-000000000001",
+        ok_profile_ids=["00000000-0000-0000-0000-000000000002"],
+        alt_profile_ids=["00000000-0000-0000-0000-000000000003"],
+        from_date=date(2026, 6, 25),
+        to_date=date(2026, 6, 25),
+        song_count=4,
+        auto_gen_image=False,
+        auto_gsuno=True,
+        auto_video_after_suno=True,
+        auto_merge_after_video=True,
+        auto_reel_after_video=True,
+    )
+    assert result["can_generate"] is True
+    # 4 songs x 2 channels x 2 branches = 16 exports; merges remain long only (2).
+    assert result["video_ops"] == 16
+    assert result["merge_ops"] == 2
+    assert result["publish_ops"] == 0
+
+
+@pytest.mark.asyncio
 async def test_preflight_prices_the_requested_structure_mode(
     batch_repo: AsyncMock,
     credit_service: AsyncMock,

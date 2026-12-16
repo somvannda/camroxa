@@ -540,7 +540,17 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         removeQuietly(batch.mergedOutput);
         removeSiblings(batch.mergedOutput);
       }
-      store.upsertBatch({ ...batch, status: "idle", mergedOutput: null, error: null, updatedAt: Date.now() });
+      const batchJobs = listQueue(store).filter((job) => job.batchId === batchId);
+      const longOnly = batchJobs.length > 0 && batchJobs.every((job) => job.branch === "long");
+      store.upsertBatch({
+        ...batch,
+        // Reels never auto-merge, even if an older queue row had merge set.
+        merge: longOnly ? batch.merge : false,
+        status: "idle",
+        mergedOutput: null,
+        error: null,
+        updatedAt: Date.now(),
+      });
     }
     lastError = null;
     startInBackground();

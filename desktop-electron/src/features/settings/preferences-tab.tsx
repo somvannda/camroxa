@@ -308,6 +308,28 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
       </Section>
 
       <Section
+        title="Video merging"
+        description="Optional automatic album merge after rendering."
+        data-testid="settings-preferences-merging"
+      >
+        <div className="rounded-control border border-border bg-surface-1 p-3">
+          <CheckboxInput
+            id="settings-preferences-auto-merge"
+            label="Auto-merge long videos"
+            checked={draft.autoMergeAfterVideo}
+            disabled={busy}
+            onChange={(event) =>
+              ws.updatePreferences({ autoMergeAfterVideo: event.target.checked })
+            }
+          />
+          <p className="mt-2 text-caption text-text-muted">
+            Off by default. When enabled, only long 16:9 videos are merged into an album. Reels
+            (9:16) are never auto-merged.
+          </p>
+        </div>
+      </Section>
+
+      <Section
         title="Images per video format"
         description="Choose which images are generated when Image is enabled for a run."
         data-testid="settings-preferences-image-formats"

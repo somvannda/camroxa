@@ -36,7 +36,7 @@ export interface LocalVideoSummary {
   /** Pipeline batch id that can be retried. */
   retryBatchId: string | null;
   /** Jobs represented by this row, for single-track regeneration. */
-  jobs: Array<{ id: string; title: string; status: string }>;
+  jobs: Array<{ id: string; title: string; status: string; branch: "long" | "reel" }>;
   /** Per-video render details, in track order. */
   renders: LocalVideoRender[];
   /** Sum of measured render times (settled rows only). */
@@ -153,6 +153,9 @@ function computeLocalVideo(
   if (jobs.length === 0) return EMPTY;
 
   const batches = snapshot.batches.filter((batch) => jobBatchIds(jobs).has(batch.batchId));
+  const longBatchIds = new Set(
+    jobs.filter((job) => job.branch === "long").map((job) => job.batchId),
+  );
   const done = jobs.filter((job) => job.status === "done").length;
   const failed = jobs.filter((job) => job.status === "failed").length;
   const cancelled = jobs.filter((job) => job.status === "cancelled").length;
@@ -163,8 +166,12 @@ function computeLocalVideo(
     jobs.reduce((sum, job) => sum + (job.status === "done" ? 100 : job.progress), 0) /
       Math.max(1, jobs.length),
   );
-  const merged = batches.find((batch) => Boolean(batch.mergedOutput)) ?? null;
-  const mergeFailed = batches.some((batch) => batch.status === "failed" && batch.merge);
+  // Only long 16:9 batches are eligible for merging; reels never merge auto.
+  const merged =
+    batches.find((batch) => longBatchIds.has(batch.batchId) && Boolean(batch.mergedOutput)) ?? null;
+  const mergeFailed = batches.some(
+    (batch) => longBatchIds.has(batch.batchId) && batch.status === "failed" && batch.merge,
+  );
   const renderMs = jobs.reduce(
     (sum, job) => sum + (job.status === "done" ? (job.elapsedMs ?? 0) : 0),
     0,
@@ -223,7 +230,12 @@ function computeLocalVideo(
         ? (jobs.find((job) => job.status === "failed" || job.status === "cancelled")?.batchId ??
           null)
         : null,
-    jobs: jobs.map((job) => ({ id: job.id, title: job.title, status: job.status })),
+    jobs: jobs.map((job) => ({
+      id: job.id,
+      title: job.title,
+      status: job.status,
+      branch: job.branch,
+    })),
     renders: jobs.map((job) => ({
       id: job.id,
       title: job.title,

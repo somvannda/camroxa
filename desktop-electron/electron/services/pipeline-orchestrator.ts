@@ -269,7 +269,12 @@ export class PipelineRunner {
       return await runPipelineQueue({
         store,
         shouldStop: () => this.cancelled,
-        shouldMerge: (batchId) => store.getBatch(batchId)?.merge === true,
+        shouldMerge: (batchId) => {
+          const batch = store.getBatch(batchId);
+          if (batch?.merge !== true) return false;
+          const jobs = listQueue(store).filter((job) => job.batchId === batchId);
+          return jobs.length > 0 && jobs.every((job) => job.branch === "long");
+        },
         onUpdate: (job) => this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" }),
         render: (job) => this.renderOne(job),
         merge: this.deps.merge
@@ -477,6 +482,18 @@ export class PipelineRunner {
     const jobs = latestPerWork(
       listQueue(store).filter((job) => job.batchId === batchId),
     );
+    if (jobs.some((job) => job.branch !== "long")) {
+      if (options.explicit === true) {
+        store.upsertBatch({
+          ...batch,
+          status: "failed",
+          error: "Only long 16:9 videos can be merged.",
+          updatedAt: this.now(),
+        });
+        this.deps.onEvent?.({ batchId, reason: "failed" });
+      }
+      return { output: "" };
+    }
     const done = jobs.filter((job) => job.status === "done" && job.output);
     const failed = jobs.filter((job) => job.status === "failed");
     const cancelled = jobs.filter((job) => job.status === "cancelled");

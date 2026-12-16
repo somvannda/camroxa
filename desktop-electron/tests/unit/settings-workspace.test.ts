@@ -301,6 +301,7 @@ describe("settings preferences helpers", () => {
       thumbnailSource: "category",
       thumbnailGeneration: "background_text",
       reelDurationSec: 30,
+      autoMergeAfterVideo: false,
     });
 
     const stored = buildPreferencesDraft({
@@ -320,6 +321,7 @@ describe("settings preferences helpers", () => {
       imageThumbnailPromptSource: "admin_library",
       thumbnailReferenceMode: "composite",
       reelDurationSec: 90,
+      autoMergeAfterVideo: true,
     });
     expect(stored).toMatchObject({
       ffmpegPath: "C:\\tools\\ffmpeg.exe",
@@ -337,6 +339,7 @@ describe("settings preferences helpers", () => {
       thumbnailSource: "admin_library",
       thumbnailGeneration: "composite",
       reelDurationSec: 90,
+      autoMergeAfterVideo: true,
     });
 
     expect(buildPreferencesDraft({ reelDurationSec: 0 }).reelDurationSec).toBe(0);
@@ -370,21 +373,26 @@ describe("settings preferences helpers", () => {
     expect(baseline.imageLongThumbnail).toBe(true);
     expect(baseline.imageReelBackground).toBe(true);
     expect(baseline.imageReelThumbnail).toBe(false);
+    expect(baseline.autoMergeAfterVideo).toBe(false);
     const draft = {
       ...baseline,
       imageLongThumbnail: false,
       imageReelThumbnail: true,
+      autoMergeAfterVideo: true,
     };
     expect(buildPreferencesPatch(draft, baseline)).toEqual({
       imageLongThumbnail: false,
       imageReelThumbnail: true,
+      autoMergeAfterVideo: true,
     });
     const restored = buildPreferencesDraft({
       imageLongBackground: false,
       imageReelThumbnail: "true",
+      autoMergeAfterVideo: "true",
     });
     expect(restored.imageLongBackground).toBe(false);
     expect(restored.imageReelThumbnail).toBe(true);
+    expect(restored.autoMergeAfterVideo).toBe(true);
   });
 
   it("builds a minimal patch with the paired settings keys", () => {

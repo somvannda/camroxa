@@ -404,6 +404,48 @@ describe("pipeline orchestrator", () => {
     deps.store.close();
   });
 
+  it("never auto-merges reel batches even when merge is requested", async () => {
+    let mergeCalls = 0;
+    const deps = baseDeps({
+      readTemplate: () => reelTemplateSource(),
+      probeMedia: async () => ({
+        durationSec: 2,
+        width: 180,
+        height: 320,
+        videoCodec: "h264",
+      }),
+      merge: async (_inputs, output) => {
+        mergeCalls += 1;
+        return { output };
+      },
+      render: async (input) => ({ output: path.join(root, `${input.outputName}.mp4`) }),
+    });
+    seedBatch(deps, "reel-batch", true);
+    enqueuePipelineJobs(deps.store, [
+      item({ batchId: "reel-batch", branch: "reel", templateId: "reel-template", merge: true }),
+      item({
+        batchId: "reel-batch",
+        branch: "reel",
+        templateId: "reel-template",
+        audioPath: path.join(root, "song-2.mp3"),
+        title: "Song Two",
+        merge: true,
+      }),
+    ]);
+    const runner = new PipelineRunner(deps);
+    const summary = await runner.run();
+    expect(summary.done).toBe(2);
+    expect(summary.merged).toHaveLength(0);
+    expect(mergeCalls).toBe(0);
+    expect(deps.store.getBatch("reel-batch")?.mergedOutput).toBeNull();
+
+    const explicit = await runner.mergeCompleted("reel-batch");
+    expect(explicit.output).toBe("");
+    expect(explicit.message).toMatch(/Only long 16:9 videos can be merged/);
+    expect(mergeCalls).toBe(0);
+    deps.store.close();
+  });
+
   it("does not merge a batch that did not request it", async () => {
     let calls = 0;
     const deps = baseDeps({

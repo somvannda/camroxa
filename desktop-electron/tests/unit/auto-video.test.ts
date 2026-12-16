@@ -185,6 +185,7 @@ describe("auto-video candidate selection", () => {
     input.rows[0].meta.long_ready = true;
     const candidate = selectAutoVideoCandidate(input);
     expect(candidate?.branch).toBe("reel");
+    expect(candidate?.merge).toBe(false);
   });
 
   it("falls back to the reel when the long background is not ready", () => {
@@ -193,6 +194,7 @@ describe("auto-video candidate selection", () => {
       branch === "reel" ? (row.meta.background_9x16_path ?? null) : null;
     const candidate = selectAutoVideoCandidate(input);
     expect(candidate?.branch).toBe("reel");
+    expect(candidate?.merge).toBe(false);
   });
 
   it("never restarts a finished local branch", () => {

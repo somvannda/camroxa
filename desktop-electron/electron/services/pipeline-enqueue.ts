@@ -49,10 +49,15 @@ export function enqueuePipelineRequest(
   const now = Date.now();
   const existing = store.getBatch(result.batchId);
   const requestedMergeName = request.mergeName?.trim() ?? "";
+  // Automatic merging is long (16:9) only. A reel-only request can never turn
+  // the batch's merge flag on, even when an older client asked for it.
+  const longOnlyRequest =
+    request.jobs.length > 0 && request.jobs.every((job) => job.branch === "long");
+  const mergeRequested = longOnlyRequest && (request.merge === true || existing?.merge === true);
   store.upsertBatch({
     batchId: result.batchId,
     outputDir,
-    merge: request.merge === true || existing?.merge === true,
+    merge: mergeRequested,
     mergeName: requestedMergeName || existing?.mergeName || null,
     mergedOutput: existing?.mergedOutput ?? null,
     status: "idle",
@@ -130,7 +135,7 @@ export function enqueuePipelineRequest(
       title: job.title ?? "",
       artist: job.artist ?? "",
       album: job.album ?? "",
-      merge: request.merge === true,
+      merge: mergeRequested,
       reelDurationSec: job.reelDurationSec,
     });
   }

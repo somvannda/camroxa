@@ -457,27 +457,32 @@ export function ProgressTable({
   const rowAlbum = menu?.row.album?.trim() ?? "";
   const canRetryImages = Boolean(menu && onRetryImage);
   const menuLocal = menu ? localVideoForRow(menu.row, pipeline) : null;
-  const mergeBatchId = menuLocal?.jobs[0]
-    ? (pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId ?? null)
+  const longJobs = menuLocal?.jobs.filter((job) => job.branch === "long") ?? [];
+  const mergeJob = longJobs[0] ?? null;
+  const mergeBatchId = mergeJob
+    ? (pipeline?.jobs.find((job) => job.id === mergeJob.id)?.batchId ?? null)
     : null;
-  const mergeReady = Boolean(
-    menuLocal &&
-      menuLocal.total > 0 &&
-      menuLocal.done === menuLocal.total &&
-      menuLocal.failed === 0 &&
-      menuLocal.cancelled === 0 &&
-      !menuLocal.running,
+  const longRunning = longJobs.some(
+    (job) => job.status === "rendering" || job.status === "encoding" || job.status === "queued",
   );
+  const longFailed = longJobs.some(
+    (job) => job.status === "failed" || job.status === "cancelled",
+  );
+  const longDone = longJobs.length > 0 && longJobs.every((job) => job.status === "done");
+  const mergeReady = Boolean(mergeBatchId && longDone && !longFailed && !longRunning);
   const canMerge = Boolean(mergeBatchId && mergeReady && onPipelineMerge);
   const mergeHint = !menuLocal || menuLocal.total === 0
     ? "No local render queue for this run."
-    : menuLocal.failed > 0
-      ? "Retry the failed renders before merging."
-      : menuLocal.done < menuLocal.total
-        ? "All tracks must finish rendering before merging."
-        : menuLocal.running
-          ? "Wait for the running render to finish."
-          : undefined;
+    : longJobs.length === 0
+      ? "Only long 16:9 videos can be merged."
+      : longFailed
+        ? "Retry the failed long renders before merging."
+        : longRunning
+          ? "Wait for the running long render to finish."
+          : !longDone
+            ? "All long tracks must finish rendering before merging."
+            : undefined;
+  const rowForceJobIds = menuLocal?.jobs.map((job) => job.id) ?? [];
   const draftFailures = menu?.row.meta.draft_failed_song_ids ?? [];
   const sunoFailures = menu?.row.meta.suno_failed_song_ids ?? [];
   const manualFolder = menu && manualFolderFor ? manualFolderFor(menu.row) : null;
@@ -693,9 +698,7 @@ export function ProgressTable({
                 run(() =>
                   onPipelineForce?.({
                     mode: "force",
-                    batchId: menuLocal?.jobs[0]
-                      ? pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId
-                      : undefined,
+                    jobIds: rowForceJobIds,
                   }),
                 )
               }
@@ -709,9 +712,7 @@ export function ProgressTable({
                 run(() =>
                   onPipelineForce?.({
                     mode: "repair",
-                    batchId: menuLocal?.jobs[0]
-                      ? pipeline?.jobs.find((job) => job.id === menuLocal.jobs[0].id)?.batchId
-                      : undefined,
+                    jobIds: rowForceJobIds,
                   }),
                 )
               }
