@@ -1826,8 +1826,8 @@ async def test_create_image_jobs_for_song_adds_matching_portrait_thumbnail_for_r
     )
     settings_service.get_merged_settings = AsyncMock(
         return_value={
-            "imageBackgroundPrompt": "Boss background direction",
-            "imageThumbnailPrompt": "Boss thumbnail direction",
+            "imageBackgroundPrompt": "Boss background direction in 16:9 widescreen format.",
+            "imageThumbnailPrompt": "Boss thumbnail direction, 16:9 aspect ratio.",
             "imageBgSamples": [str(bg_sample)],
             "imageThumbSamples": [str(th_sample)],
             "imageBgRandom": False,
@@ -1886,7 +1886,10 @@ async def test_create_image_jobs_for_song_adds_matching_portrait_thumbnail_for_r
     portrait_th = next(
         job for job in jobs if job.kind == ImageKind.THUMBNAIL and job.resolution == "1080x1920"
     )
-    assert portrait_bg.prompt == landscape_bg.prompt
+    assert "16:9 widescreen format" in str(landscape_bg.prompt)
+    assert "9:16 vertical portrait format" in str(portrait_bg.prompt)
+    assert "16:9" not in str(portrait_bg.prompt)
+    assert "Boss background direction" in str(portrait_bg.prompt)
     assert landscape_th.source_job_id == landscape_bg.id
     assert portrait_th.source_job_id == portrait_bg.id
     assert portrait_th.prompt_style_id == landscape_th.prompt_style_id
@@ -1896,6 +1899,8 @@ async def test_create_image_jobs_for_song_adds_matching_portrait_thumbnail_for_r
     assert portrait_th.source_mode == landscape_th.source_mode
     assert "Boss thumbnail direction" in str(portrait_th.prompt)
     assert "Profile TH Night Shift" in str(portrait_th.prompt)
+    assert "9:16 vertical aspect ratio" in str(portrait_th.prompt)
+    assert "16:9" not in str(portrait_th.prompt)
     assert "Text size rules (16:9)" in str(landscape_th.prompt)
     assert "Text size rules (9:16)" in str(portrait_th.prompt)
     from platform_api.services.thumbnail_composite import thumbnail_prompt_for_resolution

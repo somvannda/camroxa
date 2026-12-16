@@ -53,6 +53,45 @@ def test_portrait_thumbnail_prompts_fit_nine_by_sixteen() -> None:
     assert "72–80% of the frame width" in portrait_composite
 
 
+def test_preset_16_9_prompt_is_rewritten_for_portrait_jobs() -> None:
+    from platform_api.services.image_prompt_resolution import adapt_prompt_for_resolution
+    from platform_api.services.thumbnail_composite import (
+        enrich_background_prompt,
+        enrich_thumbnail_reference_prompt,
+    )
+
+    preset = (
+        "Create an ultra-realistic cinematic background in 16:9 widescreen format. "
+        "MAIN CAR: A glossy black sports car on a neon city street. "
+        "Maintain a clean 16:9 widescreen background image. "
+        "Use a wide 16:9 frame with balanced negative space. "
+        "Professional YouTube music thumbnail, 16:9 aspect ratio. 16:9 widescreen. 1920x1080."
+    )
+    portrait = adapt_prompt_for_resolution(preset, "1080x1920")
+    assert "9:16 vertical portrait format" in portrait
+    assert "9:16 vertical portrait background image" in portrait
+    assert "tall 9:16 vertical frame" in portrait
+    assert "9:16 vertical aspect ratio" in portrait
+    assert "9:16 vertical portrait" in portrait
+    assert "1080x1920" in portrait
+    assert "16:9" not in portrait
+    assert "widescreen" not in portrait
+    assert "1920x1080" not in portrait
+    assert "MAIN CAR: A glossy black sports car on a neon city street." in portrait
+    # Landscape prompts are left alone.
+    assert adapt_prompt_for_resolution(preset, "1920x1080") == preset
+
+    background = enrich_background_prompt(preset, resolution="1080x1920")
+    assert "9:16 vertical portrait" in background
+    assert "16:9" not in background
+    reference_thumb = enrich_thumbnail_reference_prompt(
+        preset, resolution="1080x1920"
+    )
+    assert "9:16 vertical portrait" in reference_thumb
+    assert "Portrait layout (9:16)" in reference_thumb
+    assert "16:9" not in reference_thumb
+
+
 def test_compose_thumbnail_onto_portrait_background(tmp_path) -> None:
     background = tmp_path / "bg9.png"
     Image.new("RGB", (1080, 1920), (20, 40, 120)).save(background)

@@ -12,6 +12,7 @@ from platform_api.exceptions import InsufficientCreditsError, QuotaExceededError
 from platform_api.models.domain import Batch, ImageJob
 from platform_api.models.enums import ChannelRole, ImageKind, TaskStatus
 from platform_api.ports.generation_port import ImageRequest
+from platform_api.services.image_prompt_resolution import adapt_prompt_for_resolution
 from platform_api.services.thumbnail_composite import (
     build_thumbnail_overlay_input_png,
     compose_thumbnail_onto_background,
@@ -643,6 +644,12 @@ class ImageJobService:
                         empty_prompt_error_message(kind or ImageKind.BACKGROUND),
                         details={"job_id": str(job.id)},
                     )
+                # Admin preset prompts are authored for 16:9. Rewrite only their
+                # aspect/resolution wording when this job targets another frame
+                # (e.g. a 1080x1920 reel image).
+                prompt = adapt_prompt_for_resolution(
+                    prompt, str(job.resolution or "1920x1080")
+                )
                 if len(prompt) > IMAGE_MAX_PROMPT_LENGTH:
                     raise ValidationError(
                         (

@@ -66,6 +66,7 @@ from platform_api.services.suno_status_messages import (
     is_suno_failure_status,
     is_suno_pending_status,
 )
+from platform_api.services.image_prompt_resolution import adapt_prompt_for_resolution
 from platform_api.services.thumbnail_composite import (
     enrich_background_prompt,
     enrich_thumbnail_prompt,
@@ -3760,7 +3761,7 @@ class BatchService:
                 user_prompt=user_prompt,
             )
             if job_kind == ImageKind.BACKGROUND:
-                composed = enrich_background_prompt(composed)
+                composed = enrich_background_prompt(composed, resolution=resolution)
             elif thumbnail_mode == "background_text":
                 from platform_api.services.thumbnail_composite import (
                     enrich_thumbnail_background_text_prompt,
@@ -5016,8 +5017,9 @@ class BatchService:
                 profile_prompt=profile_prompt,
                 user_prompt=ui_prompt,
             )
+            job_resolution = str(getattr(job, "resolution", None) or "1920x1080")
             if job.kind == ImageKind.BACKGROUND:
-                prompt = enrich_background_prompt(prompt)
+                prompt = enrich_background_prompt(prompt, resolution=job_resolution)
             elif thumbnail_mode == "background_text":
                 from platform_api.services.thumbnail_composite import (
                     enrich_thumbnail_background_text_prompt,
@@ -5025,7 +5027,6 @@ class BatchService:
                     enrich_thumbnail_text_lockup,
                 )
 
-                job_resolution = str(getattr(job, "resolution", None) or "1920x1080")
                 if thumbnail_lockup is not None:
                     prompt = enrich_thumbnail_text_lockup(
                         prompt, thumbnail_lockup, resolution=job_resolution
@@ -7057,7 +7058,7 @@ class BatchService:
                 user_prompt=ui_prompt,
             )
             if kind == ImageKind.BACKGROUND:
-                prompt = enrich_background_prompt(prompt)
+                prompt = enrich_background_prompt(prompt, resolution=base_resolution)
             elif thumbnail_mode == "background_text":
                 from platform_api.services.thumbnail_composite import (
                     enrich_thumbnail_background_text_prompt,
@@ -7142,7 +7143,10 @@ class BatchService:
                     profile_id=profile_id,
                     kind=ImageKind.BACKGROUND,
                     channel_role=channel_role,
-                    prompt=getattr(source_bg, "prompt", None),
+                    prompt=adapt_prompt_for_resolution(
+                        getattr(source_bg, "prompt", None), reel_resolution
+                    )
+                    or None,
                     provider=getattr(source_bg, "provider", None),
                     resolution=reel_resolution,
                     style_strength=float(source_style),

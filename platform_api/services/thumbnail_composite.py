@@ -7,6 +7,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from platform_api.services.image_prompt_resolution import adapt_prompt_for_resolution
+
 THUMBNAIL_COMPOSITE_RULE_LANDSCAPE = (
     "Text size rules (16:9): the rendered text block (including any glow/outer pixels) should be "
     "about 38–42% of the frame width and 18–22% of the frame height, "
@@ -110,6 +112,8 @@ def enrich_thumbnail_text_lockup(
 ) -> str:
     """Append a strict three-line text lockup instruction."""
     base = str(prompt or "").strip()
+    if resolution:
+        base = adapt_prompt_for_resolution(base, resolution)
     title = str(lockup.title or "").strip()
     subtitle = str(lockup.subtitle or "").strip()
     subline = str(lockup.subline or "").strip()
@@ -366,6 +370,8 @@ def enrich_thumbnail_prompt(
             else THUMBNAIL_COMPOSITE_STYLE_INSTRUCTION
         )
     base = str(prompt or "").strip()
+    if resolution:
+        base = adapt_prompt_for_resolution(base, resolution)
     if instruction in base:
         return base
     if not base:
@@ -381,6 +387,8 @@ def enrich_thumbnail_background_text_prompt(
 ) -> str:
     """Append the image-edit instruction with the exact thumbnail text."""
     base = str(prompt or "").strip()
+    if resolution:
+        base = adapt_prompt_for_resolution(base, resolution)
     display_text = str(text or "").strip() or "NEW MUSIC"
     template = (
         THUMBNAIL_BACKGROUND_TEXT_INSTRUCTION_PORTRAIT
@@ -419,6 +427,8 @@ def enrich_thumbnail_reference_prompt(
     background with a different scene.
     """
     base = str(prompt or "").strip()
+    if resolution:
+        base = adapt_prompt_for_resolution(base, resolution)
     instruction = THUMBNAIL_REFERENCE_INSTRUCTION
     if _is_portrait_resolution(resolution):
         instruction = f"{instruction}\n{THUMBNAIL_REFERENCE_PORTRAIT_RULE}"
@@ -465,11 +475,13 @@ def thumbnail_prompt_for_resolution(prompt: str, resolution: str | None) -> str:
         for landscape, portrait_rule in rule_pairs:
             text = text.replace(portrait_rule, landscape)
         text = text.replace(f"\n\n{THUMBNAIL_REFERENCE_PORTRAIT_RULE}", "")
-    return text
+    return adapt_prompt_for_resolution(text, resolution)
 
 
-def enrich_background_prompt(prompt: str) -> str:
+def enrich_background_prompt(prompt: str, *, resolution: str | None = None) -> str:
     base = str(prompt or "").strip()
+    if resolution:
+        base = adapt_prompt_for_resolution(base, resolution)
     if BACKGROUND_NO_TEXT_INSTRUCTION in base:
         return base
     if not base:
