@@ -38,7 +38,9 @@ export function MusicSettingsStrip({
           <p className="mt-0.5 text-meta text-text-secondary">
             {simple
               ? "Simple mode uses only the Description and Songs per batch for generation. Automation below still applies."
-              : "Defaults for drafting and the planned batch range. Changes save automatically."}
+              : settings.useOriginalCustomMode
+                ? "Original custom mode: SLAI writes title and lyrics using your structure template; content pools and unique opening apply."
+                : "Custom mode: SLAI writes a fresh song idea and Suno writes the title and lyrics with its own structure. Check Original custom mode to use structure templates, content pools, and AI-written lyrics."}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
@@ -145,15 +147,26 @@ export function MusicSettingsStrip({
           testId="music-count"
         />
         {simple ? null : (
-          <div className="flex items-end pb-1">
-            <CheckField
-              id="music-use-pools"
-              label="Use content pools"
-              checked={settings.useContentPools}
-              onChange={(checked) => onSettingsChange({ useContentPools: checked })}
-              testId="music-use-pools"
-            />
-          </div>
+          <>
+            <div className="flex items-end pb-1">
+              <CheckField
+                id="music-use-pools"
+                label="Use content pools"
+                checked={settings.useContentPools}
+                onChange={(checked) => onSettingsChange({ useContentPools: checked })}
+                testId="music-use-pools"
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <CheckField
+                id="music-original-custom-mode"
+                label="Original custom mode"
+                checked={settings.useOriginalCustomMode}
+                onChange={(checked) => onSettingsChange({ useOriginalCustomMode: checked })}
+                testId="music-original-custom-mode"
+              />
+            </div>
+          </>
         )}
       </div>
 

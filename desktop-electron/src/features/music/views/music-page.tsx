@@ -473,6 +473,7 @@ export function MusicPage() {
           album_seed: seeds?.albumSeed ?? null,
           forced_opening: seeds?.openingSeed ?? null,
           channel_profile_id: primaryProfiles[0]?.id ?? null,
+          use_original_custom_mode: settings.useOriginalCustomMode,
         },
       });
 
@@ -685,6 +686,7 @@ export function MusicPage() {
             structure_id: simpleMode ? null : structureId || null,
             mood_id: null,
             structure_mode: simpleMode ? "suno" : "template",
+            use_original_custom_mode: simpleMode ? false : settings.useOriginalCustomMode,
             shuffle_structure: simpleMode ? false : settings.shuffleStructure,
             shuffle_mood: simpleMode ? false : settings.shuffleMood,
             auto_gen_image: settings.autoGenImage,
@@ -982,6 +984,7 @@ export function MusicPage() {
             generateLabel={generateLabel}
             onGenerate={requestGenerate}
             simple={simpleMode}
+            structureIgnored={!simpleMode && !settings.useOriginalCustomMode}
           />
         </div>
 

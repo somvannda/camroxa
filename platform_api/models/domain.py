@@ -363,6 +363,10 @@ class Batch:
     ok_album: str | None = None
     alt_album: str | None = None
     structure_mode: str = "template"
+    # Original custom mode: SLAI writes title/lyrics using the selected
+    # structure template and content pools. False = Option B (SLAI idea, Suno
+    # writes title/lyrics with its own structure).
+    use_original_custom_mode: bool = False
     created_at: datetime = field(default_factory=datetime.utcnow)
     updated_at: datetime = field(default_factory=datetime.utcnow)
 

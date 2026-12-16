@@ -10,6 +10,8 @@ export interface MusicSettings {
   historyWindow: number;
   songCount: number;
   simpleMode: boolean;
+  /** Custom mode: SLAI writes title/lyrics with structure/pools (classic flow). */
+  useOriginalCustomMode: boolean;
   autoGenImage: boolean;
   autoGSuno: boolean;
   autoVideoAfterSuno: boolean;
@@ -45,6 +47,7 @@ export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   historyWindow: 100,
   songCount: 4,
   simpleMode: false,
+  useOriginalCustomMode: false,
   autoGenImage: false,
   autoGSuno: false,
   autoVideoAfterSuno: false,
@@ -159,6 +162,11 @@ export function buildMusicSettings(settings: SettingsRecord | null | undefined):
       SONG_COUNT_MAX,
     ),
     simpleMode: readBoolean(raw, "simpleMode", DEFAULT_MUSIC_SETTINGS.simpleMode),
+    useOriginalCustomMode: readBoolean(
+      raw,
+      "useOriginalCustomMode",
+      DEFAULT_MUSIC_SETTINGS.useOriginalCustomMode,
+    ),
     autoGenImage: readBoolean(raw, "autoGenImage", DEFAULT_MUSIC_SETTINGS.autoGenImage),
     autoGSuno: readBoolean(raw, "autoGSuno", DEFAULT_MUSIC_SETTINGS.autoGSuno),
     autoVideoAfterSuno: readBoolean(
@@ -215,6 +223,7 @@ export function musicSettingsPatch(settings: MusicSettings): Record<string, unkn
     uniquenessHistoryWindow: settings.historyWindow,
     defaultSongCount: settings.songCount,
     simpleMode: settings.simpleMode,
+    useOriginalCustomMode: settings.useOriginalCustomMode,
     autoGenImage: settings.autoGenImage,
     autoGSuno: settings.autoGSuno,
     autoVideoAfterSuno: settings.autoVideoAfterSuno,

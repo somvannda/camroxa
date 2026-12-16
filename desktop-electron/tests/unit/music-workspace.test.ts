@@ -245,9 +245,11 @@ describe("settings mapping", () => {
       lyricsPolishStrength: -5,
       autoGSuno: true,
       autoUploadYouTube: true,
+      useOriginalCustomMode: true,
       defaultDescriptionId: "desc-1",
     });
     expect(settings.language).toBe("km");
+    expect(settings.useOriginalCustomMode).toBe(true);
     expect(settings.creativity).toBe(100);
     expect(settings.strictLevel).toBe(1);
     expect(settings.historyWindow).toBe(50);

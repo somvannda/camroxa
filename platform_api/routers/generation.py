@@ -58,6 +58,7 @@ class DraftGenerationRequest(BaseModel):
     structure_id: UUID | None = None
     mood_id: UUID | None = None
     structure_mode: str = Field(default="template", pattern=r"^(template|ai_free|suno)$")
+    use_original_custom_mode: bool = False
     avoid_titles: list[str] = Field(default_factory=list, max_length=200)
     avoid_albums: list[str] = Field(default_factory=list, max_length=200)
     avoid_openings: list[str] = Field(default_factory=list, max_length=200)
@@ -433,7 +434,10 @@ async def generate_draft(
         album_seed=request.album_seed,
         description_genres=description_genres,
         preferred_structure_layout=preferred_structure_layout,
-        suno_authored_lyrics=str(structure_mode or "template") != "suno",
+        suno_authored_lyrics=(
+            str(structure_mode or "template") != "suno"
+            and not bool(request.use_original_custom_mode)
+        ),
     )
 
     # Match batch: charge draft meter + list price per lyric/title/album slot

@@ -37,6 +37,8 @@ interface AutomationCardProps {
   onGenerate: () => void;
   /** Simple mode: Description + Songs per batch only. */
   simple?: boolean;
+  /** Custom mode Option B lets Suno choose the lyric structure. */
+  structureIgnored?: boolean;
 }
 
 export function AutomationCard({
@@ -60,6 +62,7 @@ export function AutomationCard({
   generateLabel,
   onGenerate,
   simple = false,
+  structureIgnored = false,
 }: AutomationCardProps) {
   const saveTone =
     saveStatus === "saved" ? "success" : saveStatus === "error" ? "danger" : "neutral";
@@ -97,19 +100,26 @@ export function AutomationCard({
           testId="automation-description"
         />
         {simple ? null : (
-          <SelectField
-            id="music-structure"
-            label="Structure"
-            value={structureId}
-            options={
-              structures.length === 0
-                ? [{ value: "", label: "No structures available" }]
-                : structures.map((option) => ({ value: option.id, label: option.name }))
-            }
-            onChange={onStructureChange}
-            disabled={structures.length === 0}
-            testId="automation-structure"
-          />
+          <>
+            <SelectField
+              id="music-structure"
+              label="Structure"
+              value={structureId}
+              options={
+                structures.length === 0
+                  ? [{ value: "", label: "No structures available" }]
+                  : structures.map((option) => ({ value: option.id, label: option.name }))
+              }
+              onChange={onStructureChange}
+              disabled={structures.length === 0}
+              testId="automation-structure"
+            />
+            {structureIgnored ? (
+              <p className="text-caption text-text-muted" data-testid="structure-ignored-hint">
+                Suno chooses its own sections. Structure applies in Original custom mode.
+              </p>
+            ) : null}
+          </>
         )}
       </div>
 

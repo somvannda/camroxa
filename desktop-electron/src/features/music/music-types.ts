@@ -98,6 +98,7 @@ export interface BatchCreatePayload {
   structure_id: string | null;
   mood_id: string | null;
   structure_mode: "template" | "ai_free" | "suno";
+  use_original_custom_mode: boolean;
   shuffle_structure: boolean;
   shuffle_mood: boolean;
   auto_gen_image: boolean;
@@ -126,6 +127,7 @@ export interface BatchCreateResponse {
   planned_days: number;
   /** Persisted mode; absent on servers older than the Simple-mode backend. */
   structure_mode?: string | null;
+  use_original_custom_mode?: boolean;
   ok_run_dir?: string | null;
   alt_run_dir?: string | null;
 }

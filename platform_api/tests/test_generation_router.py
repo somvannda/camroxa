@@ -367,6 +367,35 @@ class TestGenerateDraft:
         mock_prompt_service.get_description_for_access.assert_awaited_once()
         mock_prompt_service.get_structure_for_access.assert_awaited_once()
 
+    async def test_original_custom_mode_uses_llm_draft_path(
+        self, client: AsyncClient, mock_generation_service: AsyncMock
+    ) -> None:
+        response = await client.post(
+            "/api/v1/generation/draft",
+            json={
+                "description": "Upbeat pop song about summer",
+                "structure": "[Verse]\n[Chorus]",
+                "use_original_custom_mode": True,
+            },
+        )
+        assert response.status_code == 200
+        _, draft_request = mock_generation_service.submit_draft.await_args.args[:2]
+        assert draft_request.suno_authored_lyrics is False
+
+    async def test_default_custom_mode_uses_suno_authored_path(
+        self, client: AsyncClient, mock_generation_service: AsyncMock
+    ) -> None:
+        response = await client.post(
+            "/api/v1/generation/draft",
+            json={
+                "description": "Upbeat pop song about summer",
+                "structure": "[Verse]\n[Chorus]",
+            },
+        )
+        assert response.status_code == 200
+        _, draft_request = mock_generation_service.submit_draft.await_args.args[:2]
+        assert draft_request.suno_authored_lyrics is True
+
     async def test_missing_description(self, client: AsyncClient) -> None:
         """Missing description source returns 422."""
         response = await client.post(
