@@ -1742,7 +1742,6 @@ def build_suno_lyrics_description_prompts(
     mood: str = "",
     language: str = "en",
     secondary_language: str | None = None,
-    structure_hint: str = "",
     avoid_titles: list[str] | None = None,
     avoid_openings: list[str] | None = None,
     avoid_prompts: list[str] | None = None,
@@ -1753,7 +1752,8 @@ def build_suno_lyrics_description_prompts(
 
     Option B: SLAI writes only the song-idea description; Suno's lyrics API
     writes the title and lyrics; our style description goes to Suno's style
-    field during the custom-mode song call.
+    field during the custom-mode song call. Custom-mode structure templates are
+    intentionally not sent: Suno's lyrics API chooses its own section layout.
     """
     from platform_api.ai.purposes.vocal_profile import (
         build_monolingual_language_instruction,
@@ -1791,11 +1791,6 @@ def build_suno_lyrics_description_prompts(
     else:
         policy = build_monolingual_language_instruction(language)
     user_parts.append(f"Language:\n{lang_label}. {policy}")
-    if structure_hint.strip():
-        user_parts.append(
-            "Optional section shape hint (Suno may choose its own headers):\n"
-            f"{structure_hint.strip()[:160]}"
-        )
     if angle.strip():
         user_parts.append(
             "Creative seed (use as a starting point; do not copy literally):\n"
@@ -2601,8 +2596,6 @@ class GenerationService:
                     user_id=user_id,
                     request=request,
                     album=album,
-                    structure_headers=structure_headers,
-                    structure_mode=structure_mode,
                     routing=routing,
                     skip_pricing=skip_pricing,
                     price=price,
@@ -2982,8 +2975,6 @@ class GenerationService:
         user_id: str,
         request: DraftRequest,
         album: str,
-        structure_headers: list[str],
-        structure_mode: str,
         routing: DraftRouting,
         skip_pricing: bool,
         price: int,
@@ -2997,6 +2988,8 @@ class GenerationService:
         The shared registry is checked and claimed before accepting each piece.
         Typical retries are for description length, title collision, or lyrics
         near-duplicates; on terminal failure the draft refund callback runs.
+        Structure templates are not sent to Suno; its lyrics API chooses any
+        section layout it wants.
         """
         from platform_api.ai.purposes.metadata_text import (
             is_valid_metadata_name,
@@ -3036,12 +3029,6 @@ class GenerationService:
         style_description = sanitize_production_description(
             str(request.description or "").strip()
         )
-        structure_hint = ""
-        if not is_free_structure_mode(structure_mode) and structure_headers:
-            structure_hint = ", ".join(
-                lyric_header_line(header).strip("[]")
-                for header in structure_headers[:5]
-            )
 
         snapshot = await diversity.get_avoid_snapshot(user_id)
         merged_titles = _merge_unique_texts(
@@ -3073,7 +3060,6 @@ class GenerationService:
                     mood=str(request.mood or ""),
                     language=request.language,
                     secondary_language=request.secondary_language,
-                    structure_hint=structure_hint,
                     avoid_titles=merged_titles,
                     avoid_openings=merged_openings,
                     avoid_prompts=merged_prompts,
