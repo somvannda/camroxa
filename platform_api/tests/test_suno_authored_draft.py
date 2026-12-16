@@ -273,6 +273,9 @@ async def test_suno_authored_draft_returns_suno_title_and_lyrics(monkeypatch: py
     assert "Old Title" in description_call["user"]
     assert "Old opening line" in description_call["user"]
     assert "Old song idea" in description_call["user"]
+    assert "section shape" not in description_call["user"].lower()
+    assert "Verse, Chorus" not in description_call["user"]
+    assert "[Verse]" not in description_call["user"]
 
 
 @pytest.mark.asyncio
@@ -414,7 +417,6 @@ def test_description_prompt_builder_has_limits_and_avoid_context() -> None:
         style_description="EDM workout anthem, 128 BPM",
         mood="determined",
         language="en",
-        structure_hint="Verse, Chorus",
         avoid_titles=["Existing Title"],
         avoid_openings=["Existing opening"],
         avoid_prompts=["Existing idea"],
@@ -430,6 +432,8 @@ def test_description_prompt_builder_has_limits_and_avoid_context() -> None:
     assert "too long" in user
     assert "a repaired bicycle" in user
     assert "Language" in user
+    assert "section shape" not in user.lower()
+    assert "structure" not in user.lower()
 
 
 def test_description_clean_and_validation() -> None:

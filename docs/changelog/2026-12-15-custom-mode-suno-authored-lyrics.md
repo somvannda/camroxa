@@ -12,7 +12,8 @@ Option B:
 1. Read the shared recent-text avoid snapshot (`song_text_registry`).
 2. Ask SLAI `gpt-5.6-sol` for one ≤200-char song-idea description that avoids
    recent titles, opening lines/hooks, and previous descriptions. No lyrics or
-   title are written by the LLM.
+   title are written by the LLM, and the selected structure template is not sent
+   to Suno — Suno's lyrics API chooses any section layout it wants.
 3. Call Suno's lyrics API through musicapi (`POST /api/v1/lyrics` → poll
    `/api/v1/lyrics/record-info`) to generate the title and lyrics.
 4. Validate and claim the description, title, and lyrics in the shared registry
