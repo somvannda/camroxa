@@ -69,7 +69,11 @@ WHERE NOT EXISTS (
         SELECT 1 FROM credit_transactions r
         WHERE r.user_id = d.user_id
           AND (r.direction = 'refund' OR r.reason ILIKE '%refund%')
-          AND r.ref_id = d.ref_id
+          AND (
+                r.ref_id = d.ref_id
+                OR r.ref_id = d.id::text
+                OR r.ref_id = ('orphan:' || d.id::text)
+              )
       )
 ORDER BY d.created_at DESC;
 """
