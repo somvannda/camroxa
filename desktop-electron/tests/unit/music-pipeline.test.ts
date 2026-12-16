@@ -94,6 +94,22 @@ describe("music pipeline plan", () => {
     expect(plan.templateErrors[0]).toMatch(/no reel template/i);
   });
 
+  it("passes the selected highlight duration to reel jobs only", () => {
+    const plan = buildMusicPipelinePlan({
+      profiles,
+      primaryIds: [],
+      batches: [batch()],
+      videoTemplateId: "",
+      reelTemplateId: "",
+      merge: false,
+      reel: true,
+      reelDurationSec: 60,
+    });
+    const jobs = plan.request!.jobs;
+    expect(jobs.find((job) => job.branch === "reel")?.reelDurationSec).toBe(60);
+    expect(jobs.find((job) => job.branch === "long")?.reelDurationSec).toBeUndefined();
+  });
+
   it("never queues a job without a template, and says which profile is missing one", () => {
     const plan = buildMusicPipelinePlan({
       profiles: [{ id: "profile-ok", name: "Night Shift" }],

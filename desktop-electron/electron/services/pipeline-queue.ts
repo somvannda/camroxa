@@ -48,6 +48,8 @@ export interface PipelineQueueItem {
   durationSec: number | null;
   /** Frames the exporter produced. */
   frames: number | null;
+  /** Reel highlight length in seconds; 0 means the full song. */
+  reelDurationSec?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -64,6 +66,14 @@ export interface PipelineQueueInput {
   artist?: string;
   album?: string;
   merge?: boolean;
+  /** Reel branch: requested highlight duration; 0/omitted = full song. */
+  reelDurationSec?: number;
+}
+
+function normalizeReelDuration(value: unknown): number {
+  const numeric = Math.round(Number(value));
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+  return Math.min(600, numeric);
 }
 
 function keyOf(item: Pick<PipelineQueueInput, "batchId" | "branch" | "templateId" | "audioPath">) {
@@ -94,6 +104,7 @@ function parsePayload(payload: string): PipelineQueueInput | null {
       artist: typeof value.artist === "string" ? value.artist : "",
       album: typeof value.album === "string" ? value.album : "",
       merge: value.merge === true,
+      reelDurationSec: normalizeReelDuration(value.reelDurationSec),
     };
   } catch {
     return null;
@@ -123,6 +134,7 @@ export function listQueue(store: Store): PipelineQueueItem[] {
       elapsedMs: job.elapsedMs ?? null,
       durationSec: job.durationSec ?? null,
       frames: job.frames ?? null,
+      reelDurationSec: input.reelDurationSec ?? 0,
       createdAt: job.createdAt,
       updatedAt: job.updatedAt,
     });
@@ -165,6 +177,7 @@ export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]):
       artist: input.artist ?? "",
       album: input.album ?? "",
       merge: input.merge === true,
+      reelDurationSec: normalizeReelDuration(input.reelDurationSec),
     };
     const previous = retryable.get(key) ?? null;
     if (previous) retryable.delete(key);
@@ -205,6 +218,7 @@ export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]):
       elapsedMs: null,
       durationSec: null,
       frames: null,
+      reelDurationSec: normalized.reelDurationSec ?? 0,
       createdAt,
       updatedAt: now,
     });

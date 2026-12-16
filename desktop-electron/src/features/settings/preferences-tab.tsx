@@ -8,6 +8,7 @@ import { openExternal } from "../auth/portal";
 import {
   KIND_SOURCES,
   OUTPUT_RESOLUTIONS,
+  REEL_DURATION_OPTIONS,
   THUMBNAIL_GENERATIONS,
   YOUTUBE_CHUNK_SIZES,
   workerLoadWarning,
@@ -277,6 +278,32 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
         {ws.preferencesWarnings.map((warning) => (
           <InlineWarning key={warning}>{warning}</InlineWarning>
         ))}
+      </Section>
+
+      <Section
+        title="Video reels"
+        description="Length of the 9:16 highlight reel rendered for each song."
+        data-testid="settings-preferences-reels"
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectInput
+            id="settings-preferences-reel-duration"
+            label="Reel duration"
+            value={String(draft.reelDurationSec)}
+            options={REEL_DURATION_OPTIONS}
+            error={ws.preferencesErrors.reelDurationSec}
+            disabled={busy}
+            onChange={(event) =>
+              ws.updatePreferences({
+                reelDurationSec: Number(event.target.value) as PreferencesDraft["reelDurationSec"],
+              })
+            }
+          />
+        </div>
+        <Note>
+          The app picks the most interesting part of the song for the reel. Choose Full song to
+          render the entire track without trimming.
+        </Note>
       </Section>
 
       <Section

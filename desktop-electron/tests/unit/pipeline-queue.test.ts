@@ -68,6 +68,30 @@ describe("pipeline queue", () => {
     store.close();
   });
 
+  it("persists the reel highlight duration across listing, retries and malformed values", () => {
+    const store = createDatabase(":memory:");
+    const [job] = enqueuePipelineJobs(store, [
+      item({ branch: "reel", reelDurationSec: 90 }),
+    ]);
+    expect(listQueue(store)[0]).toMatchObject({ reelDurationSec: 90 });
+    updateQueueJob(store, job.id, { status: "failed", stage: "failed", error: "boom" });
+    const [retry] = enqueuePipelineJobs(store, [
+      item({ branch: "reel", reelDurationSec: 90 }),
+    ]);
+    expect(retry.id).toBe(job.id);
+    expect(listQueue(store)[0]).toMatchObject({ status: "queued", reelDurationSec: 90 });
+
+    const store2 = createDatabase(":memory:");
+    enqueuePipelineJobs(store2, [item({ branch: "reel" })]);
+    expect(listQueue(store2)[0].reelDurationSec).toBe(0);
+    enqueuePipelineJobs(store2, [
+      item({ branch: "reel", audioPath: "C:/runs/song-2.mp3", reelDurationSec: 900 }),
+    ]);
+    expect(listQueue(store2).map((row) => row.reelDurationSec)).toEqual([0, 600]);
+    store.close();
+    store2.close();
+  });
+
   it("keeps per-video render timing on the queue item", () => {
     const store = createDatabase(":memory:");
     const [job] = enqueuePipelineJobs(store, [item()]);

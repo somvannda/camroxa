@@ -167,6 +167,19 @@ describe("auto-video candidate selection", () => {
     expect(candidate?.backgroundPath).toBe("C:/runs/b1/background-9x16.png");
   });
 
+  it("carries the reel highlight duration only on reel jobs", () => {
+    const longOnly = selectAutoVideoCandidate(
+      baseInput({ settings: { long: true, reel: false, merge: false, reelDurationSec: 60 } }),
+    );
+    expect(longOnly?.jobs[0].reelDurationSec).toBeUndefined();
+
+    const reel = selectAutoVideoCandidate(
+      baseInput({ settings: { long: false, reel: true, merge: false, reelDurationSec: 60 } }),
+    );
+    expect(reel?.branch).toBe("reel");
+    expect(reel?.jobs.every((job) => job.reelDurationSec === 60)).toBe(true);
+  });
+
   it("moves to the reel after the long branch is already complete", () => {
     const input = baseInput({ settings: { long: true, reel: true, merge: true } });
     input.rows[0].meta.long_ready = true;

@@ -71,6 +71,141 @@ function resolveTool(name: "ffmpeg" | "ffprobe"): string {
   return deviceTool(name) ?? bundledTool(name) ?? name;
 }
 
+/** Public resolver for modules that spawn FFmpeg/FFprobe directly. */
+export function resolveFfmpegTool(name: "ffmpeg" | "ffprobe"): string {
+  return resolveTool(name);
+}
+
+/** Decode an audio file to mono signed 16-bit PCM at `sampleRate`. */
+export function decodeAudioMonoPcm(filePath: string, sampleRate = 16_000): Promise<Int16Array> {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(filePath)) {
+      reject(new Error(`Audio file does not exist: ${filePath}`));
+      return;
+    }
+    const child = spawn(
+      resolveTool("ffmpeg"),
+      [
+        "-v",
+        "error",
+        "-i",
+        filePath,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        String(Math.max(1, Math.round(sampleRate))),
+        "-f",
+        "s16le",
+        "-",
+      ],
+      { windowsHide: true },
+    );
+    const chunks: Buffer[] = [];
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("FFmpeg audio decode timed out."));
+    }, 120_000);
+    child.stdout.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+      if (stderr.length > 4000) stderr = stderr.slice(-4000);
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `FFmpeg audio decode exited with ${code}`));
+        return;
+      }
+      const buffer = Buffer.concat(chunks);
+      const count = Math.floor(buffer.length / 2);
+      const samples = new Int16Array(count);
+      for (let index = 0; index < count; index += 1) {
+        samples[index] = buffer.readInt16LE(index * 2);
+      }
+      resolve(samples);
+    });
+  });
+}
+
+/** Cut an audio excerpt to a PCM WAV file for a reel render. */
+export function extractAudioClip(
+  inputPath: string,
+  outputPath: string,
+  startSec: number,
+  durationSec: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(inputPath)) {
+      reject(new Error(`Audio file does not exist: ${inputPath}`));
+      return;
+    }
+    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    const start = Math.max(0, Number(startSec) || 0);
+    const duration = Math.max(0.05, Number(durationSec) || 0);
+    const child = spawn(
+      resolveTool("ffmpeg"),
+      [
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        inputPath,
+        "-ss",
+        start.toFixed(3),
+        "-t",
+        duration.toFixed(3),
+        "-vn",
+        "-acodec",
+        "pcm_s16le",
+        "-ar",
+        "44100",
+        "-ac",
+        "2",
+        outputPath,
+      ],
+      { windowsHide: true },
+    );
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("FFmpeg audio clip extraction timed out."));
+    }, 120_000);
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+      if (stderr.length > 4000) stderr = stderr.slice(-4000);
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `FFmpeg audio clip exited with ${code}`));
+        return;
+      }
+      try {
+        const stat = fs.statSync(outputPath);
+        if (!stat.isFile() || stat.size <= 44) {
+          reject(new Error("FFmpeg produced an empty audio clip."));
+          return;
+        }
+        resolve();
+      } catch (error) {
+        reject(error as Error);
+      }
+    });
+  });
+}
+
 function runCapture(command: string, args: string[], timeoutMs = 30_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { windowsHide: true });

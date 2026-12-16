@@ -42,6 +42,8 @@ export interface PipelineRenderPlan {
 export interface PipelineRun {
   /** Run track length in seconds; required for `duration.mode = "audio"`. */
   audioDurationSec: number;
+  /** Reel highlight duration override (also overrides a fixed template duration). */
+  durationOverrideSec?: number;
   inputs?: PipelineRunInputs;
   expectedKind?: PipelineKind;
 }
@@ -57,10 +59,13 @@ export function buildPipelineRenderPlan(
     );
   }
 
+  const override = Number(run.durationOverrideSec);
   const durationSec =
-    pipeline.duration.mode === "audio"
-      ? run.audioDurationSec
-      : pipeline.duration.seconds;
+    Number.isFinite(override) && override > 0
+      ? override
+      : pipeline.duration.mode === "audio"
+        ? run.audioDurationSec
+        : pipeline.duration.seconds;
   if (!Number.isFinite(durationSec) || durationSec <= 0) {
     throw new Error("The run audio has no usable duration.");
   }

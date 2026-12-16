@@ -3,7 +3,7 @@
 > **Document ID:** CAMXORA-ED-VZ-BATCH
 > **Status:** Merged — offscreen render host, queue runner, Progress UI and Music trigger
 > **Implements:** `09-PIPELINE-AUTOMATION.md` §2, §6, §7, §11.3–§11.4
-> **Updated:** 2026-11-19
+> **Updated:** 2026-12-16
 
 ---
 
@@ -13,14 +13,16 @@
 |---|---|---|
 | Offscreen render host | `electron/vizzy-host/render-window.ts` | Hidden `BrowserWindow` (`show:false`, sandboxed, dedicated `vizzy-render` partition, `backgroundThrottling:false`) loads `camxora-vizzy://vizzy/index.html`, waits for `__vizzyTest.ready`, applies a project JSON, streams the run audio over `camxora-media://`, and runs the editor's own exporter |
 | Shared export session | `electron/vizzy-host/export-session.ts` | One implementation for the visible editor and the batch renderer: settings, `renders/` file, progress, cancel, 5 s grace, 60 min ceiling, ffprobe, cleanup |
-| Orchestrator | `electron/services/pipeline-orchestrator.ts` | template → `buildPipelineRenderPlan` → audio duration → project JSON → export → ffprobe, per-row stage/progress, batch merge, cancel |
+| Orchestrator | `electron/services/pipeline-orchestrator.ts` | template → `buildPipelineRenderPlan` → audio duration → project JSON → export → ffprobe, per-row stage/progress, batch merge, cancel; reels cut a temp highlight excerpt and validate output length/resolution |
 | Queue | `electron/services/pipeline-queue.ts` | SQLite `pipeline_jobs`; dedupe, retry, cancel-queued, per-batch listing, `output_path` |
 | Batches | `electron/services/database.ts` (migration 3) | `pipeline_batches`: output dir, merge intent, merged output, status/error |
 | Runner | `electron/services/pipeline-batch.ts` | Sequential, failure isolation, cancel-aware (`PipelineCancelledError`), per-batch merge hook |
 | Merge | `electron/services/pipeline-merge.ts` | `-c copy` first, `-reencode` fallback, ffprobe-validated |
 | Audio resolution | `electron/services/pipeline-sources.ts` | Song title → audio file inside the run folder (`1. Title.mp3`, `1. Title_Alt.mp3`); refuses to guess between candidates |
 | Music trigger | `src/features/music/views/music-page.tsx` + `music-settings.ts` | The Video (16:9) / Video (9:16) checkboxes persist `autoVideoAfterSuno` / `autoReelAfterVideo`; `Merge Video` persists `autoMergeAfterVideo`. No render starts unless a Video box is checked |
-| Auto-video coordinator | `electron/services/auto-video.ts` + `auto-video-coordinator.ts` | Polls `/progress` + `/music/history` every 12 s, picks the next ready branch, resolves the generated 16:9/9:16 background, and enqueues one job per song. Long and reel use separate pipeline batch ids so merges never mix |
+| Reel duration preference | `src/features/settings/settings-types.ts` + `preferences-tab.tsx` | The Preferences dropdown persists `reelDurationSec` (`10`, `15`, `30`, `60`, `90`, or `0` for the full song; default 30) through `/settings` |
+| Highlight detector | `electron/services/audio-highlight.ts` + `reel-highlight.ts` | Decodes run audio to mono PCM with FFmpeg, scores loudness/spectral flux/band energy and repeated high-energy sections, snaps to a nearby onset, and extracts a temp WAV excerpt for the reel; falls back to the start of the song on analysis/extraction failure |
+| Auto-video coordinator | `electron/services/auto-video.ts` + `auto-video-coordinator.ts` | Polls `/progress` + `/music/history` every 12 s, picks the next ready branch, resolves the generated 16:9/9:16 background, and enqueues one job per song. Long and reel use separate pipeline batch ids so merges never mix. Reel jobs carry the current `reelDurationSec` |
 | Progress UI | `src/features/progress/video-pipeline-table.tsx` + `use-video-pipeline.ts` | Durable queue table: status, template, song, progress, error, Cancel/Retry/Reveal, merged file per batch, honest empty state |
 | IPC | `electron/ipc/pipeline.ts` | `pipeline:list/enqueue/start/cancel/retry/clear/reveal` + `pipeline:changed` |
 
@@ -105,7 +107,12 @@ Progress writes are throttled to ≤ 1 per 500 ms per job. `pipeline:changed` is
   re-encode on failure, ffprobe-validated. Rows stay `done`; the merge is batch-level
   (`pipeline_batches.merged_output`) because it has no single song row.
 - **Reel** is a separate render of the reel template (`branch: "reel"`), not a crop. If the
-  profile has no reel template the Music card says so and does not queue the reel.
+  profile has no reel template the Music card says so and does not queue the reel. Every reel
+  uses the Preferences duration: a positive value (`10/15/30/60/90s`) cuts the best-scoring
+  highlight excerpt and forces the render plan to that clip length; `Full song` (`0`) renders
+  the whole track from 0. A requested length longer than the song falls back to the full song.
+  The temp excerpt is removed after render, retries keep the queued duration, and the finished
+  MP4's duration and resolution are validated by ffprobe before the row is marked `done`.
 
 ### 2.5 Automation
 
@@ -120,8 +127,8 @@ without the user staying on Music or Progress. Every **12 s** it:
      or the API `background_*_path`);
    - the profile has the branch template and the template exists locally;
    - the branch is not already done, running, failed or merged;
-4. enqueues **one job per song** with `title`, `album`, channel name as `artist`, and the
-   generated `backgroundPath`;
+4. enqueues **one job per song** with `title`, `album`, channel name as `artist`, the
+   generated `backgroundPath`, and (for reels) the selected `reelDurationSec`;
 5. starts the queue runner. Long renders first when both branches are checked; reel can render
    on its own when only 9:16 is checked. Merge applies per branch because each branch has its own
    pipeline batch id (`<batch>:long` / `<batch>:reel`).

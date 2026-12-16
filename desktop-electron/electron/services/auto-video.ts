@@ -82,6 +82,8 @@ export interface AutoVideoSwitches {
   reel: boolean;
   /** Merge Video */
   merge: boolean;
+  /** Reel highlight length in seconds; 0 means full song. */
+  reelDurationSec?: number;
 }
 
 export interface AutoVideoJob {
@@ -95,6 +97,7 @@ export interface AutoVideoJob {
   artist: string;
   album: string;
   backgroundPath: string;
+  reelDurationSec?: number;
 }
 
 export interface AutoVideoCandidate {
@@ -302,6 +305,9 @@ export function selectAutoVideoCandidate(
         artist,
         album: batchAlbum || clean(song.album),
         backgroundPath,
+        ...(branch === "reel" && input.settings.reelDurationSec !== undefined
+          ? { reelDurationSec: input.settings.reelDurationSec }
+          : {}),
       }));
 
       const mergeDate = dayMonth(row.run_date);

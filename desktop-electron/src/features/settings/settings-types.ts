@@ -76,6 +76,26 @@ export const PUBLICATION_CATEGORIES: Array<{ value: string; label: string }> = [
 
 export const YOUTUBE_CHUNK_SIZES = [128, 256, 512] as const;
 
+/** Reel highlight length in seconds; 0 means the full song. */
+export const REEL_DURATION_VALUES = [10, 15, 30, 60, 90, 0] as const;
+export type ReelDurationSec = (typeof REEL_DURATION_VALUES)[number];
+export const REEL_DURATION_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "10", label: "10s" },
+  { value: "15", label: "15s" },
+  { value: "30", label: "30s" },
+  { value: "60", label: "60s" },
+  { value: "90", label: "90s" },
+  { value: "0", label: "Full song" },
+];
+export const DEFAULT_REEL_DURATION_SEC: ReelDurationSec = 30;
+
+export function normalizeReelDuration(value: unknown): ReelDurationSec {
+  const numeric = Math.round(Number(value));
+  return (REEL_DURATION_VALUES as readonly number[]).includes(numeric)
+    ? (numeric as ReelDurationSec)
+    : DEFAULT_REEL_DURATION_SEC;
+}
+
 export const MAX_WORKER_TOTAL = 12;
 
 export type KindSource = "prompt_only" | "category" | "admin_library";
@@ -611,6 +631,8 @@ export interface PreferencesDraft {
   backgroundSource: KindSource;
   thumbnailSource: KindSource;
   thumbnailGeneration: ThumbnailGeneration;
+  /** 9:16 reel highlight length; 0 renders the full song. */
+  reelDurationSec: ReelDurationSec;
 }
 
 export function normalizeImageSourceMode(value: unknown): "ai" | "manual" {
@@ -653,6 +675,7 @@ export function defaultPreferencesDraft(): PreferencesDraft {
     backgroundSource: "category",
     thumbnailSource: "category",
     thumbnailGeneration: "background_text",
+    reelDurationSec: DEFAULT_REEL_DURATION_SEC,
   };
 }
 
@@ -698,6 +721,7 @@ export function buildPreferencesDraft(settings: Record<string, unknown> | null |
           raw.imageThumbnailPromptSource ?? "custom",
         ),
     thumbnailGeneration: thumbnailGeneration === "composite" ? "composite" : "background_text",
+    reelDurationSec: normalizeReelDuration(raw.reelDurationSec),
   };
 }
 
@@ -727,6 +751,7 @@ export function buildPreferencesPatch(
     ["youtubeWorkers", "perfYouTubeWorkers"],
     ["chunkSizeMb", "youtubeUploadChunkSizeMb"],
     ["styleStrength", "styleStrength"],
+    ["reelDurationSec", "reelDurationSec"],
   ];
   for (const [field, key] of numberKeys) {
     if (draft[field] !== baseline[field]) patch[key] = Number(draft[field]);
@@ -783,6 +808,9 @@ export function validatePreferencesDraft(
   }
   if (![128, 256, 512].includes(Number(draft.chunkSizeMb))) {
     errors.chunkSizeMb = "Choose a 128, 256 or 512 MB chunk size.";
+  }
+  if (!(REEL_DURATION_VALUES as readonly number[]).includes(Number(draft.reelDurationSec))) {
+    errors.reelDurationSec = "Choose a listed reel duration.";
   }
   return errors;
 }

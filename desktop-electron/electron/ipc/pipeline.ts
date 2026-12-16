@@ -35,6 +35,7 @@ import {
   retryableJobs,
 } from "../services/pipeline-queue";
 import { uniqueOutputPath } from "../services/pipeline-sources";
+import { prepareReelClip } from "../services/reel-highlight";
 import { enqueuePipelineRequest } from "../services/pipeline-enqueue";
 import { buildSnapshot } from "../services/pipeline-snapshot";
 import type { Store } from "../services/database";
@@ -73,6 +74,7 @@ const enqueueSchema = z
             album: z.string().max(300).optional(),
             backgroundPath: z.string().max(4096).optional(),
             logoPath: z.string().max(4096).optional(),
+            reelDurationSec: z.number().int().min(0).max(600).optional(),
           })
           .strict(),
       )
@@ -240,6 +242,31 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         audioCodec: result.audioCodec,
       };
     },
+    prepareReelAudio: async (job, audioPath, requestedDurationSec, sourceDurationSec) => {
+      const clip = await prepareReelClip({
+        audioPath,
+        audioDurationSec: sourceDurationSec,
+        requestedDurationSec,
+      });
+      if (clip) {
+        logger.info("reel highlight selected", {
+          title: job.title,
+          branch: job.branch,
+          startSec: clip.clipStartSec,
+          durationSec: clip.clipDurationSec,
+          reason: clip.reason,
+          score: Number(clip.score.toFixed(3)),
+        });
+      }
+      return clip
+        ? {
+            audioPath: clip.audioPath,
+            clipStartSec: clip.clipStartSec,
+            clipDurationSec: clip.clipDurationSec,
+            cleanup: clip.cleanup,
+          }
+        : null;
+    },
     render: async (input) => {
       const trackMatch = path.basename(input.job.audioPath).match(/^(\d+)\.\s*/);
       const trackPrefix = trackMatch ? `${trackMatch[1]}. ` : "";
@@ -249,7 +276,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       const outcome = await options.host.renderTemplateOffscreen({
         projectJson: input.plan.projectJson,
         name: input.templateName,
-        audioPath: input.job.audioPath,
+        audioPath: input.audioPath ?? input.job.audioPath,
         outputName: input.outputName,
         outputDir: input.job.outputDir,
         fileStem,
@@ -440,6 +467,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         artist: job.artist,
         album: job.album,
         merge: job.merge,
+        reelDurationSec: job.reelDurationSec,
       })),
     );
     if (created.length === 0) {

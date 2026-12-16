@@ -131,6 +131,7 @@ export function enqueuePipelineRequest(
       artist: job.artist ?? "",
       album: job.album ?? "",
       merge: request.merge === true,
+      reelDurationSec: job.reelDurationSec,
     });
   }
 
