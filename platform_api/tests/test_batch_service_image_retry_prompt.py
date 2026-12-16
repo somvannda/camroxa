@@ -244,6 +244,110 @@ async def test_force_regenerate_background_picks_different_style() -> None:
 
 
 @pytest.mark.asyncio
+async def test_force_regenerate_skips_near_duplicate_subject_cluster() -> None:
+    old_style = _style(
+        "background",
+        "Imported BG 893",
+        1,
+        "Create an EDM Bass Drive background in 16:9 widescreen format. "
+        "MAIN SUBJECT: A stunning pearl-white Lamborghini Revuelto-inspired "
+        "futuristic hypercar, viewed from a dramatic low front three-quarter "
+        "angle. Sharp icy-blue LED headlights and carbon-fiber hood.",
+    )
+    near_duplicate = _style(
+        "background",
+        "Imported BG 1018",
+        2,
+        "Create an EDM Bass Drive background in 16:9 widescreen format. "
+        "MAIN SUBJECT: A stunning pearl-white Lamborghini Revuelto-inspired "
+        "futuristic hypercar, viewed from a dramatic low front three-quarter "
+        "angle. Sharp electric-blue LED headlights and sculpted carbon-fiber hood.",
+    )
+    distinct = _style(
+        "background",
+        "Imported BG 1018B",
+        3,
+        "Create an EDM Bass Drive background in 16:9 widescreen format. "
+        "MAIN SUBJECT: A stunning glossy midnight-black Dodge Challenger SRT "
+        "Hellcat-inspired American muscle car, viewed from a dramatic low rear "
+        "three-quarter angle. Wide rear wing and red LED taillights.",
+    )
+    job = _image_job(
+        prompt=old_style.prompt_text,
+        prompt_style_id=UUID(old_style.id),
+    )
+    service, repo, batch_repo = _retry_service(
+        jobs=[job], styles=[old_style, near_duplicate, distinct]
+    )
+
+    refreshed = await service.refresh_image_job_prompts_for_retry(
+        user_id=str(job.user_id),
+        job_ids=[str(job.id)],
+        batch_id=str(job.batch_id),
+        force=True,
+    )
+
+    assert refreshed == 1
+    kwargs = batch_repo.update_image_job_prompt.await_args.kwargs
+    assert kwargs["prompt_style_id"] == UUID(distinct.id)
+    assert kwargs["prompt_style_id"] != UUID(near_duplicate.id)
+    assert near_duplicate.id in repo.excludes[0]
+
+
+@pytest.mark.asyncio
+async def test_force_regenerate_thumbnail_shares_new_style_across_portrait_and_landscape() -> None:
+    background_style = _style("background", "Imported BG 001", 1, "BG A prompt")
+    paired_old = _style("thumbnail", "Imported TH 001", 1, "TH OLD prompt")
+    other_thumb = _style("thumbnail", "Imported TH 002", 2, "TH NEW prompt")
+    background_job = _image_job(
+        kind=ImageKind.BACKGROUND,
+        prompt="BG A prompt",
+        prompt_style_id=UUID(background_style.id),
+    )
+    landscape = _image_job(
+        kind=ImageKind.THUMBNAIL,
+        user_id=background_job.user_id,
+        batch_id=background_job.batch_id,
+        profile_id=background_job.profile_id,
+        song_id=background_job.song_id,
+        prompt="TH OLD prompt",
+        prompt_style_id=UUID(paired_old.id),
+        thumbnail_mode="background_text",
+        resolution="1920x1080",
+    )
+    portrait = _image_job(
+        kind=ImageKind.THUMBNAIL,
+        user_id=background_job.user_id,
+        batch_id=background_job.batch_id,
+        profile_id=background_job.profile_id,
+        song_id=background_job.song_id,
+        prompt="TH OLD prompt",
+        prompt_style_id=UUID(paired_old.id),
+        thumbnail_mode="background_text",
+        resolution="1080x1920",
+    )
+    service, _, batch_repo = _retry_service(
+        jobs=[background_job, landscape, portrait],
+        styles=[background_style, paired_old, other_thumb],
+    )
+
+    refreshed = await service.refresh_image_job_prompts_for_retry(
+        user_id=str(background_job.user_id),
+        job_ids=[str(landscape.id), str(portrait.id)],
+        batch_id=str(background_job.batch_id),
+        force=True,
+    )
+
+    assert refreshed == 2
+    calls = batch_repo.update_image_job_prompt.await_args_list
+    assert {call.kwargs["prompt_style_id"] for call in calls} == {
+        UUID(other_thumb.id)
+    }
+    for call in calls:
+        assert "TH NEW prompt" in call.kwargs["prompt"]
+
+
+@pytest.mark.asyncio
 async def test_force_regenerate_background_shares_new_style_across_portrait_and_landscape() -> None:
     old_style = _style("background", "Imported BG 001", 1, "BG OLD prompt")
     new_style = _style("background", "Imported BG 002", 2, "BG NEW prompt")

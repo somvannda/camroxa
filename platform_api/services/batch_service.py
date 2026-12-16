@@ -4896,6 +4896,58 @@ class BatchService:
                 kind = _job_kind(job)
                 if style_id not in force_exclude_ids.setdefault(kind, []):
                     force_exclude_ids[kind].append(style_id)
+            if self._image_prompt_library is not None:
+                force_exclude_fn = getattr(
+                    self._image_prompt_library,
+                    "force_regenerate_exclude_ids",
+                    None,
+                )
+                if callable(force_exclude_fn):
+                    reference_prompts: dict[ImageKind, list[str]] = {
+                        ImageKind.BACKGROUND: [],
+                        ImageKind.THUMBNAIL: [],
+                    }
+                    get_style_fn = getattr(self._image_prompt_library, "get_style", None)
+                    for job in jobs:
+                        kind = _job_kind(job)
+                        reference_text = ""
+                        old_style_id = str(
+                            getattr(job, "prompt_style_id", "") or ""
+                        ).strip()
+                        if old_style_id and callable(get_style_fn):
+                            try:
+                                old_style = await get_style_fn(old_style_id)
+                            except Exception:
+                                old_style = None
+                            reference_text = str(
+                                getattr(old_style, "prompt_text", "") or ""
+                            ).strip()
+                        if not reference_text:
+                            reference_text = str(job.prompt or "").strip()
+                        if reference_text:
+                            reference_prompts.setdefault(kind, []).append(
+                                reference_text
+                            )
+                    for kind, references in reference_prompts.items():
+                        if not references:
+                            continue
+                        try:
+                            similar_ids = await force_exclude_fn(
+                                kind=kind,
+                                reference_prompts=references,
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Could not compute near-duplicate prompt exclusions "
+                                "for %s force regeneration.",
+                                kind.value,
+                                exc_info=True,
+                            )
+                            similar_ids = []
+                        for similar_id in similar_ids or []:
+                            value = str(similar_id or "").strip()
+                            if value and value not in force_exclude_ids[kind]:
+                                force_exclude_ids[kind].append(value)
 
         jobs = sorted(
             jobs,
