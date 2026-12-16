@@ -364,6 +364,29 @@ describe("settings preferences helpers", () => {
     expect(kindSourceSettings("category")).toEqual({ mode: "category", promptSource: "custom" });
   });
 
+  it("defaults and patches the per-video image checkboxes", () => {
+    const baseline = buildPreferencesDraft({});
+    expect(baseline.imageLongBackground).toBe(true);
+    expect(baseline.imageLongThumbnail).toBe(true);
+    expect(baseline.imageReelBackground).toBe(true);
+    expect(baseline.imageReelThumbnail).toBe(false);
+    const draft = {
+      ...baseline,
+      imageLongThumbnail: false,
+      imageReelThumbnail: true,
+    };
+    expect(buildPreferencesPatch(draft, baseline)).toEqual({
+      imageLongThumbnail: false,
+      imageReelThumbnail: true,
+    });
+    const restored = buildPreferencesDraft({
+      imageLongBackground: false,
+      imageReelThumbnail: "true",
+    });
+    expect(restored.imageLongBackground).toBe(false);
+    expect(restored.imageReelThumbnail).toBe(true);
+  });
+
   it("builds a minimal patch with the paired settings keys", () => {
     const baseline = buildPreferencesDraft({});
     const emptyPatch = buildPreferencesPatch(baseline, baseline);

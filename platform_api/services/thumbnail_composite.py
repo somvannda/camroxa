@@ -7,14 +7,45 @@ from pathlib import Path
 
 from PIL import Image
 
+THUMBNAIL_COMPOSITE_RULE_LANDSCAPE = (
+    "Text size rules (16:9): the rendered text block (including any glow/outer pixels) should be "
+    "about 38–42% of the frame width and 18–22% of the frame height, "
+    "centered horizontally and positioned slightly above the vertical middle (center Y ≈ 45% of frame height)."
+)
+THUMBNAIL_COMPOSITE_RULE_PORTRAIT = (
+    "Text size rules (9:16): the rendered text block (including any glow/outer pixels) should be "
+    "about 72–80% of the frame width and 20–26% of the frame height, "
+    "centered horizontally and positioned around the vertical middle (center Y ≈ 45% of frame height), "
+    "fully inside the frame with safe margins."
+)
+THUMBNAIL_BACKGROUND_TEXT_RULE_LANDSCAPE = (
+    "The text block should be about 38–42% of the frame width, centered horizontally, and "
+    "positioned slightly above the vertical middle (center Y ≈ 45% of frame height)."
+)
+THUMBNAIL_BACKGROUND_TEXT_RULE_PORTRAIT = (
+    "The text block should be about 72–80% of the frame width, centered horizontally, and "
+    "positioned around the vertical middle (center Y ≈ 45% of frame height), fully inside the "
+    "frame with safe margins."
+)
+THUMBNAIL_LOCKUP_RULE_LANDSCAPE = (
+    "Fit rule (16:9): keep the whole text lockup inside 76% of the frame width and within "
+    "the central 60% of the frame height with clear margins."
+)
+THUMBNAIL_LOCKUP_RULE_PORTRAIT = (
+    "Fit rule (9:16): keep the whole text lockup inside 82% of the frame width and within "
+    "the central 60% of the frame height with clear margins."
+)
+THUMBNAIL_REFERENCE_PORTRAIT_RULE = (
+    "Portrait layout (9:16): keep the complete text block inside 82% of the frame width and "
+    "within the central 60% of the frame height, fully inside the frame with safe margins."
+)
+
 THUMBNAIL_COMPOSITE_STYLE_INSTRUCTION = (
     "Generate ONLY typography/text on a pure black background. Do not add cars, scenes, "
     "gradients, textures, frames, or extra graphics. "
     "Use the embedded style reference image (in the corner box) only to match typography/text style. "
     "Keep everything except the text pure black. "
-    "Text size rules (16:9): the rendered text block (including any glow/outer pixels) should be "
-    "about 38–42% of the frame width and 18–22% of the frame height, "
-    "centered horizontally and positioned slightly above the vertical middle (center Y ≈ 45% of frame height)."
+    + THUMBNAIL_COMPOSITE_RULE_LANDSCAPE
 )
 
 THUMBNAIL_PROMPT_ONLY_INSTRUCTION = (
@@ -22,9 +53,7 @@ THUMBNAIL_PROMPT_ONLY_INSTRUCTION = (
     "gradients, textures, frames, or extra graphics. "
     "There is no style reference image — follow the prompt for typography and layout. "
     "Keep everything except the text pure black. "
-    "Text size rules (16:9): the rendered text block (including any glow/outer pixels) should be "
-    "about 38–42% of the frame width and 18–22% of the frame height, "
-    "centered horizontally and positioned slightly above the vertical middle (center Y ≈ 45% of frame height)."
+    + THUMBNAIL_COMPOSITE_RULE_LANDSCAPE
 )
 
 from dataclasses import dataclass
@@ -57,14 +86,37 @@ def _placement_instruction(placement: str, alignment: str) -> str:
     return position
 
 
-def enrich_thumbnail_text_lockup(prompt: str, lockup: ThumbnailTextLockup) -> str:
+def _is_portrait_resolution(resolution: str | None) -> bool:
+    text = str(resolution or "").strip().lower()
+    if "x" not in text:
+        return False
+    width, height = resolution_wh(text)
+    return height > width
+
+
+def _lockup_fit_rule(resolution: str | None) -> str:
+    return (
+        THUMBNAIL_LOCKUP_RULE_PORTRAIT
+        if _is_portrait_resolution(resolution)
+        else THUMBNAIL_LOCKUP_RULE_LANDSCAPE
+    )
+
+
+def enrich_thumbnail_text_lockup(
+    prompt: str,
+    lockup: ThumbnailTextLockup,
+    *,
+    resolution: str | None = None,
+) -> str:
     """Append a strict three-line text lockup instruction."""
     base = str(prompt or "").strip()
     title = str(lockup.title or "").strip()
     subtitle = str(lockup.subtitle or "").strip()
     subline = str(lockup.subline or "").strip()
     if not title:
-        return enrich_thumbnail_background_text_prompt(base, subtitle or subline)
+        return enrich_thumbnail_background_text_prompt(
+            base, subtitle or subline, resolution=resolution
+        )
     lines = [f'Title: "{title}"']
     if subtitle:
         lines.append(f'Subtitle: "{subtitle}"')
@@ -86,6 +138,8 @@ def enrich_thumbnail_text_lockup(prompt: str, lockup: ThumbnailTextLockup) -> st
         "The title is the largest line. The subtitle sits directly below at about 60% "
         "of the title size. The subline sits directly below the subtitle at about 40% "
         "of the title size.\n"
+        + _lockup_fit_rule(resolution)
+        + "\n"
         + typography
         + " No extra words, letters, numbers, logos, watermarks, captions, signage, or "
         "decorations that were not requested."
@@ -102,10 +156,20 @@ THUMBNAIL_BACKGROUND_TEXT_INSTRUCTION = (
     "objects, and framing unchanged. Do not redraw, recolor, crop, or move anything. "
     "Add only the following text, exactly as written and spelled correctly:\n"
     '"<<THUMBNAIL_TEXT>>"\n'
-    "Typography style: follow the art direction above. The text block should be about "
-    "38–42% of the frame width, centered horizontally, and positioned slightly above the "
-    "vertical middle (center Y ≈ 45% of frame height). "
-    "No extra words, letters, logos, watermarks, captions, signage, or decorations that were "
+    "Typography style: follow the art direction above. "
+    + THUMBNAIL_BACKGROUND_TEXT_RULE_LANDSCAPE
+    + " No extra words, letters, logos, watermarks, captions, signage, or decorations that were "
+    "not requested."
+)
+
+THUMBNAIL_BACKGROUND_TEXT_INSTRUCTION_PORTRAIT = (
+    "Use the supplied image as the exact background. Keep its composition, colors, lighting, "
+    "objects, and framing unchanged. Do not redraw, recolor, crop, or move anything. "
+    "Add only the following text, exactly as written and spelled correctly:\n"
+    '"<<THUMBNAIL_TEXT>>"\n'
+    "Typography style: follow the art direction above. "
+    + THUMBNAIL_BACKGROUND_TEXT_RULE_PORTRAIT
+    + " No extra words, letters, logos, watermarks, captions, signage, or decorations that were "
     "not requested."
 )
 
@@ -275,10 +339,32 @@ def compose_thumbnail_onto_background(
     return output.getvalue()
 
 
-def enrich_thumbnail_prompt(prompt: str, *, prompt_only: bool = False) -> str:
-    instruction = (
-        THUMBNAIL_PROMPT_ONLY_INSTRUCTION if prompt_only else THUMBNAIL_COMPOSITE_STYLE_INSTRUCTION
-    )
+def enrich_thumbnail_prompt(
+    prompt: str,
+    *,
+    prompt_only: bool = False,
+    resolution: str | None = None,
+) -> str:
+    portrait = _is_portrait_resolution(resolution)
+    if portrait:
+        picture_rule = (
+            "There is no style reference image — follow the prompt for typography and layout. "
+            if prompt_only
+            else "Use the embedded style reference image (in the corner box) only to match typography/text style. "
+        )
+        instruction = (
+            "Generate ONLY typography/text on a pure black background. Do not add cars, scenes, "
+            "gradients, textures, frames, or extra graphics. "
+            + picture_rule
+            + "Keep everything except the text pure black. "
+            + THUMBNAIL_COMPOSITE_RULE_PORTRAIT
+        )
+    else:
+        instruction = (
+            THUMBNAIL_PROMPT_ONLY_INSTRUCTION
+            if prompt_only
+            else THUMBNAIL_COMPOSITE_STYLE_INSTRUCTION
+        )
     base = str(prompt or "").strip()
     if instruction in base:
         return base
@@ -287,11 +373,21 @@ def enrich_thumbnail_prompt(prompt: str, *, prompt_only: bool = False) -> str:
     return f"{base}\n\n{instruction}".strip()
 
 
-def enrich_thumbnail_background_text_prompt(prompt: str, text: str) -> str:
+def enrich_thumbnail_background_text_prompt(
+    prompt: str,
+    text: str,
+    *,
+    resolution: str | None = None,
+) -> str:
     """Append the image-edit instruction with the exact thumbnail text."""
     base = str(prompt or "").strip()
     display_text = str(text or "").strip() or "NEW MUSIC"
-    instruction = THUMBNAIL_BACKGROUND_TEXT_INSTRUCTION.replace(
+    template = (
+        THUMBNAIL_BACKGROUND_TEXT_INSTRUCTION_PORTRAIT
+        if _is_portrait_resolution(resolution)
+        else THUMBNAIL_BACKGROUND_TEXT_INSTRUCTION
+    )
+    instruction = template.replace(
         "<<THUMBNAIL_TEXT>>",
         display_text.replace('"', "'"),
     )
@@ -311,7 +407,11 @@ THUMBNAIL_REFERENCE_INSTRUCTION = (
 )
 
 
-def enrich_thumbnail_reference_prompt(prompt: str) -> str:
+def enrich_thumbnail_reference_prompt(
+    prompt: str,
+    *,
+    resolution: str | None = None,
+) -> str:
     """Force a legacy thumbnail prompt to edit the supplied background image.
 
     Legacy admin thumbnail prompts describe a complete thumbnail design. When
@@ -319,11 +419,53 @@ def enrich_thumbnail_reference_prompt(prompt: str) -> str:
     background with a different scene.
     """
     base = str(prompt or "").strip()
+    instruction = THUMBNAIL_REFERENCE_INSTRUCTION
+    if _is_portrait_resolution(resolution):
+        instruction = f"{instruction}\n{THUMBNAIL_REFERENCE_PORTRAIT_RULE}"
     if "Use the supplied image as the exact background." in base:
+        if (
+            _is_portrait_resolution(resolution)
+            and THUMBNAIL_REFERENCE_PORTRAIT_RULE not in base
+        ):
+            return f"{base}\n\n{THUMBNAIL_REFERENCE_PORTRAIT_RULE}".strip()
         return base
     if not base:
-        return THUMBNAIL_REFERENCE_INSTRUCTION
-    return f"{base}\n\n{THUMBNAIL_REFERENCE_INSTRUCTION}".strip()
+        return instruction
+    return f"{base}\n\n{instruction}".strip()
+
+
+def thumbnail_prompt_for_resolution(prompt: str, resolution: str | None) -> str:
+    """Return the same thumbnail prompt with aspect-specific text-fit rules.
+
+    Used to clone an existing 16:9 thumbnail prompt for the 9:16 reel without
+    changing its design, text, or typography intent.
+    """
+    text = str(prompt or "")
+    portrait = _is_portrait_resolution(resolution)
+    rule_pairs = (
+        (THUMBNAIL_BACKGROUND_TEXT_RULE_LANDSCAPE, THUMBNAIL_BACKGROUND_TEXT_RULE_PORTRAIT),
+        (THUMBNAIL_COMPOSITE_RULE_LANDSCAPE, THUMBNAIL_COMPOSITE_RULE_PORTRAIT),
+        (THUMBNAIL_LOCKUP_RULE_LANDSCAPE, THUMBNAIL_LOCKUP_RULE_PORTRAIT),
+    )
+    if portrait:
+        for landscape, portrait_rule in rule_pairs:
+            text = text.replace(landscape, portrait_rule)
+        has_portrait_rule = any(
+            rule in text
+            for rule in (
+                THUMBNAIL_BACKGROUND_TEXT_RULE_PORTRAIT,
+                THUMBNAIL_COMPOSITE_RULE_PORTRAIT,
+                THUMBNAIL_LOCKUP_RULE_PORTRAIT,
+                THUMBNAIL_REFERENCE_PORTRAIT_RULE,
+            )
+        )
+        if not has_portrait_rule:
+            text = f"{text.rstrip()}\n\n{THUMBNAIL_REFERENCE_PORTRAIT_RULE}".strip()
+    else:
+        for landscape, portrait_rule in rule_pairs:
+            text = text.replace(portrait_rule, landscape)
+        text = text.replace(f"\n\n{THUMBNAIL_REFERENCE_PORTRAIT_RULE}", "")
+    return text
 
 
 def enrich_background_prompt(prompt: str) -> str:

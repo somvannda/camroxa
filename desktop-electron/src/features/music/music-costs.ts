@@ -27,6 +27,11 @@ export interface PlanCostInput {
   autoUpload: boolean;
   dayCount: number | null;
   imageSourceMode: "ai" | "manual";
+  /** Image generation preferences (Preferences -> Images per video format). */
+  imageLongBackground?: boolean;
+  imageLongThumbnail?: boolean;
+  imageReelBackground?: boolean;
+  imageReelThumbnail?: boolean;
   /** Simple mode: only album naming, no title/lyric draft. */
   simpleMode?: boolean;
 }
@@ -95,20 +100,81 @@ export function profileHasBackground(profile: ChannelProfile | null | undefined)
   return mode !== "thumb_only";
 }
 
-function imageJobsPerSong(primary: ChannelProfile[], secondary: ChannelProfile[]): number {
+interface ImageGenerationOptions {
+  longBackground: boolean;
+  longThumbnail: boolean;
+  reelBackground: boolean;
+  reelThumbnail: boolean;
+}
+
+function imageGenerationOptions(input: PlanCostInput): ImageGenerationOptions {
+  return {
+    longBackground: input.imageLongBackground ?? true,
+    longThumbnail: input.imageLongThumbnail ?? true,
+    reelBackground: input.imageReelBackground ?? true,
+    reelThumbnail: input.imageReelThumbnail ?? false,
+  };
+}
+
+function profileImageCapabilities(profile: ChannelProfile | null | undefined): {
+  allowBackground: boolean;
+  allowThumbnail: boolean;
+} {
+  const mode = String(profile?.image_config?.mode ?? "bg_thumb").trim().toLowerCase();
+  return {
+    allowBackground: mode !== "thumb_only",
+    allowThumbnail: mode !== "bg_only",
+  };
+}
+
+function longImageJobsForProfile(
+  profile: ChannelProfile | null | undefined,
+  options: ImageGenerationOptions,
+): number {
+  const { allowBackground, allowThumbnail } = profileImageCapabilities(profile);
+  const wantThumbnail = allowThumbnail && options.longThumbnail;
+  const wantBackground = allowBackground && options.longBackground;
+  // A thumbnail needs its background; the dependency still creates the file.
+  const needsBackground = wantBackground || (wantThumbnail && allowBackground);
+  return (needsBackground ? 1 : 0) + (wantThumbnail ? 1 : 0);
+}
+
+function reelImageJobsForProfile(
+  profile: ChannelProfile | null | undefined,
+  options: ImageGenerationOptions,
+): number {
+  const { allowBackground, allowThumbnail } = profileImageCapabilities(profile);
+  if (!allowBackground) return 0;
+  const wantBackground = options.reelBackground;
+  const wantThumbnail = allowThumbnail && options.reelThumbnail;
+  if (!wantBackground && !wantThumbnail) return 0;
+  return wantThumbnail ? 2 : 1;
+}
+
+function imageJobsPerSong(
+  primary: ChannelProfile[],
+  secondary: ChannelProfile[],
+  options: ImageGenerationOptions,
+): number {
   return primary.reduce(
     (total, profile, index) =>
-      total + profileImageJobCount(profile) + profileImageJobCount(secondary[index]),
+      total +
+      longImageJobsForProfile(profile, options) +
+      longImageJobsForProfile(secondary[index], options),
     0,
   );
 }
 
-function reelBackgroundJobsPerDay(primary: ChannelProfile[], secondary: ChannelProfile[]): number {
+function reelImageJobsPerDay(
+  primary: ChannelProfile[],
+  secondary: ChannelProfile[],
+  options: ImageGenerationOptions,
+): number {
   return primary.reduce(
     (total, profile, index) =>
       total +
-      (profileHasBackground(profile) ? 1 : 0) +
-      (profileHasBackground(secondary[index]) ? 1 : 0),
+      reelImageJobsForProfile(profile, options) +
+      reelImageJobsForProfile(secondary[index], options),
     0,
   );
 }
@@ -155,13 +221,15 @@ export function planCostBreakdown(input: PlanCostInput): PlanCostBreakdown | nul
 
   const imageUnit = operationUnitCost(input.imageCost);
   const imagesBillable = input.autoGenImage && input.imageSourceMode !== "manual";
-  // Auto-Reel adds one portrait 9:16 background per channel/album, using the
-  // same prompt as the 16:9 background.
-  const reelBackgroundsPerDay = input.autoReel
-    ? reelBackgroundJobsPerDay(input.primary, input.secondary)
+  const imageOptions = imageGenerationOptions(input);
+  // Auto-Reel adds portrait 9:16 images per channel/album, using the same
+  // design/prompt as the 16:9 set (background and/or thumbnail per Preferences).
+  const reelImagesPerDay = input.autoReel
+    ? reelImageJobsPerDay(input.primary, input.secondary, imageOptions)
     : 0;
   const jobsPerDay =
-    imageJobsPerSong(input.primary, input.secondary) * input.songCount + reelBackgroundsPerDay;
+    imageJobsPerSong(input.primary, input.secondary, imageOptions) * input.songCount +
+    reelImagesPerDay;
   const imageTotalJobs = imagesBillable ? jobsPerDay * input.dayCount : 0;
   const imageTotal = !imagesBillable
     ? 0

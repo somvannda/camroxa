@@ -631,6 +631,12 @@ export interface PreferencesDraft {
   backgroundSource: KindSource;
   thumbnailSource: KindSource;
   thumbnailGeneration: ThumbnailGeneration;
+  /** Images generated when a long (16:9) video is enabled. */
+  imageLongBackground: boolean;
+  imageLongThumbnail: boolean;
+  /** Images generated when a short/reel (9:16) video is enabled. */
+  imageReelBackground: boolean;
+  imageReelThumbnail: boolean;
   /** 9:16 reel highlight length; 0 renders the full song. */
   reelDurationSec: ReelDurationSec;
 }
@@ -675,6 +681,10 @@ export function defaultPreferencesDraft(): PreferencesDraft {
     backgroundSource: "category",
     thumbnailSource: "category",
     thumbnailGeneration: "background_text",
+    imageLongBackground: true,
+    imageLongThumbnail: true,
+    imageReelBackground: true,
+    imageReelThumbnail: false,
     reelDurationSec: DEFAULT_REEL_DURATION_SEC,
   };
 }
@@ -721,6 +731,10 @@ export function buildPreferencesDraft(settings: Record<string, unknown> | null |
           raw.imageThumbnailPromptSource ?? "custom",
         ),
     thumbnailGeneration: thumbnailGeneration === "composite" ? "composite" : "background_text",
+    imageLongBackground: readBooleanSetting(raw, "imageLongBackground", true),
+    imageLongThumbnail: readBooleanSetting(raw, "imageLongThumbnail", true),
+    imageReelBackground: readBooleanSetting(raw, "imageReelBackground", true),
+    imageReelThumbnail: readBooleanSetting(raw, "imageReelThumbnail", false),
     reelDurationSec: normalizeReelDuration(raw.reelDurationSec),
   };
 }
@@ -785,6 +799,16 @@ export function buildPreferencesPatch(
 
   if (draft.thumbnailGeneration !== baseline.thumbnailGeneration) {
     patch.thumbnailReferenceMode = draft.thumbnailGeneration;
+  }
+
+  const booleanKeys: Array<[keyof PreferencesDraft, string]> = [
+    ["imageLongBackground", "imageLongBackground"],
+    ["imageLongThumbnail", "imageLongThumbnail"],
+    ["imageReelBackground", "imageReelBackground"],
+    ["imageReelThumbnail", "imageReelThumbnail"],
+  ];
+  for (const [field, key] of booleanKeys) {
+    if (draft[field] !== baseline[field]) patch[key] = Boolean(draft[field]);
   }
 
   return patch;

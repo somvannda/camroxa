@@ -8,6 +8,7 @@ import {
   emptyQueueMessage,
   filterBatchesByDate,
   filterJobsByBatchIds,
+  jobAspect,
   normalizeImagePrompts,
   previewCandidates,
   splitFooterDetail,
@@ -84,6 +85,58 @@ describe("image queue model", () => {
     const ok = rows.find((row) => row.role === "ok");
     expect(ok?.bgJob?.id).toBe("bg-ok");
     expect(ok?.bgJobs).toHaveLength(2);
+  });
+
+  it("keeps long and reel jobs separate for the preview tabs", () => {
+    const rows = buildQueueRows(
+      [
+        job({
+          id: "bg-long",
+          kind: "background",
+          status: "success",
+          resolution: "1920x1080",
+          output_image_path: "/long-bg.png",
+        }),
+        job({
+          id: "bg-reel",
+          kind: "background",
+          status: "success",
+          resolution: "1080x1920",
+          output_image_path: "/reel-bg.png",
+        }),
+        job({
+          id: "th-long",
+          kind: "thumbnail",
+          status: "success",
+          resolution: "1920x1080",
+          output_image_path: "/long-th.png",
+        }),
+        job({
+          id: "th-reel",
+          kind: "thumbnail",
+          status: "success",
+          resolution: "1080x1920",
+          output_image_path: "/reel-th.png",
+        }),
+      ],
+      [batch],
+      [profile],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].longBgJob?.id).toBe("bg-long");
+    expect(rows[0].reelBgJob?.id).toBe("bg-reel");
+    expect(rows[0].longThJob?.id).toBe("th-long");
+    expect(rows[0].reelThJob?.id).toBe("th-reel");
+    expect(previewCandidates(rows[0], "background", "long")).toEqual([
+      { jobId: "bg-long", path: "/long-bg.png" },
+    ]);
+    expect(previewCandidates(rows[0], "background", "reel")).toEqual([
+      { jobId: "bg-reel", path: "/reel-bg.png" },
+    ]);
+    expect(previewCandidates(rows[0], "thumbnail", "reel")).toEqual([
+      { jobId: "th-reel", path: "/reel-th.png" },
+    ]);
+    expect(jobAspect(job({ id: "legacy", kind: "background", status: "success" }))).toBe("long");
   });
 
   it("filters batches on inclusive boundaries", () => {

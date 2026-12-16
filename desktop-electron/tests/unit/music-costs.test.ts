@@ -116,6 +116,43 @@ describe("music credit parity", () => {
     expect(profileImageJobCount(null)).toBe(2);
   });
 
+  it("follows the video-format image checkboxes and reel thumbnail option", () => {
+    const reelThumbnail = planCostBreakdown(
+      input({ autoGenImage: true, autoReel: true, imageReelThumbnail: true }),
+    );
+    // 16 long jobs + 2 channels x (portrait background + portrait thumbnail).
+    expect(reelThumbnail?.imageTotalJobs).toBe(20);
+    expect(reelThumbnail?.imageTotal).toBe(100);
+
+    const noLongThumbnail = planCostBreakdown(
+      input({ autoGenImage: true, imageLongThumbnail: false }),
+    );
+    // 2 channels x 1 background x 4 songs.
+    expect(noLongThumbnail?.imageTotalJobs).toBe(8);
+    expect(noLongThumbnail?.imageTotal).toBe(40);
+
+    const reelOnly = planCostBreakdown(
+      input({
+        autoGenImage: true,
+        autoReel: true,
+        imageLongBackground: false,
+        imageLongThumbnail: false,
+      }),
+    );
+    expect(reelOnly?.imageTotalJobs).toBe(2);
+
+    const reelThumbnailNeedsBackground = planCostBreakdown(
+      input({
+        autoGenImage: true,
+        autoReel: true,
+        imageReelBackground: false,
+        imageReelThumbnail: true,
+      }),
+    );
+    // Portrait thumbnails still generate the required portrait background.
+    expect(reelThumbnailNeedsBackground?.imageTotalJobs).toBe(20);
+  });
+
   it("prices video and merge only after Suno, doubling with Auto-Reel", () => {
     const video = planCostBreakdown(
       input({ autoGSuno: true, autoVideo: true, autoMerge: true }),

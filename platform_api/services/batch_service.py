@@ -167,6 +167,60 @@ def _read_bool_setting(settings: dict[str, Any], key: str, *, default: bool = Fa
     return default
 
 
+# Image-generation preferences (Preferences -> Images per video format).
+# Defaults preserve the pre-2.6 behaviour: 16:9 background + thumbnail, 9:16
+# background, and no 9:16 thumbnail until the user opts in.
+def _image_generation_preferences(settings: dict[str, Any] | None) -> dict[str, bool]:
+    values = settings or {}
+    return {
+        "long_background": _read_bool_setting(values, "imageLongBackground", default=True),
+        "long_thumbnail": _read_bool_setting(values, "imageLongThumbnail", default=True),
+        "reel_background": _read_bool_setting(values, "imageReelBackground", default=True),
+        "reel_thumbnail": _read_bool_setting(values, "imageReelThumbnail", default=False),
+    }
+
+
+def _profile_image_plan(
+    image_config: dict[str, Any] | None,
+    settings: dict[str, Any] | None,
+    *,
+    auto_reel: bool,
+) -> dict[str, bool]:
+    """Which image jobs one channel should generate, including dependencies.
+
+    The per-profile Image mode remains the channel capability (BG + TH, BG Only,
+    TH Only); the Preferences checkboxes turn the four generated image slots on
+    or off. A thumbnail renders from its own orientation's background, so the
+    background job is included when a thumbnail is requested but its background
+    checkbox is off.
+    """
+    config = image_config or {}
+    mode = str(config.get("mode", "bg_thumb") or "bg_thumb").strip().lower()
+    allow_background = mode != "thumb_only"
+    allow_thumbnail = mode != "bg_only"
+    prefs = _image_generation_preferences(settings)
+
+    long_thumbnail = allow_thumbnail and prefs["long_thumbnail"]
+    long_background_requested = allow_background and prefs["long_background"]
+    long_background = long_background_requested or (long_thumbnail and allow_background)
+
+    reel_thumbnail = (
+        auto_reel
+        and allow_background
+        and allow_thumbnail
+        and prefs["reel_thumbnail"]
+    )
+    reel_background_requested = auto_reel and allow_background and prefs["reel_background"]
+    reel_background = reel_background_requested or reel_thumbnail
+
+    return {
+        "long_background": long_background,
+        "long_thumbnail": long_thumbnail,
+        "reel_background": reel_background,
+        "reel_thumbnail": reel_thumbnail,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Dependency Protocols
 # ---------------------------------------------------------------------------
@@ -450,12 +504,17 @@ class BatchService:
                 for pair in profile_pairs
                 for profile_id in pair
             ]
-            prompt_issue = await self._image_prompt_preflight_reason(
-                settings=settings,
-                profile_ids=profile_ids,
-            )
-            if prompt_issue:
-                return {"can_generate": False, "reason": prompt_issue}
+            if await self._profiles_request_any_image(
+                profile_ids,
+                settings,
+                auto_reel=auto_reel_after_video,
+            ):
+                prompt_issue = await self._image_prompt_preflight_reason(
+                    settings=settings,
+                    profile_ids=profile_ids,
+                )
+                if prompt_issue:
+                    return {"can_generate": False, "reason": prompt_issue}
 
         batch_count = len(run_dates) * len(profile_pairs)
         total_songs = batch_count * song_count
@@ -487,18 +546,27 @@ class BatchService:
                     auto_gsuno=auto_gsuno,
                     structure_mode="suno" if simple_mode else "template",
                     auto_reel_after_video=auto_reel_after_video,
+                    settings=settings,
                 )
                 total_wallet_cost += batch_cost
                 if billable_auto_gen_image:
                     # One BG/TH set per album/channel — not per song.
                     total_image_jobs += (
-                        await self._estimate_profile_image_job_count(ok_profile_id)
-                        + await self._estimate_profile_image_job_count(alt_profile_id)
+                        await self._estimate_profile_image_job_count(
+                            ok_profile_id, settings=settings
+                        )
+                        + await self._estimate_profile_image_job_count(
+                            alt_profile_id, settings=settings
+                        )
                     )
                     if auto_reel_after_video:
                         total_image_jobs += (
-                            await self._estimate_profile_reel_background_job_count(ok_profile_id)
-                            + await self._estimate_profile_reel_background_job_count(alt_profile_id)
+                            await self._estimate_profile_reel_background_job_count(
+                                ok_profile_id, settings=settings
+                            )
+                            + await self._estimate_profile_reel_background_job_count(
+                                alt_profile_id, settings=settings
+                            )
                         )
 
         # Local video export + merge run after music/images. Each song package
@@ -575,14 +643,18 @@ class BatchService:
                         if auto_merge:
                             daily_merge_ops += TRACKS_PER_SONG_PACKAGE * branch_multiplier
                     if billable_auto_gen_image and run_date == today:
-                        ok_jobs = await self._estimate_profile_image_job_count(ok_profile_id)
-                        alt_jobs = await self._estimate_profile_image_job_count(alt_profile_id)
+                        ok_jobs = await self._estimate_profile_image_job_count(
+                            ok_profile_id, settings=settings
+                        )
+                        alt_jobs = await self._estimate_profile_image_job_count(
+                            alt_profile_id, settings=settings
+                        )
                         if auto_reel_after_video:
                             ok_jobs += await self._estimate_profile_reel_background_job_count(
-                                ok_profile_id
+                                ok_profile_id, settings=settings
                             )
                             alt_jobs += await self._estimate_profile_reel_background_job_count(
-                                alt_profile_id
+                                alt_profile_id, settings=settings
                             )
                         daily_images[(ok_profile_id, run_date)] += ok_jobs
                         daily_images[(alt_profile_id, run_date)] += alt_jobs
@@ -988,12 +1060,18 @@ class BatchService:
         billable_auto_gen_image = auto_gen_image and self._normalize_image_source_mode(settings) != "manual"
 
         if billable_auto_gen_image:
-            prompt_issue = await self._image_prompt_preflight_reason(
-                settings=settings,
-                profile_ids=[UUID(ok_profile_id), UUID(alt_profile_id)],
-            )
-            if prompt_issue:
-                raise ValidationError(prompt_issue)
+            image_profile_ids = [UUID(ok_profile_id), UUID(alt_profile_id)]
+            if await self._profiles_request_any_image(
+                image_profile_ids,
+                settings,
+                auto_reel=auto_reel_after_video,
+            ):
+                prompt_issue = await self._image_prompt_preflight_reason(
+                    settings=settings,
+                    profile_ids=image_profile_ids,
+                )
+                if prompt_issue:
+                    raise ValidationError(prompt_issue)
 
         # Run folders are planned after the first successful draft album exists.
         # Store portable relative keys only (channel\date_album) — never a PC path.
@@ -1010,6 +1088,7 @@ class BatchService:
             auto_gsuno=auto_gsuno,
             structure_mode=normalized_mode,
             auto_reel_after_video=auto_reel_after_video,
+            settings=settings,
         )
 
         # Local video export + merge for this batch (charged per stage later).
@@ -1031,15 +1110,19 @@ class BatchService:
         image_jobs = 0
         if billable_auto_gen_image:
             image_jobs = (
-                await self._estimate_profile_image_job_count(UUID(ok_profile_id))
-                + await self._estimate_profile_image_job_count(UUID(alt_profile_id))
+                await self._estimate_profile_image_job_count(
+                    UUID(ok_profile_id), settings=settings
+                )
+                + await self._estimate_profile_image_job_count(
+                    UUID(alt_profile_id), settings=settings
+                )
             )
             if auto_reel_after_video:
                 image_jobs += await self._estimate_profile_reel_background_job_count(
-                    UUID(ok_profile_id)
+                    UUID(ok_profile_id), settings=settings
                 )
                 image_jobs += await self._estimate_profile_reel_background_job_count(
-                    UUID(alt_profile_id)
+                    UUID(alt_profile_id), settings=settings
                 )
 
         if self._enforcement_service is not None:
@@ -3687,13 +3770,18 @@ class BatchService:
                 if prompt_style is not None:
                     # Legacy admin-library thumbnail prompt: force the supplied
                     # background to remain the exact base image.
-                    composed = enrich_thumbnail_reference_prompt(composed)
+                    composed = enrich_thumbnail_reference_prompt(
+                        composed, resolution=resolution
+                    )
                 else:
-                    composed = enrich_thumbnail_background_text_prompt(composed, thumbnail_text)
+                    composed = enrich_thumbnail_background_text_prompt(
+                        composed, thumbnail_text, resolution=resolution
+                    )
             elif thumbnail_mode == "composite":
                 composed = enrich_thumbnail_prompt(
                     composed,
                     prompt_only=is_prompt_only_source(settings, ImageKind.THUMBNAIL),
+                    resolution=resolution,
                 )
             composed = self._validate_image_prompt(composed, job_kind)
             if job_kind == target_kind and not composed.strip():
@@ -4937,20 +5025,28 @@ class BatchService:
                     enrich_thumbnail_text_lockup,
                 )
 
+                job_resolution = str(getattr(job, "resolution", None) or "1920x1080")
                 if thumbnail_lockup is not None:
-                    prompt = enrich_thumbnail_text_lockup(prompt, thumbnail_lockup)
+                    prompt = enrich_thumbnail_text_lockup(
+                        prompt, thumbnail_lockup, resolution=job_resolution
+                    )
                 elif style is not None and is_admin_prompt_source(settings, job.kind):
                     # Legacy admin-library thumbnail prompt: force the supplied
                     # background to remain the exact base image.
-                    prompt = enrich_thumbnail_reference_prompt(prompt)
+                    prompt = enrich_thumbnail_reference_prompt(
+                        prompt, resolution=job_resolution
+                    )
                 else:
-                    prompt = enrich_thumbnail_background_text_prompt(prompt, thumbnail_text)
+                    prompt = enrich_thumbnail_background_text_prompt(
+                        prompt, thumbnail_text, resolution=job_resolution
+                    )
             elif thumbnail_mode == "composite":
                 from platform_api.services.image_source_mode import is_prompt_only_source
 
                 prompt = enrich_thumbnail_prompt(
                     prompt,
                     prompt_only=is_prompt_only_source(settings, ImageKind.THUMBNAIL),
+                    resolution=str(getattr(job, "resolution", None) or "1920x1080"),
                 )
             prompt = self._validate_image_prompt(prompt, job.kind)
             if not prompt.strip():
@@ -5505,6 +5601,7 @@ class BatchService:
         auto_gsuno: bool,
         structure_mode: str = "template",
         auto_reel_after_video: bool = False,
+        settings: dict[str, Any] | None = None,
     ) -> int:
         """Calculate total batch cost for the configured automation path.
 
@@ -5608,14 +5705,18 @@ class BatchService:
                 ) from exc
 
             image_jobs_per_channel = 0
-            image_jobs_per_channel += await self._estimate_profile_image_job_count(ok_profile_id)
-            image_jobs_per_channel += await self._estimate_profile_image_job_count(alt_profile_id)
+            image_jobs_per_channel += await self._estimate_profile_image_job_count(
+                ok_profile_id, settings=settings
+            )
+            image_jobs_per_channel += await self._estimate_profile_image_job_count(
+                alt_profile_id, settings=settings
+            )
             if auto_reel_after_video:
                 image_jobs_per_channel += await self._estimate_profile_reel_background_job_count(
-                    ok_profile_id
+                    ok_profile_id, settings=settings
                 )
                 image_jobs_per_channel += await self._estimate_profile_reel_background_job_count(
-                    alt_profile_id
+                    alt_profile_id, settings=settings
                 )
             total_cost += image_jobs_per_channel * image_price
 
@@ -6604,8 +6705,38 @@ class BatchService:
 
         return BATCH_STATUS_FAILED
 
-    async def _estimate_profile_image_job_count(self, profile_id: UUID | None) -> int:
-        """Return how many image jobs one profile creates per album/channel."""
+    async def _profiles_request_any_image(
+        self,
+        profile_ids: list[UUID],
+        settings: dict[str, Any],
+        *,
+        auto_reel: bool,
+    ) -> bool:
+        """True when at least one selected channel will generate an image."""
+        for profile_id in profile_ids:
+            profile = await self._profile_repo.get_by_id(profile_id)
+            if profile is None:
+                continue
+            image_config = getattr(profile, "image_config", None) or {}
+            base_resolution = (
+                str(image_config.get("resolution") or "1920x1080").strip()
+                or "1920x1080"
+            )
+            reel_enabled = auto_reel and (
+                self._reel_background_resolution(base_resolution) is not None
+            )
+            plan = _profile_image_plan(image_config, settings, auto_reel=reel_enabled)
+            if any(plan.values()):
+                return True
+        return False
+
+    async def _estimate_profile_image_job_count(
+        self,
+        profile_id: UUID | None,
+        *,
+        settings: dict[str, Any] | None = None,
+    ) -> int:
+        """Return how many 16:9 image jobs one profile creates per album/channel."""
         if profile_id is None:
             return 0
 
@@ -6614,16 +6745,16 @@ class BatchService:
             return 0
 
         image_config = getattr(profile, "image_config", None) or {}
-        mode = str(image_config.get("mode", "bg_thumb") or "bg_thumb").strip().lower()
-
-        if mode in {"bg_only", "thumb_only"}:
-            return 1
-        return 2
+        plan = _profile_image_plan(image_config, settings, auto_reel=False)
+        return int(plan["long_background"]) + int(plan["long_thumbnail"])
 
     async def _estimate_profile_reel_background_job_count(
-        self, profile_id: UUID | None
+        self,
+        profile_id: UUID | None,
+        *,
+        settings: dict[str, Any] | None = None,
     ) -> int:
-        """Extra 9:16 background generation when Auto-Reel is enabled."""
+        """Extra 9:16 image jobs when Auto-Reel is enabled (background and/or thumbnail)."""
         if profile_id is None:
             return 0
         profile = await self._profile_repo.get_by_id(profile_id)
@@ -6633,8 +6764,8 @@ class BatchService:
         base_resolution = str(image_config.get("resolution") or "1920x1080").strip()
         if self._reel_background_resolution(base_resolution) is None:
             return 0
-        mode = str(image_config.get("mode", "bg_thumb") or "bg_thumb").strip().lower()
-        return 0 if mode == "thumb_only" else 1
+        plan = _profile_image_plan(image_config, settings, auto_reel=True)
+        return int(plan["reel_background"]) + int(plan["reel_thumbnail"])
 
     async def _routed_image_provider(self, operation: str = "background_image") -> str:
         """Resolve create-time image provider from AI routing (not profile image_config).
@@ -6728,14 +6859,59 @@ class BatchService:
         background_collection = (
             str(settings.get("imageBackgroundCollection") or "").strip() or None
         )
+        reel_resolution = self._reel_background_resolution(base_resolution)
+        auto_reel = (
+            bool(getattr(batch, "auto_reel_after_video", False))
+            and reel_resolution is not None
+        )
+        plan = _profile_image_plan(image_config, settings, auto_reel=auto_reel)
+        need_long_bg = plan["long_background"]
+        need_long_th = plan["long_thumbnail"]
+        need_reel_bg = plan["reel_background"]
+        need_reel_th = plan["reel_thumbnail"]
+        if not (need_long_bg or need_long_th or need_reel_bg or need_reel_th):
+            return []
+
+        # Loop over only the orientations that are needed. When a reel image is
+        # selected without the 16:9 background checkbox, the landscape job is
+        # still composed here as the shared prompt/style template but is not
+        # persisted unless long_background is actually selected.
+        loop_kinds: list[ImageKind] = []
+        if ImageKind.BACKGROUND in kinds and (need_long_bg or need_reel_bg):
+            loop_kinds.append(ImageKind.BACKGROUND)
+        if ImageKind.THUMBNAIL in kinds and (need_long_th or need_reel_th):
+            loop_kinds.append(ImageKind.THUMBNAIL)
+
+        existing_reel_bg = (
+            existing.get(
+                self._album_image_job_key(
+                    profile_id, ImageKind.BACKGROUND, channel_role, reel_resolution
+                )
+            )
+            if reel_resolution
+            else None
+        )
+        existing_reel_th = (
+            existing.get(
+                self._album_image_job_key(
+                    profile_id, ImageKind.THUMBNAIL, channel_role, reel_resolution
+                )
+            )
+            if reel_resolution
+            else None
+        )
+        reel_background_job_id: UUID | None = (
+            existing_reel_bg.id if existing_reel_bg is not None else None
+        )
 
         jobs: list[ImageJob] = []
         background_job_id: UUID | None = None
         background_style: Any | None = None
         background_for_reel: ImageJob | None = None
+        thumbnail_for_reel: ImageJob | None = None
         routed_bg_provider = await self._routed_image_provider("background_image")
         routed_thumb_provider = await self._routed_image_provider("thumbnail_image")
-        for kind in kinds:
+        for kind in loop_kinds:
             slot_key = self._album_image_job_key(
                 profile_id, kind, channel_role, base_resolution
             )
@@ -6751,6 +6927,8 @@ class BatchService:
                         background_style = await self._image_prompt_library.get_style(
                             existing_job.prompt_style_id
                         )
+                elif thumbnail_for_reel is None:
+                    thumbnail_for_reel = existing_job
                 continue
 
             style = None
@@ -6888,19 +7066,26 @@ class BatchService:
                 )
 
                 if thumbnail_lockup is not None:
-                    prompt = enrich_thumbnail_text_lockup(prompt, thumbnail_lockup)
+                    prompt = enrich_thumbnail_text_lockup(
+                        prompt, thumbnail_lockup, resolution=base_resolution
+                    )
                 elif style is not None and is_admin_prompt_source(settings, kind):
                     # Legacy admin-library thumbnail prompt: force the supplied
                     # background to remain the exact base image.
-                    prompt = enrich_thumbnail_reference_prompt(prompt)
+                    prompt = enrich_thumbnail_reference_prompt(
+                        prompt, resolution=base_resolution
+                    )
                 else:
-                    prompt = enrich_thumbnail_background_text_prompt(prompt, thumbnail_text)
+                    prompt = enrich_thumbnail_background_text_prompt(
+                        prompt, thumbnail_text, resolution=base_resolution
+                    )
             elif thumbnail_mode == "composite":
                 from platform_api.services.image_source_mode import is_prompt_only_source
 
                 prompt = enrich_thumbnail_prompt(
                     prompt,
                     prompt_only=is_prompt_only_source(settings, ImageKind.THUMBNAIL),
+                    resolution=base_resolution,
                 )
             prompt = self._validate_image_prompt(prompt, kind)
 
@@ -6931,54 +7116,97 @@ class BatchService:
                 status=TaskStatus.PENDING,
                 attempt_count=0,
             )
-            jobs.append(job)
             if kind == ImageKind.BACKGROUND:
                 background_job_id = job.id
                 background_for_reel = job
+                if need_long_bg:
+                    jobs.append(job)
+            else:
+                thumbnail_for_reel = job
+                if need_long_th:
+                    jobs.append(job)
 
         # Reel (9:16) background: same prompt, provider, style and reference as
         # the 16:9 background, generated into a separate portrait image job.
-        if (
-            getattr(batch, "auto_reel_after_video", False)
-            and ImageKind.BACKGROUND in kinds
-            and background_for_reel is not None
-        ):
-            reel_resolution = self._reel_background_resolution(base_resolution)
-            if reel_resolution:
-                reel_key = self._album_image_job_key(
-                    profile_id,
-                    ImageKind.BACKGROUND,
-                    channel_role,
-                    reel_resolution,
+        if need_reel_bg and reel_resolution and background_for_reel is not None:
+            if existing_reel_bg is None:
+                source_bg = background_for_reel
+                source_style = getattr(source_bg, "style_strength", None)
+                if source_style is None:
+                    source_style = image_config.get("style_strength", 0.6)
+                reel_bg_job = ImageJob(
+                    id=uuid4(),
+                    song_id=getattr(source_bg, "song_id", None) or song.id,
+                    user_id=batch.user_id,
+                    batch_id=batch.id,
+                    profile_id=profile_id,
+                    kind=ImageKind.BACKGROUND,
+                    channel_role=channel_role,
+                    prompt=getattr(source_bg, "prompt", None),
+                    provider=getattr(source_bg, "provider", None),
+                    resolution=reel_resolution,
+                    style_strength=float(source_style),
+                    input_image_path=getattr(source_bg, "input_image_path", None),
+                    style_reference_path=getattr(source_bg, "style_reference_path", None),
+                    source_job_id=None,
+                    prompt_style_id=getattr(source_bg, "prompt_style_id", None),
+                    source_mode=getattr(source_bg, "source_mode", None),
+                    thumbnail_mode=None,
+                    status=TaskStatus.PENDING,
+                    attempt_count=0,
                 )
-                if existing.get(reel_key) is None:
-                    source_bg = background_for_reel
-                    source_style = getattr(source_bg, "style_strength", None)
-                    if source_style is None:
-                        source_style = image_config.get("style_strength", 0.6)
-                    jobs.append(
-                        ImageJob(
-                            id=uuid4(),
-                            song_id=getattr(source_bg, "song_id", None) or song.id,
-                            user_id=batch.user_id,
-                            batch_id=batch.id,
-                            profile_id=profile_id,
-                            kind=ImageKind.BACKGROUND,
-                            channel_role=channel_role,
-                            prompt=getattr(source_bg, "prompt", None),
-                            provider=getattr(source_bg, "provider", None),
-                            resolution=reel_resolution,
-                            style_strength=float(source_style),
-                            input_image_path=getattr(source_bg, "input_image_path", None),
-                            style_reference_path=getattr(source_bg, "style_reference_path", None),
-                            source_job_id=None,
-                            prompt_style_id=getattr(source_bg, "prompt_style_id", None),
-                            source_mode=getattr(source_bg, "source_mode", None),
-                            thumbnail_mode=None,
-                            status=TaskStatus.PENDING,
-                            attempt_count=0,
-                        )
-                    )
+                jobs.append(reel_bg_job)
+                reel_background_job_id = reel_bg_job.id
+
+        # Reel (9:16) thumbnail: same prompt/style/text as the long thumbnail,
+        # composed from the portrait background and fitted for 9:16 typography.
+        if (
+            need_reel_th
+            and reel_resolution
+            and existing_reel_th is None
+            and reel_background_job_id is not None
+            and thumbnail_for_reel is not None
+        ):
+            from platform_api.services.thumbnail_composite import (
+                thumbnail_prompt_for_resolution,
+            )
+
+            reel_prompt = thumbnail_prompt_for_resolution(
+                str(thumbnail_for_reel.prompt or ""), reel_resolution
+            )
+            reel_prompt = self._validate_image_prompt(reel_prompt, ImageKind.THUMBNAIL)
+            jobs.append(
+                ImageJob(
+                    id=uuid4(),
+                    song_id=thumbnail_for_reel.song_id or song.id,
+                    user_id=batch.user_id,
+                    batch_id=batch.id,
+                    profile_id=profile_id,
+                    kind=ImageKind.THUMBNAIL,
+                    channel_role=channel_role,
+                    prompt=reel_prompt or None,
+                    provider=thumbnail_for_reel.provider or routed_thumb_provider,
+                    resolution=reel_resolution,
+                    style_strength=float(
+                        thumbnail_for_reel.style_strength
+                        if thumbnail_for_reel.style_strength is not None
+                        else image_config.get("style_strength", 0.6)
+                    ),
+                    input_image_path=(
+                        None
+                        if reel_background_job_id is not None
+                        else thumbnail_for_reel.input_image_path
+                    ),
+                    style_reference_path=thumbnail_for_reel.style_reference_path,
+                    source_job_id=reel_background_job_id,
+                    prompt_style_id=thumbnail_for_reel.prompt_style_id,
+                    source_mode=thumbnail_for_reel.source_mode
+                    or normalize_image_kind_source_mode(settings, ImageKind.THUMBNAIL),
+                    thumbnail_mode=thumbnail_for_reel.thumbnail_mode or thumbnail_mode,
+                    status=TaskStatus.PENDING,
+                    attempt_count=0,
+                )
+            )
 
         return jobs
 

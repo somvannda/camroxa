@@ -15,6 +15,7 @@ import {
   type PreferencesDraft,
 } from "./settings-types";
 import {
+  CheckboxInput,
   ErrorBanner,
   InlineWarning,
   KeyValueRow,
@@ -303,6 +304,66 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
         <Note>
           The app picks the most interesting part of the song for the reel. Choose Full song to
           render the entire track without trimming.
+        </Note>
+      </Section>
+
+      <Section
+        title="Images per video format"
+        description="Choose which images are generated when Image is enabled for a run."
+        data-testid="settings-preferences-image-formats"
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="rounded-control border border-border bg-surface-1 p-3">
+            <p className="text-meta font-medium text-text-primary">Long video (16:9)</p>
+            <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+              <CheckboxInput
+                id="settings-preferences-long-background"
+                label="Background"
+                checked={draft.imageLongBackground}
+                disabled={busy}
+                onChange={(event) =>
+                  ws.updatePreferences({ imageLongBackground: event.target.checked })
+                }
+              />
+              <CheckboxInput
+                id="settings-preferences-long-thumbnail"
+                label="Thumbnail"
+                checked={draft.imageLongThumbnail}
+                disabled={busy}
+                onChange={(event) =>
+                  ws.updatePreferences({ imageLongThumbnail: event.target.checked })
+                }
+              />
+            </div>
+          </div>
+          <div className="rounded-control border border-border bg-surface-1 p-3">
+            <p className="text-meta font-medium text-text-primary">Short / Reel (9:16)</p>
+            <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+              <CheckboxInput
+                id="settings-preferences-reel-background"
+                label="Background"
+                checked={draft.imageReelBackground}
+                disabled={busy}
+                onChange={(event) =>
+                  ws.updatePreferences({ imageReelBackground: event.target.checked })
+                }
+              />
+              <CheckboxInput
+                id="settings-preferences-reel-thumbnail"
+                label="Thumbnail"
+                checked={draft.imageReelThumbnail}
+                disabled={busy}
+                onChange={(event) =>
+                  ws.updatePreferences({ imageReelThumbnail: event.target.checked })
+                }
+              />
+            </div>
+          </div>
+        </div>
+        <Note>
+          When any of these boxes is checked, that image is generated for the matching video
+          format. Reel thumbnails share the same design and thumbnail text as long thumbnails,
+          fitted to 9:16. A background is generated when a thumbnail needs it.
         </Note>
       </Section>
 

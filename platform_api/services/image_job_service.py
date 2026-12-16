@@ -17,6 +17,7 @@ from platform_api.services.thumbnail_composite import (
     compose_thumbnail_onto_background,
     enrich_thumbnail_prompt,
     normalize_thumbnail_reference_mode,
+    thumbnail_prompt_for_resolution,
     to_cover_png_bytes,
 )
 from platform_api.services.image_source_mode import (
@@ -759,7 +760,9 @@ class ImageJobService:
                             job=job,
                             settings=settings,
                             prompt=enrich_thumbnail_prompt(
-                                prompt, prompt_only=thumb_prompt_only
+                                prompt,
+                                prompt_only=thumb_prompt_only,
+                                resolution=str(job.resolution or "1920x1080"),
                             ),
                             resolved_provider=resolved_provider,
                             model_id=model_id,
@@ -859,12 +862,9 @@ class ImageJobService:
                     from platform_api.dependencies import get_db_pool
                     from platform_api.services.streaming_upload_service import StreamingUploadService
 
-                    # The portrait 9:16 background is only for reels; keep the
-                    # album/streaming cover on the 16:9 background or thumbnail.
-                    if not (
-                        getattr(job, "kind", None) == ImageKind.BACKGROUND
-                        and _is_portrait_resolution(getattr(job, "resolution", None))
-                    ):
+                    # Portrait 9:16 backgrounds and thumbnails are only for reels;
+                    # keep the album/streaming cover on the 16:9 output.
+                    if not _is_portrait_resolution(getattr(job, "resolution", None)):
                         upload_service = StreamingUploadService(get_db_pool())
                         asyncio.create_task(
                             upload_service.maybe_upload_cover_after_image_job(
@@ -1177,6 +1177,7 @@ class ImageJobService:
             )
 
         resolution = str(job.resolution or "1920x1080")
+        prompt = thumbnail_prompt_for_resolution(prompt, resolution)
         style_strength = max(0.1, min(0.4, float(job.style_strength or 0.6)))
         outcome = await self._generation_service.submit_image_outcome(
             str(user_id),
@@ -1239,6 +1240,7 @@ class ImageJobService:
                 )
 
         resolution = str(job.resolution or "1920x1080")
+        prompt = thumbnail_prompt_for_resolution(prompt, resolution)
         style_strength = float(job.style_strength or 0.6)
         # Prompt-only: black canvas overlay input (no style corner-box).
         overlay_input = build_thumbnail_overlay_input_png(

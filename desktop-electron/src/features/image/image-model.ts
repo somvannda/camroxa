@@ -10,6 +10,8 @@ export const IMAGE_PROMPT_MAX_CHARS = 20_000;
 
 export type StatusTone = "success" | "warning" | "danger" | "neutral";
 
+export type ImageAspect = "long" | "reel";
+
 export interface QueueRow {
   key: string;
   batchId: string;
@@ -23,6 +25,11 @@ export interface QueueRow {
   thJob: ImageJobListItem | null;
   bgJobs: ImageJobListItem[];
   thJobs: ImageJobListItem[];
+  /** Preferred job per output aspect (landscape 16:9 vs portrait 9:16). */
+  longBgJob: ImageJobListItem | null;
+  longThJob: ImageJobListItem | null;
+  reelBgJob: ImageJobListItem | null;
+  reelThJob: ImageJobListItem | null;
 }
 
 export interface QueueSummary {
@@ -48,6 +55,12 @@ function statusRank(status: string | null | undefined): number {
 
 function jobSortKey(job: ImageJobListItem): [number, string] {
   return [statusRank(job.status), String(job.updated_at || job.created_at || "")];
+}
+
+export function jobAspect(job: ImageJobListItem | null | undefined): ImageAspect {
+  const match = /^(\d+)x(\d+)$/i.exec(String(job?.resolution ?? "").trim());
+  if (match && Number(match[2]) > Number(match[1])) return "reel";
+  return "long";
 }
 
 export function pickPreferredJob(
@@ -224,15 +237,30 @@ export function buildQueueRows(
       thJob: null,
       bgJobs: [],
       thJobs: [],
+      longBgJob: null,
+      longThJob: null,
+      reelBgJob: null,
+      reelThJob: null,
     };
 
     if (!existing.songId && job.song_id) existing.songId = job.song_id;
+    const aspect = jobAspect(job);
     if (job.kind === "background") {
       existing.bgJobs.push(job);
       existing.bgJob = pickPreferredJob(existing.bgJob, job);
+      if (aspect === "reel") {
+        existing.reelBgJob = pickPreferredJob(existing.reelBgJob, job);
+      } else {
+        existing.longBgJob = pickPreferredJob(existing.longBgJob, job);
+      }
     } else if (job.kind === "thumbnail") {
       existing.thJobs.push(job);
       existing.thJob = pickPreferredJob(existing.thJob, job);
+      if (aspect === "reel") {
+        existing.reelThJob = pickPreferredJob(existing.reelThJob, job);
+      } else {
+        existing.longThJob = pickPreferredJob(existing.longThJob, job);
+      }
     }
     rows.set(key, existing);
   }
@@ -346,10 +374,12 @@ export interface PreviewCandidate {
 export function previewCandidates(
   row: QueueRow | null,
   kind: "background" | "thumbnail",
+  aspect?: ImageAspect,
 ): PreviewCandidate[] {
   if (!row) return [];
   const jobs = kind === "background" ? row.bgJobs : row.thJobs;
   return jobs
+    .filter((job) => !aspect || jobAspect(job) === aspect)
     .map((job) => ({ jobId: job.id, path: job.output_image_path ?? "" }))
     .filter((candidate) => candidate.path.length > 0);
 }

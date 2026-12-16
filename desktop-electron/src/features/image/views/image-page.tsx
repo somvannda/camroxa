@@ -30,7 +30,7 @@ import {
   summarizeQueue,
   todayYmd,
 } from "../image-model";
-import type { StatusTone, QueueRow } from "../image-model";
+import type { ImageAspect, StatusTone, QueueRow } from "../image-model";
 import { ImagePreviewCard, useImagePreview } from "../image-preview";
 import type { ImageJobListItem } from "../image-types";
 import { useImageWorkspace } from "../use-image-workspace";
@@ -181,6 +181,7 @@ export function ImagePage() {
   const [fromDate, setFromDate] = useState(() => todayYmd());
   const [toDate, setToDate] = useState(() => todayYmd());
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [previewAspect, setPreviewAspect] = useState<ImageAspect>("long");
   const [statusLabel, setStatusLabel] = useState("Ready");
   const [banner, setBanner] = useState<Banner | null>(null);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
@@ -360,23 +361,37 @@ export function ImagePage() {
 
   const selectedRow = rows.find((row) => row.key === selectedKey) ?? null;
 
+  useEffect(() => {
+    if (!selectedRow) return;
+    const hasLong = Boolean(selectedRow.longBgJob || selectedRow.longThJob);
+    const hasReel = Boolean(selectedRow.reelBgJob || selectedRow.reelThJob);
+    setPreviewAspect(!hasLong && hasReel ? "reel" : "long");
+    // Switch the default tab only when the selected row changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRow?.key]);
+
+  const activeBackgroundJob =
+    previewAspect === "reel" ? selectedRow?.reelBgJob ?? null : selectedRow?.longBgJob ?? null;
+  const activeThumbnailJob =
+    previewAspect === "reel" ? selectedRow?.reelThJob ?? null : selectedRow?.longThJob ?? null;
+
   const previewSignature = useMemo(() => {
     if (!selectedRow) return "";
     const jobs = [...selectedRow.bgJobs, ...selectedRow.thJobs];
     return `${selectedRow.key}|${jobs.map((job) => `${job.id}:${job.updated_at}`).join(",")}`;
   }, [selectedRow]);
   const backgroundCandidates = useMemo(
-    () => previewCandidates(selectedRow, "background"),
-    [selectedRow],
+    () => previewCandidates(selectedRow, "background", previewAspect),
+    [selectedRow, previewAspect],
   );
   const thumbnailCandidates = useMemo(
-    () => previewCandidates(selectedRow, "thumbnail"),
-    [selectedRow],
+    () => previewCandidates(selectedRow, "thumbnail", previewAspect),
+    [selectedRow, previewAspect],
   );
   const backgroundPreview = useImagePreview(backgroundCandidates, previewSignature);
   const thumbnailPreview = useImagePreview(thumbnailCandidates, previewSignature);
-  const backgroundPath = selectedRow?.bgJob?.output_image_path ?? null;
-  const thumbnailPath = selectedRow?.thJob?.output_image_path ?? null;
+  const backgroundPath = activeBackgroundJob?.output_image_path ?? null;
+  const thumbnailPath = activeThumbnailJob?.output_image_path ?? null;
 
   const footer = useMemo(() => splitFooterDetail(buildFooterDetail(selectedRow)), [selectedRow]);
   const initialLoading = query.isLoading && !data;
@@ -937,6 +952,41 @@ export function ImagePage() {
             </div>
 
             <div className="space-y-4">
+              <div
+                className="grid grid-cols-2 gap-1 rounded-control border border-border bg-surface-2 p-1"
+                role="tablist"
+                aria-label="Image preview format"
+                data-testid="image-preview-tabs"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={previewAspect === "long"}
+                  data-testid="image-preview-tab-long"
+                  className={`rounded-[5px] px-2 py-1.5 text-meta font-medium ${
+                    previewAspect === "long"
+                      ? "bg-surface-1 text-text-primary shadow-sm"
+                      : "text-text-muted hover:text-text-primary"
+                  }`}
+                  onClick={() => setPreviewAspect("long")}
+                >
+                  Long · 16:9
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={previewAspect === "reel"}
+                  data-testid="image-preview-tab-reel"
+                  className={`rounded-[5px] px-2 py-1.5 text-meta font-medium ${
+                    previewAspect === "reel"
+                      ? "bg-surface-1 text-text-primary shadow-sm"
+                      : "text-text-muted hover:text-text-primary"
+                  }`}
+                  onClick={() => setPreviewAspect("reel")}
+                >
+                  Reel · 9:16
+                </button>
+              </div>
               <ImagePreviewCard
                 title="Background Preview"
                 subtitle={basenameOrDash(backgroundPath)}

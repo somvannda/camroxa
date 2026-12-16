@@ -29,6 +29,45 @@ def test_enrich_thumbnail_background_text_includes_exact_text() -> None:
     assert "Bold red type" in prompt
 
 
+def test_portrait_thumbnail_prompts_fit_nine_by_sixteen() -> None:
+    from platform_api.services.thumbnail_composite import (
+        thumbnail_prompt_for_resolution,
+    )
+
+    landscape = enrich_thumbnail_background_text_prompt("Bold red type", "Night Drive")
+    portrait = enrich_thumbnail_background_text_prompt(
+        "Bold red type", "Night Drive", resolution="1080x1920"
+    )
+    assert "38–42% of the frame width" in landscape
+    assert "72–80% of the frame width" in portrait
+    assert "38–42% of the frame width" not in portrait
+    assert thumbnail_prompt_for_resolution(landscape, "1080x1920") == portrait
+    assert thumbnail_prompt_for_resolution(portrait, "1920x1080") == landscape
+
+    landscape_composite = enrich_thumbnail_prompt("Bold track list")
+    portrait_composite = enrich_thumbnail_prompt(
+        "Bold track list", resolution="1080x1920"
+    )
+    assert "Text size rules (16:9)" in landscape_composite
+    assert "Text size rules (9:16)" in portrait_composite
+    assert "72–80% of the frame width" in portrait_composite
+
+
+def test_compose_thumbnail_onto_portrait_background(tmp_path) -> None:
+    background = tmp_path / "bg9.png"
+    Image.new("RGB", (1080, 1920), (20, 40, 120)).save(background)
+    overlay = Image.new("RGBA", (1080, 1920), (255, 220, 40, 255))
+    overlay_buffer = BytesIO()
+    overlay.save(overlay_buffer, format="PNG")
+    result = compose_thumbnail_onto_background(
+        background_path=str(background),
+        overlay_png_bytes=overlay_buffer.getvalue(),
+        resolution="1080x1920",
+        style_strength=0.8,
+    )
+    assert Image.open(BytesIO(result)).size == (1080, 1920)
+
+
 def test_enrich_prompts_add_expected_instructions() -> None:
     background = enrich_background_prompt("Dark city skyline")
     thumbnail = enrich_thumbnail_prompt("Bold track list")

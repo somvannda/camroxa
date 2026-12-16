@@ -18,6 +18,10 @@ export interface MusicSettings {
   autoMergeAfterVideo: boolean;
   autoReelAfterVideo: boolean;
   autoUploadYouTube: boolean;
+  imageLongBackground: boolean;
+  imageLongThumbnail: boolean;
+  imageReelBackground: boolean;
+  imageReelThumbnail: boolean;
   polishStrength: number;
   shuffleStructure: boolean;
   shuffleMood: boolean;
@@ -54,6 +58,10 @@ export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   autoMergeAfterVideo: false,
   autoReelAfterVideo: false,
   autoUploadYouTube: false,
+  imageLongBackground: true,
+  imageLongThumbnail: true,
+  imageReelBackground: true,
+  imageReelThumbnail: false,
   polishStrength: 85,
   shuffleStructure: false,
   shuffleMood: false,
@@ -189,6 +197,26 @@ export function buildMusicSettings(settings: SettingsRecord | null | undefined):
       "autoUploadYouTube",
       DEFAULT_MUSIC_SETTINGS.autoUploadYouTube,
     ),
+    imageLongBackground: readBoolean(
+      raw,
+      "imageLongBackground",
+      DEFAULT_MUSIC_SETTINGS.imageLongBackground,
+    ),
+    imageLongThumbnail: readBoolean(
+      raw,
+      "imageLongThumbnail",
+      DEFAULT_MUSIC_SETTINGS.imageLongThumbnail,
+    ),
+    imageReelBackground: readBoolean(
+      raw,
+      "imageReelBackground",
+      DEFAULT_MUSIC_SETTINGS.imageReelBackground,
+    ),
+    imageReelThumbnail: readBoolean(
+      raw,
+      "imageReelThumbnail",
+      DEFAULT_MUSIC_SETTINGS.imageReelThumbnail,
+    ),
     polishStrength: clamp(
       readNumber(raw, "lyricsPolishStrength", DEFAULT_MUSIC_SETTINGS.polishStrength),
       0,
@@ -230,6 +258,8 @@ export function musicSettingsPatch(settings: MusicSettings): Record<string, unkn
     autoMergeAfterVideo: settings.autoMergeAfterVideo,
     autoReelAfterVideo: settings.autoReelAfterVideo,
     autoUploadYouTube: settings.autoUploadYouTube,
+    // Image-format preferences are owned by Settings -> Preferences and only
+    // read here for the credit estimate; do not overwrite them from Music.
     skipExistingBatches: settings.skipExistingBatches,
     lyricsPolishStrength: settings.polishStrength,
     primaryProfileIds: settings.primaryProfileIds,

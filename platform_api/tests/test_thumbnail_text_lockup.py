@@ -36,3 +36,15 @@ def test_lockup_without_subtitle_or_subline() -> None:
     assert "Subtitle:" not in prompt
     assert "Subline:" not in prompt
     assert "bottom center" in prompt
+
+
+def test_lockup_portrait_fit_rule() -> None:
+    prompt = enrich_thumbnail_text_lockup(
+        "Art direction.",
+        ThumbnailTextLockup(title="BASS", subtitle="CAR MUSIC", placement="top_center"),
+        resolution="1080x1920",
+    )
+
+    assert "Fit rule (9:16)" in prompt
+    assert "82% of the frame width" in prompt
+    assert "Fit rule (16:9)" not in prompt
