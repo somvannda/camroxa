@@ -90,6 +90,25 @@ describe("music credit parity", () => {
     expect(breakdown?.total).toBe(12);
   });
 
+  it("adds one 9:16 background job per background-capable channel when Auto-Reel is on", () => {
+    const reel = planCostBreakdown(
+      input({ autoGenImage: true, autoReel: true }),
+    );
+    // Existing estimator counts 16 album images for 4 songs / 2 channels; the
+    // reel branch adds one portrait background per channel (2 more).
+    expect(reel?.imageTotalJobs).toBe(18);
+    expect(reel?.imageTotal).toBe(90);
+
+    const thumbOnlySecondary = planCostBreakdown(
+      input({
+        autoGenImage: true,
+        autoReel: true,
+        secondary: [profile("alt", "Secondary", "thumb_only")],
+      }),
+    );
+    expect(thumbOnlySecondary?.imageTotalJobs).toBe(13);
+  });
+
   it("counts one image job for bg_only and thumb_only channels", () => {
     expect(profileImageJobCount(profile("a", "A", "bg_only"))).toBe(1);
     expect(profileImageJobCount(profile("b", "B", "thumb_only"))).toBe(1);

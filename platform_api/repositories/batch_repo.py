@@ -70,6 +70,7 @@ class BatchRepository:
                 or "planned_to_date" in message
                 or "auto_gen_image" in message
                 or "auto_gsuno" in message
+                or "auto_reel_after_video" in message
                 or "use_original_custom_mode" in message
             )
         )
@@ -100,9 +101,10 @@ class BatchRepository:
                 INSERT INTO batches
                     (id, user_id, ok_profile_id, alt_profile_id, song_count,
                      language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
+                     auto_reel_after_video,
                      planned_from_date, planned_to_date, ok_run_dir, alt_run_dir, structure_mode,
                      auto_upload_youtube, use_original_custom_mode, created_at, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW())
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW(), NOW())
                 """,
                 batch.id,
                 batch.user_id,
@@ -116,6 +118,7 @@ class BatchRepository:
                 batch.status,
                 batch.auto_gen_image,
                 batch.auto_gsuno,
+                bool(getattr(batch, "auto_reel_after_video", False)),
                 batch.planned_from_date,
                 batch.planned_to_date,
                 batch.ok_run_dir,
@@ -221,6 +224,7 @@ class BatchRepository:
                 """
                 SELECT id, user_id, ok_profile_id, alt_profile_id, song_count,
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
+                       auto_reel_after_video,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
                        use_original_custom_mode, created_at, updated_at
@@ -283,6 +287,7 @@ class BatchRepository:
                 """
                 SELECT id, user_id, ok_profile_id, alt_profile_id, song_count,
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
+                       auto_reel_after_video,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
                        use_original_custom_mode, created_at, updated_at
@@ -373,6 +378,7 @@ class BatchRepository:
                 """
                 SELECT id, user_id, ok_profile_id, alt_profile_id, song_count,
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
+                       auto_reel_after_video,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
                        use_original_custom_mode, created_at, updated_at
@@ -434,6 +440,7 @@ class BatchRepository:
                 """
                 SELECT id, user_id, ok_profile_id, alt_profile_id, song_count,
                        language, secondary_language, creativity_level, pairing_mode, status, auto_gen_image, auto_gsuno,
+                       auto_reel_after_video,
                        planned_from_date, planned_to_date,
                        ok_run_dir, alt_run_dir, ok_album, alt_album, structure_mode,
                        use_original_custom_mode, created_at, updated_at
@@ -1762,6 +1769,7 @@ class BatchRepository:
                             profile_id=job.profile_id,
                             kind=ImageKind.BACKGROUND,
                             channel_role=job.channel_role,
+                            resolution=job.resolution,
                         )
                         if existing_bg is not None:
                             background_id_remap[job.source_job_id] = existing_bg.id
@@ -1782,6 +1790,7 @@ class BatchRepository:
                     profile_id=job.profile_id,
                     kind=ImageKind.BACKGROUND,
                     channel_role=job.channel_role,
+                    resolution=job.resolution,
                 )
                 if existing_bg is not None:
                     background_id_remap[job.id] = existing_bg.id
@@ -1811,14 +1820,24 @@ class BatchRepository:
         profile_id: UUID,
         kind: ImageKind | str,
         channel_role: ChannelRole | str,
+        resolution: str | None = None,
     ) -> ImageJob | None:
-        """Return the image job for one album slot, if present."""
+        """Return the image job for one album image slot, if present.
+
+        ``resolution`` distinguishes a landscape 16:9 background from its
+        portrait 9:16 reel companion for the same album/channel.
+        """
         kind_value = kind.value if isinstance(kind, ImageKind) else str(kind)
         role_value = (
             channel_role.value if isinstance(channel_role, ChannelRole) else str(channel_role)
         )
+        resolution_value = str(resolution or "").strip()
+        resolution_clause = "AND resolution = $5" if resolution_value else ""
+        args: list[Any] = [batch_id, profile_id, kind_value, role_value]
+        if resolution_value:
+            args.append(resolution_value)
         row = await self._pool.fetchrow(
-            """
+            f"""
             SELECT id, song_id, user_id, batch_id, profile_id, kind,
                    channel_role, prompt, provider, resolution, style_strength,
                    input_image_path, style_reference_path, source_job_id,
@@ -1830,13 +1849,11 @@ class BatchRepository:
               AND profile_id = $2
               AND kind = $3
               AND channel_role = $4
+              {resolution_clause}
             ORDER BY created_at ASC
             LIMIT 1
             """,
-            batch_id,
-            profile_id,
-            kind_value,
-            role_value,
+            *args,
         )
         return self._row_to_image_job(row) if row is not None else None
 
@@ -2486,6 +2503,9 @@ class BatchRepository:
             status=row["status"],
             auto_gen_image=bool(BatchRepository._row_value(row, "auto_gen_image", False)),
             auto_gsuno=bool(BatchRepository._row_value(row, "auto_gsuno", False)),
+            auto_reel_after_video=bool(
+                BatchRepository._row_value(row, "auto_reel_after_video", False)
+            ),
             planned_from_date=BatchRepository._row_value(row, "planned_from_date"),
             planned_to_date=BatchRepository._row_value(row, "planned_to_date"),
             ok_run_dir=row["ok_run_dir"],
