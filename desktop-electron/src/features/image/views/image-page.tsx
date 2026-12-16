@@ -613,12 +613,10 @@ export function ImagePage() {
 
       const job = isBackground ? selectedRow?.bgJob : selectedRow?.thJob;
       if (selectedRow && job) {
-        const targetJobs = isBackground ? selectedRow.bgJobs : selectedRow.thJobs;
-        const jobIds = (targetJobs.length > 0 ? targetJobs : [job]).map((item) => item.id);
         await apiRequest({
           method: "POST",
           path: "/image-jobs/retry",
-          body: { job_ids: jobIds, batch_id: selectedRow.batchId, force: true },
+          body: { job_ids: [job.id], batch_id: selectedRow.batchId, force: true },
         });
         toast(`Regenerating ${label.toLowerCase()} for ${selectedRow.albumLabel}.`, "success");
       } else {
@@ -1051,11 +1049,11 @@ export function ImagePage() {
               type="button"
               role="menuitem"
               className="block w-full px-3 py-1.5 text-left text-meta text-text-primary hover:bg-surface-hover disabled:opacity-40"
-              disabled={rowMenu.row.bgJobs.length === 0}
+              disabled={!rowMenu.row.bgJob}
               onClick={() =>
                 void runJobAction(
                   rowMenu.row,
-                  rowMenu.row.bgJobs.map((job) => job.id),
+                  rowMenu.row.bgJob ? [rowMenu.row.bgJob.id] : [],
                   false,
                   "Background",
                 )
@@ -1067,11 +1065,11 @@ export function ImagePage() {
               type="button"
               role="menuitem"
               className="block w-full px-3 py-1.5 text-left text-meta text-text-primary hover:bg-surface-hover disabled:opacity-40"
-              disabled={rowMenu.row.thJobs.length === 0}
+              disabled={!rowMenu.row.thJob}
               onClick={() =>
                 void runJobAction(
                   rowMenu.row,
-                  rowMenu.row.thJobs.map((job) => job.id),
+                  rowMenu.row.thJob ? [rowMenu.row.thJob.id] : [],
                   false,
                   "Thumbnail",
                 )
@@ -1133,11 +1131,11 @@ export function ImagePage() {
               type="button"
               role="menuitem"
               className="block w-full px-3 py-1.5 text-left text-meta text-text-primary hover:bg-surface-hover disabled:opacity-40"
-              disabled={rowMenu.row.bgJobs.length === 0}
+              disabled={!rowMenu.row.bgJob}
               onClick={() =>
                 void runJobAction(
                   rowMenu.row,
-                  rowMenu.row.bgJobs.map((job) => job.id),
+                  rowMenu.row.bgJob ? [rowMenu.row.bgJob.id] : [],
                   true,
                   "Background",
                 )
@@ -1149,11 +1147,11 @@ export function ImagePage() {
               type="button"
               role="menuitem"
               className="block w-full px-3 py-1.5 text-left text-meta text-text-primary hover:bg-surface-hover disabled:opacity-40"
-              disabled={rowMenu.row.thJobs.length === 0}
+              disabled={!rowMenu.row.thJob}
               onClick={() =>
                 void runJobAction(
                   rowMenu.row,
-                  rowMenu.row.thJobs.map((job) => job.id),
+                  rowMenu.row.thJob ? [rowMenu.row.thJob.id] : [],
                   true,
                   "Thumbnail",
                 )
@@ -1165,11 +1163,14 @@ export function ImagePage() {
               type="button"
               role="menuitem"
               className="block w-full px-3 py-1.5 text-left text-meta text-text-primary hover:bg-surface-hover disabled:opacity-40"
-              disabled={rowMenu.row.bgJobs.length === 0 && rowMenu.row.thJobs.length === 0}
+              disabled={!rowMenu.row.bgJob && !rowMenu.row.thJob}
               onClick={() =>
                 void runJobAction(
                   rowMenu.row,
-                  [...rowMenu.row.bgJobs, ...rowMenu.row.thJobs].map((job) => job.id),
+                  [
+                    ...(rowMenu.row.bgJob ? [rowMenu.row.bgJob.id] : []),
+                    ...(rowMenu.row.thJob ? [rowMenu.row.thJob.id] : []),
+                  ],
                   true,
                   "Background + thumbnail",
                 )
