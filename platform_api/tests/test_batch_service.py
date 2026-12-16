@@ -910,6 +910,61 @@ async def test_create_batch_includes_image_cost_when_auto_image_is_enabled(
 
 
 @pytest.mark.asyncio
+async def test_create_batch_persists_auto_reel_and_prices_portrait_background(
+    batch_repo: AsyncMock,
+    credit_service: AsyncMock,
+    pricing_service: AsyncMock,
+    generation_service: AsyncMock,
+    profile_repo: AsyncMock,
+    ai_routing_service: AsyncMock,
+    prompt_service: AsyncMock,
+    settings_service: AsyncMock,
+) -> None:
+    settings_service.get_merged_settings = AsyncMock(
+        return_value={"thumbnailReferenceMode": "composite"}
+    )
+    profile_repo.get_by_id = AsyncMock(
+        return_value=SimpleNamespace(image_config={"mode": "bg_thumb"})
+    )
+    profile_repo.get_by_id_for_user = AsyncMock(
+        return_value=SimpleNamespace(image_config={"mode": "bg_thumb"})
+    )
+    service = make_service(
+        batch_repo,
+        credit_service,
+        pricing_service,
+        generation_service,
+        profile_repo,
+        ai_routing_service,
+        prompt_service,
+        settings_service,
+    )
+    common = dict(
+        user_id="00000000-0000-0000-0000-000000000001",
+        ok_profile_id="00000000-0000-0000-0000-000000000002",
+        alt_profile_id="00000000-0000-0000-0000-000000000003",
+        auto_gen_image=True,
+        auto_gsuno=True,
+        auto_reel_after_video=True,
+        song_count=4,
+        from_date=date(2026, 6, 25),
+        to_date=date(2026, 6, 25),
+    )
+
+    # Base images (2 channels x 2 jobs x 5) + 2 reel portrait backgrounds x 5.
+    credit_service.get_balance = AsyncMock(return_value=84)
+    with pytest.raises(InsufficientCreditsError, match="Required: 85"):
+        await service.create_batch(**common)
+    batch_repo.create_batch.assert_not_awaited()
+
+    credit_service.get_balance = AsyncMock(return_value=1000)
+    created = await service.create_batch(**common)
+    assert created.auto_reel_after_video is True
+    saved_batch = batch_repo.create_batch.await_args.args[0]
+    assert saved_batch.auto_reel_after_video is True
+
+
+@pytest.mark.asyncio
 async def test_create_batch_skips_music_cost_when_auto_gsuno_is_disabled(
     batch_repo: AsyncMock,
     credit_service: AsyncMock,
@@ -1631,6 +1686,176 @@ async def test_create_image_jobs_for_song_applies_dual_prompts_and_reference_pat
     assert thumbnail_job.style_reference_path == str(th_sample)
     assert thumbnail_job.source_job_id == background_job.id
     assert thumbnail_job.input_image_path is None
+
+
+@pytest.mark.asyncio
+async def test_create_image_jobs_for_song_adds_same_prompt_portrait_background_for_reel(
+    tmp_path,
+    batch_repo: AsyncMock,
+    credit_service: AsyncMock,
+    pricing_service: AsyncMock,
+    generation_service: AsyncMock,
+    profile_repo: AsyncMock,
+    ai_routing_service: AsyncMock,
+    prompt_service: AsyncMock,
+    settings_service: AsyncMock,
+) -> None:
+    bg_sample = tmp_path / "bg-sample.png"
+    bg_sample.write_bytes(b"bg")
+    th_sample = tmp_path / "thumb-style.png"
+    th_sample.write_bytes(b"th")
+
+    profile_repo.get_by_id = AsyncMock(
+        return_value=SimpleNamespace(
+            image_config={
+                "mode": "bg_thumb",
+                "background_prompt": "Profile BG {title}",
+                "thumbnail_prompt": "Profile TH {album}",
+                "provider": "fal",
+                "resolution": "1920x1080",
+                "style_strength": 0.7,
+            }
+        )
+    )
+    settings_service.get_merged_settings = AsyncMock(
+        return_value={
+            "imageBackgroundPrompt": "Boss background direction",
+            "imageThumbnailPrompt": "Boss thumbnail direction",
+            "imageBgSamples": [str(bg_sample)],
+            "imageThumbSamples": [str(th_sample)],
+            "imageBgRandom": False,
+            "imageThumbRandom": False,
+            "thumbnailReferenceMode": "composite",
+        }
+    )
+    batch_repo.get_image_jobs_by_batch = AsyncMock(return_value=[])
+    batch_repo.create_image_jobs = AsyncMock(side_effect=lambda jobs: jobs)
+
+    service = make_service(
+        batch_repo,
+        credit_service,
+        pricing_service,
+        generation_service,
+        profile_repo,
+        ai_routing_service,
+        prompt_service,
+        settings_service,
+    )
+
+    class _FakeRotation:
+        async def pick_sample_path(self, *, settings, kind, exclude=None):
+            return str(bg_sample) if kind == ImageKind.BACKGROUND else str(th_sample)
+
+    service._image_sample_rotation = _FakeRotation()
+
+    song = Song(
+        id=uuid4(),
+        batch_id=uuid4(),
+        batch_index=0,
+        user_id=UUID("00000000-0000-0000-0000-000000000001"),
+        title="Storm Run",
+        album="Night Shift",
+        lyrics="lyrics",
+    )
+    batch = Batch(
+        id=uuid4(),
+        user_id=UUID("00000000-0000-0000-0000-000000000001"),
+        ok_profile_id=UUID("00000000-0000-0000-0000-000000000002"),
+        alt_profile_id=None,
+        auto_gen_image=True,
+        auto_reel_after_video=True,
+    )
+
+    jobs = await service.create_image_jobs_for_song(song, batch)
+
+    # Landscape background + portrait 9:16 reel background + thumbnail.
+    assert len(jobs) == 3
+    backgrounds = [job for job in jobs if job.kind == ImageKind.BACKGROUND]
+    assert len(backgrounds) == 2
+    landscape = next(job for job in backgrounds if job.resolution == "1920x1080")
+    portrait = next(job for job in backgrounds if job.resolution == "1080x1920")
+    assert landscape.id != portrait.id
+    assert portrait.channel_role == landscape.channel_role == ChannelRole.OK
+    assert portrait.prompt == landscape.prompt
+    assert portrait.provider == landscape.provider
+    assert portrait.style_strength == landscape.style_strength
+    assert portrait.input_image_path == landscape.input_image_path == str(bg_sample)
+    assert portrait.prompt_style_id == landscape.prompt_style_id
+    assert portrait.source_mode == landscape.source_mode
+    assert portrait.source_job_id is None
+    assert portrait.status == TaskStatus.PENDING
+    thumbnail = next(job for job in jobs if job.kind == ImageKind.THUMBNAIL)
+    assert thumbnail.source_job_id == landscape.id
+    assert thumbnail.resolution == "1920x1080"
+
+    # Re-checking the same batch sees both background orientations and does
+    # not create duplicate portrait jobs.
+    batch_repo.get_image_jobs_by_batch = AsyncMock(return_value=list(jobs))
+    batch_repo.create_image_jobs = AsyncMock(side_effect=lambda items: items)
+    again = await service.create_image_jobs_for_song(song, batch)
+    assert again == []
+    batch_repo.create_image_jobs.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_image_jobs_for_song_skips_reel_background_for_thumb_only(
+    batch_repo: AsyncMock,
+    credit_service: AsyncMock,
+    pricing_service: AsyncMock,
+    generation_service: AsyncMock,
+    profile_repo: AsyncMock,
+    ai_routing_service: AsyncMock,
+    prompt_service: AsyncMock,
+    settings_service: AsyncMock,
+) -> None:
+    profile_repo.get_by_id = AsyncMock(
+        return_value=SimpleNamespace(
+            image_config={
+                "mode": "thumb_only",
+                "thumbnail_prompt": "Profile TH {album}",
+                "resolution": "1920x1080",
+                "style_strength": 0.7,
+            }
+        )
+    )
+    settings_service.get_merged_settings = AsyncMock(
+        return_value={
+            "imageThumbnailPrompt": "Boss thumbnail direction",
+            "imageThumbnailSourceMode": "prompt_only",
+            "thumbnailReferenceMode": "composite",
+        }
+    )
+    batch_repo.get_image_jobs_by_batch = AsyncMock(return_value=[])
+    batch_repo.create_image_jobs = AsyncMock(side_effect=lambda jobs: jobs)
+    service = make_service(
+        batch_repo,
+        credit_service,
+        pricing_service,
+        generation_service,
+        profile_repo,
+        ai_routing_service,
+        prompt_service,
+        settings_service,
+    )
+    song = Song(
+        id=uuid4(),
+        batch_id=uuid4(),
+        batch_index=0,
+        user_id=UUID("00000000-0000-0000-0000-000000000001"),
+        title="Storm Run",
+        album="Night Shift",
+    )
+    batch = Batch(
+        id=uuid4(),
+        user_id=song.user_id,
+        ok_profile_id=UUID("00000000-0000-0000-0000-000000000002"),
+        alt_profile_id=None,
+        auto_gen_image=True,
+        auto_reel_after_video=True,
+    )
+    jobs = await service.create_image_jobs_for_song(song, batch)
+    assert len(jobs) == 1
+    assert jobs[0].kind == ImageKind.THUMBNAIL
 
 
 @pytest.mark.asyncio

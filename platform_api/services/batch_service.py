@@ -486,6 +486,7 @@ class BatchService:
                     auto_gen_image=billable_auto_gen_image,
                     auto_gsuno=auto_gsuno,
                     structure_mode="suno" if simple_mode else "template",
+                    auto_reel_after_video=auto_reel_after_video,
                 )
                 total_wallet_cost += batch_cost
                 if billable_auto_gen_image:
@@ -494,6 +495,11 @@ class BatchService:
                         await self._estimate_profile_image_job_count(ok_profile_id)
                         + await self._estimate_profile_image_job_count(alt_profile_id)
                     )
+                    if auto_reel_after_video:
+                        total_image_jobs += (
+                            await self._estimate_profile_reel_background_job_count(ok_profile_id)
+                            + await self._estimate_profile_reel_background_job_count(alt_profile_id)
+                        )
 
         # Local video export + merge run after music/images. Each song package
         # yields one track per channel (Primary + Secondary), and each album is
@@ -571,6 +577,13 @@ class BatchService:
                     if billable_auto_gen_image and run_date == today:
                         ok_jobs = await self._estimate_profile_image_job_count(ok_profile_id)
                         alt_jobs = await self._estimate_profile_image_job_count(alt_profile_id)
+                        if auto_reel_after_video:
+                            ok_jobs += await self._estimate_profile_reel_background_job_count(
+                                ok_profile_id
+                            )
+                            alt_jobs += await self._estimate_profile_reel_background_job_count(
+                                alt_profile_id
+                            )
                         daily_images[(ok_profile_id, run_date)] += ok_jobs
                         daily_images[(alt_profile_id, run_date)] += alt_jobs
 
@@ -996,6 +1009,7 @@ class BatchService:
             auto_gen_image=billable_auto_gen_image,
             auto_gsuno=auto_gsuno,
             structure_mode=normalized_mode,
+            auto_reel_after_video=auto_reel_after_video,
         )
 
         # Local video export + merge for this batch (charged per stage later).
@@ -1020,6 +1034,13 @@ class BatchService:
                 await self._estimate_profile_image_job_count(UUID(ok_profile_id))
                 + await self._estimate_profile_image_job_count(UUID(alt_profile_id))
             )
+            if auto_reel_after_video:
+                image_jobs += await self._estimate_profile_reel_background_job_count(
+                    UUID(ok_profile_id)
+                )
+                image_jobs += await self._estimate_profile_reel_background_job_count(
+                    UUID(alt_profile_id)
+                )
 
         if self._enforcement_service is not None:
             await self._enforcement_service.preflight_batch_cost(
@@ -1060,6 +1081,7 @@ class BatchService:
             status=BATCH_STATUS_PENDING,
             auto_gen_image=auto_gen_image,
             auto_gsuno=auto_gsuno,
+            auto_reel_after_video=bool(auto_reel_after_video),
             auto_upload_youtube=bool(auto_upload_youtube),
             planned_from_date=from_date,
             planned_to_date=to_date,
@@ -3205,16 +3227,45 @@ class BatchService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _resolution_orientation(resolution: str | None) -> str:
+        text = str(resolution or "1920x1080").strip().lower().replace(" ", "")
+        match = re.match(r"^(\d+)x(\d+)$", text)
+        if match:
+            width, height = int(match.group(1)), int(match.group(2))
+            if width > height:
+                return "landscape"
+            if height > width:
+                return "portrait"
+            return "square"
+        if text == "9x16":
+            return "portrait"
+        if text == "16x9":
+            return "landscape"
+        return text or "landscape"
+
+    @classmethod
+    def _is_portrait_resolution(cls, resolution: str | None) -> bool:
+        return cls._resolution_orientation(resolution) == "portrait"
+
+    @classmethod
+    def _reel_background_resolution(cls, base_resolution: str | None) -> str | None:
+        if cls._is_portrait_resolution(base_resolution):
+            return None
+        return "1080x1920"
+
+    @staticmethod
     def _album_image_job_key(
         profile_id: UUID | None,
         kind: ImageKind | str,
         channel_role: ChannelRole | str,
-    ) -> tuple[UUID | None, str, str]:
+        resolution: str | None = None,
+    ) -> tuple[UUID | None, str, str, str]:
         kind_value = (kind.value if isinstance(kind, ImageKind) else str(kind)).strip().lower()
         role_value = (
             channel_role.value if isinstance(channel_role, ChannelRole) else str(channel_role)
         ).strip().upper()
-        return (profile_id, kind_value, role_value)
+        orientation = BatchService._resolution_orientation(resolution)
+        return (profile_id, kind_value, role_value, orientation)
 
     def _pick_prompt_song(self, songs: list[Song], preferred: Song | None = None) -> Song | None:
         if preferred is not None:
@@ -3261,7 +3312,12 @@ class BatchService:
         used_samples = await self._batch_used_sample_paths(batch.id)
         existing = await self._batch_repo.get_image_jobs_by_batch(batch.id)
         existing_by_key = {
-            self._album_image_job_key(item.profile_id, item.kind, item.channel_role): item
+            self._album_image_job_key(
+                item.profile_id,
+                item.kind,
+                item.channel_role,
+                getattr(item, "resolution", "1920x1080"),
+            ): item
             for item in existing
         }
         existing_keys = set(existing_by_key)
@@ -3323,7 +3379,12 @@ class BatchService:
             jobs = [
                 job
                 for job in jobs
-                if self._album_image_job_key(job.profile_id, job.kind, job.channel_role)
+                if self._album_image_job_key(
+                    job.profile_id,
+                    job.kind,
+                    job.channel_role,
+                    getattr(job, "resolution", "1920x1080"),
+                )
                 not in existing_keys
             ]
 
@@ -3786,7 +3847,12 @@ class BatchService:
 
         existing_jobs = await self._batch_repo.get_image_jobs_by_batch(batch.id)
         existing_by_key = {
-            self._album_image_job_key(job.profile_id, job.kind, job.channel_role): job
+            self._album_image_job_key(
+                job.profile_id,
+                job.kind,
+                job.channel_role,
+                getattr(job, "resolution", "1920x1080"),
+            ): job
             for job in existing_jobs
         }
 
@@ -3809,7 +3875,12 @@ class BatchService:
             )
 
             for job in manual_jobs:
-                key = self._album_image_job_key(job.profile_id, job.kind, job.channel_role)
+                key = self._album_image_job_key(
+                    job.profile_id,
+                    job.kind,
+                    job.channel_role,
+                    getattr(job, "resolution", "1920x1080"),
+                )
                 existing = existing_by_key.get(key)
                 if existing is None:
                     created_jobs.append(job)
@@ -5433,6 +5504,7 @@ class BatchService:
         auto_gen_image: bool,
         auto_gsuno: bool,
         structure_mode: str = "template",
+        auto_reel_after_video: bool = False,
     ) -> int:
         """Calculate total batch cost for the configured automation path.
 
@@ -5538,6 +5610,13 @@ class BatchService:
             image_jobs_per_channel = 0
             image_jobs_per_channel += await self._estimate_profile_image_job_count(ok_profile_id)
             image_jobs_per_channel += await self._estimate_profile_image_job_count(alt_profile_id)
+            if auto_reel_after_video:
+                image_jobs_per_channel += await self._estimate_profile_reel_background_job_count(
+                    ok_profile_id
+                )
+                image_jobs_per_channel += await self._estimate_profile_reel_background_job_count(
+                    alt_profile_id
+                )
             total_cost += image_jobs_per_channel * image_price
 
         return total_cost
@@ -6541,6 +6620,22 @@ class BatchService:
             return 1
         return 2
 
+    async def _estimate_profile_reel_background_job_count(
+        self, profile_id: UUID | None
+    ) -> int:
+        """Extra 9:16 background generation when Auto-Reel is enabled."""
+        if profile_id is None:
+            return 0
+        profile = await self._profile_repo.get_by_id(profile_id)
+        if profile is None:
+            return 0
+        image_config = getattr(profile, "image_config", None) or {}
+        base_resolution = str(image_config.get("resolution") or "1920x1080").strip()
+        if self._reel_background_resolution(base_resolution) is None:
+            return 0
+        mode = str(image_config.get("mode", "bg_thumb") or "bg_thumb").strip().lower()
+        return 0 if mode == "thumb_only" else 1
+
     async def _routed_image_provider(self, operation: str = "background_image") -> str:
         """Resolve create-time image provider from AI routing (not profile image_config).
 
@@ -6601,6 +6696,7 @@ class BatchService:
 
         # Get image config from profile (mode/prompts/resolution only — not provider).
         image_config = getattr(profile, "image_config", None) or {}
+        base_resolution = str(image_config.get("resolution") or "1920x1080").strip() or "1920x1080"
         kinds = self._resolve_profile_image_kinds(image_config)
 
         if self._normalize_image_source_mode(settings) == "manual":
@@ -6636,14 +6732,18 @@ class BatchService:
         jobs: list[ImageJob] = []
         background_job_id: UUID | None = None
         background_style: Any | None = None
+        background_for_reel: ImageJob | None = None
         routed_bg_provider = await self._routed_image_provider("background_image")
         routed_thumb_provider = await self._routed_image_provider("thumbnail_image")
         for kind in kinds:
-            slot_key = self._album_image_job_key(profile_id, kind, channel_role)
+            slot_key = self._album_image_job_key(
+                profile_id, kind, channel_role, base_resolution
+            )
             existing_job = existing.get(slot_key)
             if existing_job is not None:
                 if kind == ImageKind.BACKGROUND:
                     background_job_id = existing_job.id
+                    background_for_reel = existing_job
                     if (
                         getattr(existing_job, "prompt_style_id", None)
                         and self._image_prompt_library is not None
@@ -6818,7 +6918,7 @@ class BatchService:
                     if kind == ImageKind.THUMBNAIL
                     else routed_bg_provider
                 ),
-                resolution=image_config.get("resolution", "1920x1080"),
+                resolution=base_resolution,
                 style_strength=float(image_config.get("style_strength", 0.6)),
                 input_image_path=input_image_path,
                 style_reference_path=style_reference_path,
@@ -6834,6 +6934,51 @@ class BatchService:
             jobs.append(job)
             if kind == ImageKind.BACKGROUND:
                 background_job_id = job.id
+                background_for_reel = job
+
+        # Reel (9:16) background: same prompt, provider, style and reference as
+        # the 16:9 background, generated into a separate portrait image job.
+        if (
+            getattr(batch, "auto_reel_after_video", False)
+            and ImageKind.BACKGROUND in kinds
+            and background_for_reel is not None
+        ):
+            reel_resolution = self._reel_background_resolution(base_resolution)
+            if reel_resolution:
+                reel_key = self._album_image_job_key(
+                    profile_id,
+                    ImageKind.BACKGROUND,
+                    channel_role,
+                    reel_resolution,
+                )
+                if existing.get(reel_key) is None:
+                    source_bg = background_for_reel
+                    source_style = getattr(source_bg, "style_strength", None)
+                    if source_style is None:
+                        source_style = image_config.get("style_strength", 0.6)
+                    jobs.append(
+                        ImageJob(
+                            id=uuid4(),
+                            song_id=getattr(source_bg, "song_id", None) or song.id,
+                            user_id=batch.user_id,
+                            batch_id=batch.id,
+                            profile_id=profile_id,
+                            kind=ImageKind.BACKGROUND,
+                            channel_role=channel_role,
+                            prompt=getattr(source_bg, "prompt", None),
+                            provider=getattr(source_bg, "provider", None),
+                            resolution=reel_resolution,
+                            style_strength=float(source_style),
+                            input_image_path=getattr(source_bg, "input_image_path", None),
+                            style_reference_path=getattr(source_bg, "style_reference_path", None),
+                            source_job_id=None,
+                            prompt_style_id=getattr(source_bg, "prompt_style_id", None),
+                            source_mode=getattr(source_bg, "source_mode", None),
+                            thumbnail_mode=None,
+                            status=TaskStatus.PENDING,
+                            attempt_count=0,
+                        )
+                    )
 
         return jobs
 

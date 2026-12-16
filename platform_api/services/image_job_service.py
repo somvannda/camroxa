@@ -46,6 +46,16 @@ _NON_RETRYABLE_ERROR_MARKERS = (
 )
 
 
+def _is_portrait_resolution(resolution: str | None) -> bool:
+    normalized = str(resolution or "").strip().lower().replace(" ", "")
+    if normalized in {"1080x1920", "9x16", "720x1280"}:
+        return True
+    if "x" not in normalized:
+        return False
+    width_text, height_text = normalized.split("x", 1)
+    return width_text.isdigit() and height_text.isdigit() and int(width_text) < int(height_text)
+
+
 def _image_job_max_attempts() -> int:
     try:
         from platform_api.config import get_settings
@@ -849,16 +859,22 @@ class ImageJobService:
                     from platform_api.dependencies import get_db_pool
                     from platform_api.services.streaming_upload_service import StreamingUploadService
 
-                    upload_service = StreamingUploadService(get_db_pool())
-                    asyncio.create_task(
-                        upload_service.maybe_upload_cover_after_image_job(
-                            user_id=user_id,
-                            batch_id=job.batch_id,
-                            channel_role=str(getattr(job.channel_role, "value", job.channel_role) or "ok"),
-                            kind=getattr(job, "kind", ImageKind.BACKGROUND),
-                            image_bytes=image_bytes,
+                    # The portrait 9:16 background is only for reels; keep the
+                    # album/streaming cover on the 16:9 background or thumbnail.
+                    if not (
+                        getattr(job, "kind", None) == ImageKind.BACKGROUND
+                        and _is_portrait_resolution(getattr(job, "resolution", None))
+                    ):
+                        upload_service = StreamingUploadService(get_db_pool())
+                        asyncio.create_task(
+                            upload_service.maybe_upload_cover_after_image_job(
+                                user_id=user_id,
+                                batch_id=job.batch_id,
+                                channel_role=str(getattr(job.channel_role, "value", job.channel_role) or "ok"),
+                                kind=getattr(job, "kind", ImageKind.BACKGROUND),
+                                image_bytes=image_bytes,
+                            )
                         )
-                    )
                 except Exception as exc:
                     logger.warning("Failed to schedule streaming cover upload for job %s: %s", job.id, exc)
                 try:
@@ -1379,13 +1395,7 @@ class ImageJobService:
         channel_role: ChannelRole | str | None = None,
         role_disambiguate: bool = False,
     ) -> str:
-        normalized = str(resolution or "").strip().lower().replace(" ", "")
-        is_portrait = normalized in {"1080x1920", "9x16", "720x1280"} or (
-            "x" in normalized
-            and normalized.split("x", 1)[0].isdigit()
-            and normalized.split("x", 1)[1].isdigit()
-            and int(normalized.split("x", 1)[0]) < int(normalized.split("x", 1)[1])
-        )
+        is_portrait = _is_portrait_resolution(resolution)
         if kind == ImageKind.BACKGROUND:
             stem = "background-9x16" if is_portrait else "background-16x9"
         else:

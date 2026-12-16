@@ -88,10 +88,27 @@ export function profileImageJobCount(profile: ChannelProfile | null | undefined)
   return mode === "bg_only" || mode === "thumb_only" ? 1 : 2;
 }
 
+/** Whether a channel generates a background image (reel needs a 9:16 copy). */
+export function profileHasBackground(profile: ChannelProfile | null | undefined): boolean {
+  if (!profile) return true;
+  const mode = String(profile.image_config?.mode ?? "bg_thumb").trim().toLowerCase();
+  return mode !== "thumb_only";
+}
+
 function imageJobsPerSong(primary: ChannelProfile[], secondary: ChannelProfile[]): number {
   return primary.reduce(
     (total, profile, index) =>
       total + profileImageJobCount(profile) + profileImageJobCount(secondary[index]),
+    0,
+  );
+}
+
+function reelBackgroundJobsPerDay(primary: ChannelProfile[], secondary: ChannelProfile[]): number {
+  return primary.reduce(
+    (total, profile, index) =>
+      total +
+      (profileHasBackground(profile) ? 1 : 0) +
+      (profileHasBackground(secondary[index]) ? 1 : 0),
     0,
   );
 }
@@ -138,7 +155,13 @@ export function planCostBreakdown(input: PlanCostInput): PlanCostBreakdown | nul
 
   const imageUnit = operationUnitCost(input.imageCost);
   const imagesBillable = input.autoGenImage && input.imageSourceMode !== "manual";
-  const jobsPerDay = imageJobsPerSong(input.primary, input.secondary) * input.songCount;
+  // Auto-Reel adds one portrait 9:16 background per channel/album, using the
+  // same prompt as the 16:9 background.
+  const reelBackgroundsPerDay = input.autoReel
+    ? reelBackgroundJobsPerDay(input.primary, input.secondary)
+    : 0;
+  const jobsPerDay =
+    imageJobsPerSong(input.primary, input.secondary) * input.songCount + reelBackgroundsPerDay;
   const imageTotalJobs = imagesBillable ? jobsPerDay * input.dayCount : 0;
   const imageTotal = !imagesBillable
     ? 0
