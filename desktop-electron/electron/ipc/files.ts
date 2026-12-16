@@ -5,7 +5,12 @@ import { z } from "zod";
 import { apiRequestBytes } from "../services/api-client";
 import { allowPickedFile, createMediaUrl } from "../services/media";
 import { isPathInside, mimeFor } from "../services/media-utils";
-import { resolveUserPath, userDataRoot } from "../services/user-paths";import { fail, ok } from "../shared/types";
+import {
+  cachedImageMatches,
+  writeCachedImage,
+} from "../services/image-cache";
+import { resolveUserPath, userDataRoot } from "../services/user-paths";
+import { fail, ok } from "../shared/types";
 import { toError } from "./errors";
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
@@ -31,6 +36,7 @@ const mediaUrlSchema = z.object({
 const imageJobSchema = z.object({
   jobId: z.string().min(1).max(100),
   path: z.string().max(4096).optional(),
+  updatedAt: z.string().max(100).optional(),
 });
 
 export function registerFilesIpc(): void {
@@ -148,6 +154,53 @@ export function registerFilesIpc(): void {
     try {
       const input = imageJobSchema.parse(payload);
       const target = input.path ? resolveUserPath(input.path) : "";
+      const updatedAt = input.updatedAt?.trim() ?? "";
+      if (target && updatedAt && cachedImageMatches(target, input.jobId, updatedAt)) {
+        try {
+          const stat = fs.statSync(target);
+          if (stat.isFile() && stat.size > 0) {
+            return ok({
+              name: path.basename(target),
+              mime: mimeFor(target),
+              bytes: new Uint8Array(fs.readFileSync(target)),
+            });
+          }
+        } catch {
+          // Cache disappeared or became unreadable; fetch a fresh copy below.
+        }
+      }
+
+      let fetchError: unknown = null;
+      try {
+        const response = await apiRequestBytes({
+          method: "GET",
+          path: `/image-jobs/${encodeURIComponent(input.jobId)}/output`,
+        });
+        if (response.bytes.byteLength > 0) {
+          if (target && isPathInside(userDataRoot(), target)) {
+            // A regenerated job writes the same run-folder filename. Refresh
+            // the cached bytes and record the job version so preview/video
+            // never keep showing the pre-regeneration image.
+            try {
+              writeCachedImage(target, response.bytes, {
+                jobId: input.jobId,
+                updatedAt,
+              });
+            } catch {
+              // Preview still works when the cache write fails.
+            }
+          }
+          return ok({
+            name: target ? path.basename(target) : `${input.jobId}.png`,
+            mime: response.contentType?.split(";")[0]?.trim() || "image/png",
+            bytes: response.bytes,
+          });
+        }
+        fetchError = new Error("The server returned an empty image.");
+      } catch (error) {
+        fetchError = error;
+      }
+
       if (target) {
         try {
           const stat = fs.statSync(target);
@@ -159,29 +212,10 @@ export function registerFilesIpc(): void {
             });
           }
         } catch {
-          // Not cached locally yet; fetch the durable server copy below.
+          // No local fallback available either.
         }
       }
-
-      const response = await apiRequestBytes({
-        method: "GET",
-        path: `/image-jobs/${encodeURIComponent(input.jobId)}/output`,
-      });
-      if (response.bytes.byteLength > 0 && target && isPathInside(userDataRoot(), target)) {
-        // Cache the generated image beside the run audio so the auto-video
-        // coordinator can use it as a background later.
-        try {
-          fs.mkdirSync(path.dirname(target), { recursive: true });
-          fs.writeFileSync(target, response.bytes);
-        } catch {
-          // Preview still works when the cache write fails.
-        }
-      }
-      return ok({
-        name: target ? path.basename(target) : `${input.jobId}.png`,
-        mime: response.contentType?.split(";")[0]?.trim() || "image/png",
-        bytes: response.bytes,
-      });
+      return toError(fetchError ?? new Error("Image preview is unavailable."));
     } catch (error) {
       return toError(error);
     }

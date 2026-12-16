@@ -78,6 +78,7 @@ export interface CamxoraBridge {
     readImageJob(request: {
       jobId: string;
       path?: string;
+      updatedAt?: string;
     }): Promise<IpcResult<{ name: string; mime: string; bytes: Uint8Array }>>;
   };
   media: {

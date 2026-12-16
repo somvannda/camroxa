@@ -15,20 +15,13 @@ const EMPTY: PreviewState = { status: "empty", dataUrl: null, detail: null };
 async function readFirst(candidates: PreviewCandidate[]): Promise<PreviewState> {
   let lastError = "The output file is missing.";
   for (const candidate of candidates) {
-    const local = await window.camxora.files.readImage(candidate.path);
-    if (local.ok) {
-      return {
-        status: "ready",
-        dataUrl: bytesToDataUrl(local.data.bytes, local.data.mime),
-        detail: null,
-      };
-    }
-    lastError = local.error.message || lastError;
-    // AI images live on the server/B2, not in the run folder until something
-    // caches them. Fetch the durable copy and write it beside the run audio.
+    // AI images live on the server; the local run-folder file is only a cache.
+    // Always resolve through the job endpoint so a regenerated job never keeps
+    // displaying the pre-regeneration local cache.
     const remote = await window.camxora.files.readImageJob({
       jobId: candidate.jobId,
       path: candidate.path,
+      updatedAt: candidate.updatedAt,
     });
     if (remote.ok) {
       return {
@@ -45,13 +38,15 @@ async function readFirst(candidates: PreviewCandidate[]): Promise<PreviewState> 
 /** Loads the BG/TH output for the selected row off the UI thread. */
 export function useImagePreview(candidates: PreviewCandidate[], signature: string): PreviewState {
   const [state, setState] = useState<PreviewState>(EMPTY);
-  const key = candidates.map((candidate) => `${candidate.jobId}:${candidate.path}`).join("\u0000");
+  const key = candidates
+    .map((candidate) => `${candidate.jobId}\u0001${candidate.updatedAt}\u0001${candidate.path}`)
+    .join("\u0000");
   const list = useMemo(
     () =>
       key
         ? key.split("\u0000").map((entry) => {
-            const at = entry.indexOf(":");
-            return { jobId: entry.slice(0, at), path: entry.slice(at + 1) };
+            const [jobId, updatedAt, ...rest] = entry.split("\u0001");
+            return { jobId, updatedAt, path: rest.join("\u0001") };
           })
         : [],
     [key],

@@ -365,6 +365,7 @@ export function emptyQueueMessage(
 export interface PreviewCandidate {
   jobId: string;
   path: string;
+  updatedAt: string;
 }
 
 /**
@@ -380,7 +381,11 @@ export function previewCandidates(
   const jobs = kind === "background" ? row.bgJobs : row.thJobs;
   return jobs
     .filter((job) => !aspect || jobAspect(job) === aspect)
-    .map((job) => ({ jobId: job.id, path: job.output_image_path ?? "" }))
+    .map((job) => ({
+      jobId: job.id,
+      path: job.output_image_path ?? "",
+      updatedAt: job.updated_at ?? "",
+    }))
     .filter((candidate) => candidate.path.length > 0);
 }
 

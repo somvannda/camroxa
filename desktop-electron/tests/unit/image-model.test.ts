@@ -128,13 +128,25 @@ describe("image queue model", () => {
     expect(rows[0].longThJob?.id).toBe("th-long");
     expect(rows[0].reelThJob?.id).toBe("th-reel");
     expect(previewCandidates(rows[0], "background", "long")).toEqual([
-      { jobId: "bg-long", path: "/long-bg.png" },
+      {
+        jobId: "bg-long",
+        path: "/long-bg.png",
+        updatedAt: "2026-11-19T08:00:00Z",
+      },
     ]);
     expect(previewCandidates(rows[0], "background", "reel")).toEqual([
-      { jobId: "bg-reel", path: "/reel-bg.png" },
+      {
+        jobId: "bg-reel",
+        path: "/reel-bg.png",
+        updatedAt: "2026-11-19T08:00:00Z",
+      },
     ]);
     expect(previewCandidates(rows[0], "thumbnail", "reel")).toEqual([
-      { jobId: "th-reel", path: "/reel-th.png" },
+      {
+        jobId: "th-reel",
+        path: "/reel-th.png",
+        updatedAt: "2026-11-19T08:00:00Z",
+      },
     ]);
     expect(jobAspect(job({ id: "legacy", kind: "background", status: "success" }))).toBe("long");
   });
@@ -222,8 +234,8 @@ describe("image queue model", () => {
       [profile],
     );
     expect(previewCandidates(rows[0], "background")).toEqual([
-      { jobId: "bg-a", path: "/a.png" },
-      { jobId: "bg-b", path: "/b.png" },
+      { jobId: "bg-a", path: "/a.png", updatedAt: "2026-11-19T08:00:00Z" },
+      { jobId: "bg-b", path: "/b.png", updatedAt: "2026-11-19T08:00:00Z" },
     ]);
     expect(previewCandidates(null, "background")).toEqual([]);
     expect(bytesToDataUrl(new Uint8Array([1, 2]), "image/png")).toBe("data:image/png;base64,AQI=");

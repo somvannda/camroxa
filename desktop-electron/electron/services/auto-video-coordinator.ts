@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { logger } from "./logger";
 import { apiRequest, apiRequestBytes } from "./api-client";
+import { cachedImageMatches, writeCachedImage } from "./image-cache";
 import { isPathInside } from "./media-utils";
 import { getDevicePreferences } from "./device-settings";
 import { sessionStore } from "./session";
@@ -470,8 +471,7 @@ export class AutoVideoCoordinator {
       }
     }
 
-    const missing = [...wanted.values()].filter((absolute) => !fs.existsSync(absolute));
-    if (missing.length === 0) return 0;
+    if (wanted.size === 0) return 0;
 
     let items: Array<Record<string, unknown>>;
     try {
@@ -495,17 +495,20 @@ export class AutoVideoCoordinator {
       if (!target) continue;
       const absolute = path.isAbsolute(target) ? target : path.resolve(root, target);
       const desired = wanted.get(absolute.toLowerCase());
-      if (!desired || fs.existsSync(desired)) continue;
+      if (!desired) continue;
       const jobId = clean(typeof job.id === "string" ? job.id : "");
-      if (!jobId) continue;
+      const updatedAt = clean(job.updated_at);
+      if (!jobId || !updatedAt) continue;
+      // Refresh regenerated images too: a force-regenerated job keeps the same
+      // run-folder filename, so existence alone would preserve stale bytes.
+      if (cachedImageMatches(desired, jobId, updatedAt)) continue;
       try {
         const bytes = await apiRequestBytes({
           method: "GET",
           path: `/image-jobs/${encodeURIComponent(jobId)}/output`,
         });
         if (!bytes.bytes.byteLength) continue;
-        fs.mkdirSync(path.dirname(desired), { recursive: true });
-        fs.writeFileSync(desired, Buffer.from(bytes.bytes));
+        writeCachedImage(desired, Buffer.from(bytes.bytes), { jobId, updatedAt });
         written += 1;
       } catch {
         // A failed fetch is retried on a later tick.
