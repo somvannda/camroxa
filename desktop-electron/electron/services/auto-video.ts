@@ -263,9 +263,9 @@ export function selectAutoVideoCandidate(
     if (input.settings.reel) branches.push("reel");
 
     for (const branch of branches) {
-      const done = branch === "long" ? meta.long_ready === true : meta.reel_ready === true;
-      if (done) continue;
-
+      // meta.long_ready / meta.reel_ready mean the background image assets exist,
+      // not that the branch was rendered. Whether a branch already rendered is
+      // tracked by the durable local queue below (localBranchState).
       const pipelineBatchId = autoPipelineBatchId(
         externalBatchId,
         branch,

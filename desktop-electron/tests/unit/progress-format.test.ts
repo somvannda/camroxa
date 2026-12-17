@@ -224,8 +224,8 @@ describe("row presentation", () => {
       row({ stage: "merge", meta: { long_ready: true, reel_ready: true } }),
     );
     expect(local.source).toBe("local");
-    expect(local.converter).toBe("Long + reel ready");
-    expect(local.merge).toBe("Completed");
+    expect(local.converter).toBe("Long + reel assets ready");
+    expect(local.merge).toBe("Waiting for branch exports");
 
     const api = localVideoState(row({ converter: "Long 2/2", merge: "" }));
     expect(api.source).toBe("api");

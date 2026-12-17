@@ -180,11 +180,23 @@ describe("auto-video candidate selection", () => {
     expect(reel?.jobs.every((job) => job.reelDurationSec === 60)).toBe(true);
   });
 
-  it("moves to the reel after the long branch is already complete", () => {
+  it("moves to the reel after the long branch is already rendered locally", () => {
     const input = baseInput({ settings: { long: true, reel: true, merge: true } });
-    input.rows[0].meta.long_ready = true;
+    input.localJobs = [
+      { batchId: "b1:long:p1:ok", branch: "long", status: "done" },
+      { batchId: "b1:long:p1:ok", branch: "long", status: "done" },
+    ];
     const candidate = selectAutoVideoCandidate(input);
     expect(candidate?.branch).toBe("reel");
+    expect(candidate?.merge).toBe(false);
+  });
+
+  it("treats long_ready/reel_ready as asset readiness, not completed renders", () => {
+    const input = baseInput({ settings: { long: true, reel: false, merge: false } });
+    input.rows[0].meta.long_ready = true;
+    input.rows[0].meta.reel_ready = true;
+    const candidate = selectAutoVideoCandidate(input);
+    expect(candidate?.branch).toBe("long");
     expect(candidate?.merge).toBe(false);
   });
 

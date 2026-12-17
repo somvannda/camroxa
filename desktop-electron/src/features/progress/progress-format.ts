@@ -402,8 +402,13 @@ export function localVideoState(row: ProgressRow): LocalVideoState {
     converter = "Completed";
     merge = "Completed";
   } else if (hasLong || hasReel) {
-    converter = hasLong && hasReel ? "Long + reel ready" : hasLong ? "Long ready" : "Reel ready";
-    merge = hasLong && hasReel ? "Completed" : hasLong ? "Long completed" : "Reel completed";
+    converter = hasLong && hasReel
+      ? "Long + reel assets ready"
+      : hasLong
+        ? "Long assets ready"
+        : "Reel assets ready";
+    // Assets ready only means the images exist; no MP4 has been rendered yet.
+    merge = "Waiting for branch exports";
   }
 
   if (converter || merge) return { converter, merge, source: "local" };
