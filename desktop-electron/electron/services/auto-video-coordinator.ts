@@ -200,20 +200,29 @@ export class AutoVideoCoordinator {
         this.setStatus("waiting", "Waiting for a batch with finished downloads.");
         return;
       }
-      // Only continue the newest generation. Older unfinished batches are left
-      // alone; the Python app never auto-restarts a previous day's run.
-      const latestRunDate = rows
-        .map((row) => clean(row.run_date))
-        .filter(Boolean)
-        .sort()
-        .at(-1);
-      const activeRows = latestRunDate
-        ? rows.filter((row) => !clean(row.run_date) || clean(row.run_date) === latestRunDate)
-        : rows;
+      // Keep the newest generation, but include every date created in the same
+      // plan window (a multi-day batch creates all run dates together). Filtering
+      // by the single latest run date skipped earlier days of the same plan.
+      const startedAt = (row: AutoVideoProgressRow): number => {
+        const parsed = Date.parse(clean(row.meta.music_started_at));
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const latestGenerationAt = rows.reduce(
+        (latest, row) => Math.max(latest, startedAt(row)),
+        0,
+      );
+      const activeRows =
+        latestGenerationAt > 0
+          ? rows.filter((row) => {
+              const at = startedAt(row);
+              return at > 0 && latestGenerationAt - at <= 60 * 60 * 1000;
+            })
+          : rows;
 
       // A missing run background blocks the plan; cache the generated images
       // here instead of waiting for the Image page to be opened.
       await this.syncRunImages(activeRows, settings).catch(() => 0);
+      await this.syncLocalAssets(activeRows).catch(() => 0);
 
       const candidate = selectAutoVideoCandidate({
         settings,
@@ -417,6 +426,97 @@ export class AutoVideoCoordinator {
   }
 
   private lastImageSyncAt = 0;
+  private lastAssetSyncAt = 0;
+  private lastAssetSyncSignature = "";
+
+  /**
+   * Report locally verified image assets to the platform Progress row.
+   *
+   * The backend cannot inspect the desktop disk; without this sync its rows stay
+   * at "Waiting for image assets" even after the coordinator downloaded the
+   * generated images into the run folder.
+   */
+  private async syncLocalAssets(rows: AutoVideoProgressRow[]): Promise<number> {
+    const now = Date.now();
+    if (now - this.lastAssetSyncAt < 30_000) return 0;
+    this.lastAssetSyncAt = now;
+
+    const root = this.sunoOutputDir();
+    if (!root) return 0;
+
+    const assetStems: Array<[string, string[]]> = [
+      ["background_16x9_path", ["background-16x9", "background_16x9"]],
+      ["background_9x16_path", ["background-9x16", "background_9x16"]],
+      ["thumbnail_16x9_path", ["thumbnail-16x9", "thumbnail_16x9"]],
+      ["thumbnail_9x16_path", ["thumbnail-9x16", "thumbnail_9x16"]],
+    ];
+    const extensions = ["png", "jpg", "jpeg", "webp"];
+
+    const items: Array<Record<string, unknown>> = [];
+    for (const row of rows) {
+      const meta = row.meta;
+      const batchId = clean(meta.batch_id) || clean(row.batch);
+      const profileId = clean(meta.profile_id);
+      const role = clean(meta.role) || "OK";
+      const runDir = clean(meta.run_dir);
+      if (!batchId || !profileId || !runDir) continue;
+      const absoluteRunDir = path.isAbsolute(runDir)
+        ? path.resolve(runDir)
+        : path.resolve(root, runDir);
+      if (!isPathInside(root, absoluteRunDir)) continue;
+
+      const found: Record<string, string> = {};
+      for (const [key, stems] of assetStems) {
+        let match = "";
+        for (const stem of stems) {
+          for (const extension of extensions) {
+            const name = `${stem}.${extension}`;
+            try {
+              if (fs.statSync(path.join(absoluteRunDir, name)).isFile()) {
+                match = name;
+                break;
+              }
+            } catch {
+              // Missing candidate; try the next extension/name.
+            }
+          }
+          if (match) break;
+        }
+        if (match) found[key] = match;
+      }
+      if (Object.keys(found).length === 0) continue;
+
+      const relativeRunDir = path
+        .relative(path.resolve(root), absoluteRunDir)
+        .replace(/\//g, "\\");
+      items.push({
+        batch_id: batchId,
+        profile_id: profileId,
+        role,
+        run_dir: relativeRunDir || runDir,
+        ...found,
+      });
+    }
+
+    if (items.length === 0) return 0;
+    const signature = JSON.stringify(items);
+    if (signature === this.lastAssetSyncSignature) return 0;
+    try {
+      await this.request({
+        method: "POST",
+        path: "/progress/sync-local",
+        body: { items },
+      });
+      this.lastAssetSyncSignature = signature;
+      this.log("info", "local image assets synced", { rows: items.length });
+      return items.length;
+    } catch (error) {
+      this.log("warn", "local image asset sync failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return 0;
+    }
+  }
 
   /**
    * Download the run's generated images into the run folder.

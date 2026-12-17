@@ -143,6 +143,19 @@ def test_progress_leaves_image_stage_when_background_jobs_succeed_without_local_
     assert row.stage not in {"Done", "Completed"}
 
 
+def test_progress_shows_assets_ready_after_desktop_synced_asset_names() -> None:
+    row = _progress_row(
+        bg_ready=1,
+        bg_total=1,
+        long_ready=True,
+        background_path="background-16x9.png",
+    )
+    assert row.meta.background_16x9_path == "background-16x9.png"
+    assert "Waiting for image assets" not in (row.converter or "")
+    assert "Assets ready" in (row.converter or "")
+    assert row.stage == "Converter"
+
+
 @pytest.mark.asyncio
 async def test_progress_poll_expires_dead_upload_links(monkeypatch) -> None:
     """A row must stop saying Uploading when its upload link died hours ago."""

@@ -217,6 +217,137 @@ describe("AutoVideoCoordinator", () => {
     store.close();
   });
 
+  it("syncs verified local image assets and includes earlier dates from the same plan", async () => {
+    const root = tempRoot();
+    const templatesRoot = path.join(root, "templates");
+    const oldRunDir = path.join(root, "bass-empire", "121826_Afraid-Youll-Leave");
+    fs.mkdirSync(oldRunDir, { recursive: true });
+    fs.writeFileSync(path.join(oldRunDir, "background-16x9.png"), Buffer.from("png"));
+    fs.copyFileSync(
+      path.join(oldRunDir, "background-16x9.png"),
+      path.join(oldRunDir, "1. First Light.mp3"),
+    );
+    saveVideoTemplate({
+      root: templatesRoot,
+      name: "Long",
+      snapshotJson: snapshot(1920, 1080),
+      kind: "long",
+      id: "long-1",
+    });
+
+    const store = createDatabase(":memory:");
+    const syncedBodies: Array<Record<string, unknown>> = [];
+    const coordinator = new AutoVideoCoordinator({
+      store,
+      templatesRoot,
+      isRunnerRunning: () => false,
+      startRunner: () => {},
+      log: () => {},
+      hasSession: () => true,
+      getSunoOutputDir: () => root,
+      request: async (request) => {
+        if (request.path === "/progress/sync-local") {
+          syncedBodies.push(
+            (request.body ?? {}) as Record<string, unknown>,
+          );
+          return response({ updated: 1 });
+        }
+        switch (request.path) {
+          case "/settings":
+            return response({
+              autoVideoAfterSuno: true,
+              autoReelAfterVideo: false,
+              autoMergeAfterVideo: false,
+            });
+          case "/profiles":
+            return response([{ id: "p1", name: "Night Shift", video_template_id: "long-1" }]);
+          case "/image-jobs":
+            return response({ items: [] });
+          case "/progress":
+            return response({
+              rows: [
+                {
+                  batch: "old",
+                  run_date: "2026-12-18",
+                  meta: {
+                    batch_id: "b-old",
+                    profile_id: "p1",
+                    role: "OK",
+                    run_dir: "bass-empire\\121826_Afraid-Youll-Leave",
+                    expected: 1,
+                    saved: 1,
+                    download_pending: 0,
+                    download_ready: 1,
+                    music_started_at: "2026-12-16T14:22:41.409588Z",
+                    updated_at: "2026-12-16T14:31:00Z",
+                  },
+                },
+                {
+                  batch: "new",
+                  run_date: "2026-12-19",
+                  meta: {
+                    batch_id: "b-new",
+                    profile_id: "p1",
+                    role: "OK",
+                    run_dir: "bass-empire\\121926_Still-Missing-You",
+                    expected: 1,
+                    saved: 1,
+                    download_pending: 0,
+                    download_ready: 1,
+                    pipeline_complete: true,
+                    music_started_at: "2026-12-16T14:22:41.956732Z",
+                    updated_at: "2026-12-16T14:31:40Z",
+                  },
+                },
+              ],
+            });
+          case "/music/history":
+            return response({
+              batches: [
+                {
+                  batch_id: "b-old",
+                  ok_album: "Old Album",
+                  songs: [
+                    {
+                      title: "First Light",
+                      album: "Old Album",
+                      output_dir_ok: oldRunDir,
+                      downloaded_ok: true,
+                    },
+                  ],
+                },
+              ],
+            });
+          default:
+            throw new Error(`Unexpected request ${request.path}`);
+        }
+      },
+    });
+
+    coordinator.start({ immediate: false });
+    await coordinator.tick();
+    coordinator.stop();
+
+    const syncItems = (syncedBodies[0]?.items ?? []) as Array<Record<string, unknown>>;
+    expect(syncItems).toEqual([
+      {
+        batch_id: "b-old",
+        profile_id: "p1",
+        role: "OK",
+        run_dir: "bass-empire\\121826_Afraid-Youll-Leave",
+        background_16x9_path: "background-16x9.png",
+      },
+    ]);
+    const jobs = listQueue(store);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      batchId: "b-old:long:p1:OK",
+      branch: "long",
+      title: "First Light",
+    });
+    store.close();
+  });
+
   it("renders a reel on its own when only 9:16 is checked", async () => {
     const root = tempRoot();
     const templatesRoot = path.join(root, "templates");

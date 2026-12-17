@@ -118,6 +118,23 @@ def test_trust_persisted_asset_paths_keeps_windows_desktop_paths() -> None:
     assert compute_long_ready(overlaid) is True
 
 
+def test_progress_trusts_desktop_synced_relative_asset_names() -> None:
+    from platform_api.services.channel_asset_service import overlay_live_channel_asset_paths
+
+    merged = overlay_live_channel_asset_paths(
+        r"bass-empire\121826_Afraid-Youll-Leave",
+        {
+            "background_16x9_path": "background-16x9.png",
+            "background_9x16_path": "background-9x16.png",
+            "thumbnail_16x9_path": "thumbnail-16x9.png",
+        },
+    )
+    assert merged["background_16x9_path"] == "background-16x9.png"
+    assert merged["background_9x16_path"] == "background-9x16.png"
+    assert compute_long_ready(merged) is True
+    assert compute_reel_ready(merged) is True
+
+
 def test_mark_ready_from_image_jobs_without_local_files() -> None:
     from platform_api.services.channel_asset_service import mark_ready_from_image_jobs
 

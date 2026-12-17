@@ -19,7 +19,7 @@ from platform_api.services.batch_service import BatchService
 from platform_api.services.channel_asset_service import (
     compute_long_ready,
     compute_reel_ready,
-    merge_channel_asset_paths,
+    overlay_live_channel_asset_paths,
 )
 from platform_api.services.run_directory_planner import resolve_channel_run_dir
 from platform_api.services.video_run_inspection import (
@@ -903,9 +903,10 @@ async def list_progress_rows(
                 alt_profile_name=str(batch.get("alt_profile_name") or ""),
             ) or ""
             persisted = dict(persisted_asset_groups.get(key, {}))
-            # Desktop PNG paths like D:\SUNO\... are not on this host. Keep only
-            # files that exist here so meta.long_ready cannot fake export readiness.
-            merged = merge_channel_asset_paths(run_dir, persisted)
+            # Desktop sync persists verified run-folder asset names; the API host
+            # cannot see the desktop disk, so trust those persisted paths while
+            # still overlaying live local files when this host can see them.
+            merged = overlay_live_channel_asset_paths(run_dir, persisted)
             merged = {
                 "run_dir": persisted.get("run_dir") or run_dir or None,
                 "source_mode": persisted.get("source_mode"),

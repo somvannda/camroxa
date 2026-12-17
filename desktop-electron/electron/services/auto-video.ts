@@ -30,6 +30,7 @@ export interface AutoVideoMeta {
   long_ready?: boolean;
   reel_ready?: boolean;
   pipeline_complete?: boolean;
+  music_started_at?: string | null;
   updated_at?: string | null;
 }
 
