@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import ntpath
 import re
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 
@@ -1263,7 +1264,10 @@ class BatchService:
             if str(getattr(batch, "structure_mode", "") or "") == STRUCTURE_MODE_SUNO:
                 return await self._execute_description_batch(batch, user_id)
 
-            draft_requests = self._build_draft_requests(batch)
+            recent_albums = await self._recent_album_names(user_id)
+            draft_requests = self._build_draft_requests(
+                batch, avoid_albums=recent_albums
+            )
             use_content_pools, unique_opening = await self._load_music_pool_settings(user_id)
             songs = await self._batch_repo.get_songs_by_batch(batch.id)
             draft_log.log_batch_execution_started(
@@ -1404,44 +1408,48 @@ class BatchService:
             prompts.append(str(getattr(prepared, "description", "") or "").strip())
         first_prompt = next((value for value in prompts if value), "")
 
-        ok_album = str(batch.ok_album or "").strip() or await self._generate_simple_album(
-            user_id=user_id,
-            profile_id=batch.ok_profile_id,
-            prompt=first_prompt,
-            avoid=await self._recent_album_names(user_id),
-            language=batch.language,
-            secondary_language=batch.secondary_language,
-        )
-        alt_album = str(batch.alt_album or "").strip()
-        if batch.alt_profile_id and (
-            not alt_album or self._album_names_equal(alt_album, ok_album)
-        ):
-            recent_albums = await self._recent_album_names(user_id)
-            alt_album = await self._generate_simple_album(
+        async with self._album_naming_lock(user_id):
+            fresh = await self._batch_repo.get_batch_by_id(batch.id)
+            if fresh is not None:
+                batch = fresh
+            ok_album = str(batch.ok_album or "").strip() or await self._generate_simple_album(
                 user_id=user_id,
-                profile_id=batch.alt_profile_id,
+                profile_id=batch.ok_profile_id,
                 prompt=first_prompt,
-                avoid=[*recent_albums, ok_album],
+                avoid=await self._recent_album_names(user_id),
                 language=batch.language,
                 secondary_language=batch.secondary_language,
             )
-        if alt_album and self._album_names_equal(alt_album, ok_album):
-            alt_album = self._fallback_distinct_album(ok_album)
+            alt_album = str(batch.alt_album or "").strip()
+            if batch.alt_profile_id and (
+                not alt_album or self._album_names_equal(alt_album, ok_album)
+            ):
+                recent_albums = await self._recent_album_names(user_id)
+                alt_album = await self._generate_simple_album(
+                    user_id=user_id,
+                    profile_id=batch.alt_profile_id,
+                    prompt=first_prompt,
+                    avoid=[*recent_albums, ok_album],
+                    language=batch.language,
+                    secondary_language=batch.secondary_language,
+                )
+            if alt_album and self._album_names_equal(alt_album, ok_album):
+                alt_album = self._fallback_distinct_album(ok_album)
 
-        locked_ok, locked_alt = await self._batch_repo.claim_batch_channel_albums(
-            batch.id,
-            ok_album=ok_album,
-            alt_album=alt_album or None,
-        )
-        ok_album = str(locked_ok or ok_album).strip()
-        alt_album = str(locked_alt or alt_album or "").strip()
-        batch.ok_album = ok_album or None
-        batch.alt_album = alt_album or None
-        batch = await self._assign_batch_run_directories_if_needed(
-            batch,
-            ok_album=ok_album,
-            alt_album=alt_album or None,
-        )
+            locked_ok, locked_alt = await self._batch_repo.claim_batch_channel_albums(
+                batch.id,
+                ok_album=ok_album,
+                alt_album=alt_album or None,
+            )
+            ok_album = str(locked_ok or ok_album).strip()
+            alt_album = str(locked_alt or alt_album or "").strip()
+            batch.ok_album = ok_album or None
+            batch.alt_album = alt_album or None
+            batch = await self._assign_batch_run_directories_if_needed(
+                batch,
+                ok_album=ok_album,
+                alt_album=alt_album or None,
+            )
         if ok_album:
             await self._batch_repo.update_batch_songs_album(batch.id, ok_album)
 
@@ -2391,9 +2399,14 @@ class BatchService:
 
         ok_album = str(batch.ok_album or anchor.album or "").strip()
         alt_album = str(batch.alt_album or "").strip()
+        avoid_candidates = [
+            ok_album,
+            alt_album,
+            *(await self._recent_album_names(user_id)),
+        ]
         avoid = [
             name
-            for name in (ok_album, alt_album)
+            for name in dict.fromkeys(avoid_candidates)
             if name and is_valid_metadata_name(name, field="album")
         ]
 
@@ -3046,28 +3059,32 @@ class BatchService:
             if fingerprint and fingerprint not in batch_structures:
                 batch_structures.append(fingerprint)
 
-        draft_requests = self._build_draft_requests(batch)
+        recent_albums = await self._recent_album_names(user_id)
+        draft_requests = self._build_draft_requests(batch, avoid_albums=recent_albums)
         draft_request = draft_requests[song.batch_index]
 
         if song.status != SONG_STATUS_PENDING:
             await self._batch_repo.update_song_status(song_id, SONG_STATUS_PENDING)
             song.status = SONG_STATUS_PENDING
 
-        song, batch_album, _batch_titles, _batch_structures = await self._generate_song_draft(
-            batch_id=batch_id,
-            user_id=user_id,
-            song=song,
-            draft_request=draft_request,
-            draft_routing=draft_routing,
-            channel_profile_id=batch.ok_profile_id,
-            use_content_pools=use_content_pools,
-            unique_opening=unique_opening,
-            batch_album=batch_album,
-            batch_titles=batch_titles,
-            batch_structures=batch_structures,
-        )
-        album = str(song.album or batch_album or "").strip()
-        if album:
+        async def generate_and_lock_albums() -> tuple[Song, Batch]:
+            nonlocal song, batch, batch_album, draft_requests, draft_request
+            song, batch_album, _batch_titles, _batch_structures = await self._generate_song_draft(
+                batch_id=batch_id,
+                user_id=user_id,
+                song=song,
+                draft_request=draft_request,
+                draft_routing=draft_routing,
+                channel_profile_id=batch.ok_profile_id,
+                use_content_pools=use_content_pools,
+                unique_opening=unique_opening,
+                batch_album=batch_album,
+                batch_titles=batch_titles,
+                batch_structures=batch_structures,
+            )
+            album = str(song.album or batch_album or "").strip()
+            if not album:
+                return song, batch
             batch = (
                 await self._persist_batch_channel_albums(
                     batch_id=batch.id,
@@ -3100,6 +3117,45 @@ class BatchService:
             refreshed = await self._batch_repo.get_batch_by_id(batch.id)
             if refreshed is not None:
                 batch = refreshed
+            batch_album = str(batch.ok_album or ok_album).strip() or None
+            return song, batch
+
+        needs_album_lock = not str(batch.ok_album or "").strip() or (
+            bool(batch.alt_profile_id) and not str(batch.alt_album or "").strip()
+        )
+        if needs_album_lock:
+            generated_inside_lock = False
+            # Serialize first-album naming per user. Parallel draft workers for
+            # several batches in one submission would otherwise all read the
+            # same recent-name list before any of them persisted its album.
+            async with self._album_naming_lock(user_id):
+                fresh = await self._batch_repo.get_batch_for_user(batch_id, UUID(user_id))
+                if fresh is not None:
+                    batch = fresh
+                    batch_album = str(batch.ok_album or "").strip() or batch_album
+                still_needs_lock = not str(batch.ok_album or "").strip() or (
+                    bool(batch.alt_profile_id)
+                    and not str(batch.alt_album or "").strip()
+                )
+                if still_needs_lock:
+                    recent_albums = await self._recent_album_names(user_id)
+                    draft_requests = self._build_draft_requests(
+                        batch, avoid_albums=recent_albums
+                    )
+                    draft_request = draft_requests[song.batch_index]
+                    await generate_and_lock_albums()
+                    generated_inside_lock = True
+            if not generated_inside_lock:
+                # Another worker named the albums while this job waited for the
+                # lock, so this draft can run in parallel with the rest.
+                recent_albums = await self._recent_album_names(user_id)
+                draft_requests = self._build_draft_requests(
+                    batch, avoid_albums=recent_albums
+                )
+                draft_request = draft_requests[song.batch_index]
+                await generate_and_lock_albums()
+        else:
+            await generate_and_lock_albums()
 
         if submit_suno and batch.auto_gsuno:
             title = str(song.title or "").strip() or "Untitled"
@@ -6082,7 +6138,12 @@ class BatchService:
             return None
         return await self.resolve_lyric_rewrite_context(song=song, batch=batch)
 
-    def _build_draft_requests(self, batch: Batch) -> list[DraftRequest]:
+    def _build_draft_requests(
+        self,
+        batch: Batch,
+        *,
+        avoid_albums: list[str] | None = None,
+    ) -> list[DraftRequest]:
         """Create one draft request per song using persisted batch settings."""
         secondary_language = getattr(batch, "secondary_language", None)
         structure_mode = str(getattr(batch, "structure_mode", "template") or "template")
@@ -6098,6 +6159,7 @@ class BatchService:
                 structure="",
                 mood="",
                 structure_mode=structure_mode,
+                avoid_albums=list(avoid_albums or []),
                 suno_authored_lyrics=(
                     structure_mode != "suno" and not original_custom_mode
                 ),
@@ -7548,6 +7610,54 @@ class BatchService:
     def _db_pool(self) -> Any | None:
         """The batch repository owns the pool; services reach it through here."""
         return getattr(self._batch_repo, "_pool", None)
+
+    @asynccontextmanager
+    async def _album_naming_lock(self, user_id: str):
+        """Serialize first-album naming per user across draft workers.
+
+        Uses a session-level PostgreSQL advisory lock on a dedicated pooled
+        connection. If the lock is unavailable (for example a lightweight unit
+        test double), generation continues without it.
+        """
+        pool = self._db_pool()
+        if pool is None or not hasattr(pool, "acquire"):
+            yield
+            return
+        try:
+            keyspace = 0x43414D58  # "CAMX"
+            user_key = int.from_bytes(UUID(str(user_id)).bytes[:4], "big", signed=True)
+        except Exception:
+            yield
+            return
+        conn = None
+        locked = False
+        try:
+            conn = await pool.acquire()
+            await conn.execute("SELECT pg_advisory_lock($1, $2)", keyspace, user_key)
+            locked = True
+        except Exception:
+            logger.debug("Album naming lock unavailable for %s", user_id, exc_info=True)
+        try:
+            yield
+        finally:
+            if conn is not None:
+                if locked:
+                    try:
+                        await conn.execute(
+                            "SELECT pg_advisory_unlock($1, $2)", keyspace, user_key
+                        )
+                    except Exception:
+                        logger.debug(
+                            "Album naming unlock failed for %s", user_id, exc_info=True
+                        )
+                try:
+                    await pool.release(conn)
+                except Exception:
+                    logger.debug(
+                        "Album naming connection release failed for %s",
+                        user_id,
+                        exc_info=True,
+                    )
 
     async def _resolve_batch_run_directories(
         self,

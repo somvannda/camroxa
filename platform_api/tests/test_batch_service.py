@@ -3027,6 +3027,26 @@ def test_resolve_batch_run_dir_keeps_alt_separate_from_ok() -> None:
     )
 
 
+def test_build_draft_requests_forwards_recent_album_avoid_list() -> None:
+    batch = Batch(song_count=2, structure_mode="template")
+    service = BatchService(
+        batch_repo=AsyncMock(),
+        credit_service=AsyncMock(),
+        pricing_service=AsyncMock(),
+        generation_service=AsyncMock(),
+        profile_repo=AsyncMock(),
+        ai_routing_service=AsyncMock(),
+    )
+    requests = service._build_draft_requests(
+        batch, avoid_albums=["Still Missing You", "Neon Afterglow"]
+    )
+    assert len(requests) == 2
+    assert all(
+        request.avoid_albums == ["Still Missing You", "Neon Afterglow"]
+        for request in requests
+    )
+
+
 def test_build_draft_requests_preserves_ai_free_structure_mode() -> None:
     batch = Batch(song_count=2, structure_mode="ai_free")
     service = BatchService(
