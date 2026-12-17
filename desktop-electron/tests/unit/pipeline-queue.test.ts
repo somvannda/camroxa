@@ -87,7 +87,11 @@ describe("pipeline queue", () => {
     enqueuePipelineJobs(store2, [
       item({ branch: "reel", audioPath: "C:/runs/song-2.mp3", reelDurationSec: 900 }),
     ]);
-    expect(listQueue(store2).map((row) => row.reelDurationSec)).toEqual([0, 600]);
+    expect(
+      listQueue(store2)
+        .map((row) => row.reelDurationSec)
+        .sort((left, right) => Number(left) - Number(right)),
+    ).toEqual([0, 600]);
     store.close();
     store2.close();
   });
@@ -131,13 +135,13 @@ describe("pipeline queue", () => {
     store.close();
   });
 
-  it("never keeps merge enabled on reel jobs", () => {
+  it("keeps the merge flag on reel jobs when requested", () => {
     const store = createDatabase(":memory:");
     const [job] = enqueuePipelineJobs(store, [
       item({ branch: "reel", merge: true }),
     ]);
-    expect(job.merge).toBe(false);
-    expect(listQueue(store)[0].merge).toBe(false);
+    expect(job.merge).toBe(true);
+    expect(listQueue(store)[0].merge).toBe(true);
     store.close();
   });
 

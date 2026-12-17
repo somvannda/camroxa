@@ -101,6 +101,7 @@ async def preflight_music_plan(
         auto_gsuno=request.auto_gsuno,
         auto_video_after_suno=request.auto_video_after_suno,
         auto_merge_after_video=request.auto_merge_after_video,
+        auto_merge_reel_after_video=request.auto_merge_reel_after_video,
         auto_reel_after_video=request.auto_reel_after_video,
         auto_upload_youtube=request.auto_upload_youtube,
     )
@@ -150,6 +151,7 @@ async def create_batch(
         auto_gsuno=request.auto_gsuno,
         auto_video_after_suno=request.auto_video_after_suno,
         auto_merge_after_video=request.auto_merge_after_video,
+        auto_merge_reel_after_video=request.auto_merge_reel_after_video,
         auto_reel_after_video=request.auto_reel_after_video,
             auto_upload_youtube=request.auto_upload_youtube,
         song_count=request.song_count,

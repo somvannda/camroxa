@@ -156,6 +156,22 @@ function computeLocalVideo(
   const longBatchIds = new Set(
     jobs.filter((job) => job.branch === "long").map((job) => job.batchId),
   );
+  const reelBatchIds = new Set(
+    jobs.filter((job) => job.branch === "reel").map((job) => job.batchId),
+  );
+  const mergedLong =
+    batches.find((batch) => longBatchIds.has(batch.batchId) && Boolean(batch.mergedOutput)) ??
+    null;
+  const mergedReel =
+    batches.find((batch) => reelBatchIds.has(batch.batchId) && Boolean(batch.mergedOutput)) ??
+    null;
+  const merged = mergedLong ?? mergedReel;
+  const mergeFailed = batches.some(
+    (batch) =>
+      (longBatchIds.has(batch.batchId) || reelBatchIds.has(batch.batchId)) &&
+      batch.status === "failed" &&
+      batch.merge,
+  );
   const done = jobs.filter((job) => job.status === "done").length;
   const failed = jobs.filter((job) => job.status === "failed").length;
   const cancelled = jobs.filter((job) => job.status === "cancelled").length;
@@ -165,12 +181,6 @@ function computeLocalVideo(
   const percent = Math.round(
     jobs.reduce((sum, job) => sum + (job.status === "done" ? 100 : job.progress), 0) /
       Math.max(1, jobs.length),
-  );
-  // Only long 16:9 batches are eligible for merging; reels never merge auto.
-  const merged =
-    batches.find((batch) => longBatchIds.has(batch.batchId) && Boolean(batch.mergedOutput)) ?? null;
-  const mergeFailed = batches.some(
-    (batch) => longBatchIds.has(batch.batchId) && batch.status === "failed" && batch.merge,
   );
   const renderMs = jobs.reduce(
     (sum, job) => sum + (job.status === "done" ? (job.elapsedMs ?? 0) : 0),

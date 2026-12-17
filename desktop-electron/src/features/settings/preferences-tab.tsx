@@ -313,18 +313,29 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
         data-testid="settings-preferences-merging"
       >
         <div className="rounded-control border border-border bg-surface-1 p-3">
-          <CheckboxInput
-            id="settings-preferences-auto-merge"
-            label="Auto-merge long videos"
-            checked={draft.autoMergeAfterVideo}
-            disabled={busy}
-            onChange={(event) =>
-              ws.updatePreferences({ autoMergeAfterVideo: event.target.checked })
-            }
-          />
+          <div className="space-y-2">
+            <CheckboxInput
+              id="settings-preferences-auto-merge"
+              label="Merge Video (16:9)"
+              checked={draft.autoMergeAfterVideo}
+              disabled={busy}
+              onChange={(event) =>
+                ws.updatePreferences({ autoMergeAfterVideo: event.target.checked })
+              }
+            />
+            <CheckboxInput
+              id="settings-preferences-auto-merge-reel"
+              label="Merge Video (9:16)"
+              checked={draft.autoMergeReelAfterVideo}
+              disabled={busy}
+              onChange={(event) =>
+                ws.updatePreferences({ autoMergeReelAfterVideo: event.target.checked })
+              }
+            />
+          </div>
           <p className="mt-2 text-caption text-text-muted">
-            Off by default. When enabled, only long 16:9 videos are merged into an album. Reels
-            (9:16) are never auto-merged.
+            Merge Video (16:9) is on by default. Merge Video (9:16) is optional. Each enabled
+            format is merged into its own album when the branch finishes rendering.
           </p>
         </div>
       </Section>

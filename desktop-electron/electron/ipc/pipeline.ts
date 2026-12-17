@@ -541,11 +541,13 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         removeSiblings(batch.mergedOutput);
       }
       const batchJobs = listQueue(store).filter((job) => job.batchId === batchId);
-      const longOnly = batchJobs.length > 0 && batchJobs.every((job) => job.branch === "long");
+      const singleBranch =
+        batchJobs.length === 0 ||
+        new Set(batchJobs.map((job) => job.branch)).size === 1;
       store.upsertBatch({
         ...batch,
-        // Reels never auto-merge, even if an older queue row had merge set.
-        merge: longOnly ? batch.merge : false,
+        // Keep auto-merge only for a single-orientation batch.
+        merge: singleBranch ? batch.merge : false,
         status: "idle",
         mergedOutput: null,
         error: null,

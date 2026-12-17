@@ -12,6 +12,7 @@ type ToggleKey =
   | "autoGSuno"
   | "autoVideoAfterSuno"
   | "autoMergeAfterVideo"
+  | "autoMergeReelAfterVideo"
   | "autoReelAfterVideo"
   | "autoUploadYouTube";
 
@@ -154,10 +155,17 @@ export function AutomationCard({
         />
         <CheckField
           id="music-auto-merge"
-          label="Merge Video"
+          label="Merge Video (16:9)"
           checked={toggles.autoMergeAfterVideo}
           onChange={(value) => onToggle("autoMergeAfterVideo", value)}
           testId="toggle-auto-merge"
+        />
+        <CheckField
+          id="music-auto-merge-reel"
+          label="Merge Video (9:16)"
+          checked={toggles.autoMergeReelAfterVideo}
+          onChange={(value) => onToggle("autoMergeReelAfterVideo", value)}
+          testId="toggle-auto-merge-reel"
         />
         <CheckField
           id="music-auto-upload"

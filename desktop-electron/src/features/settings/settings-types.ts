@@ -639,8 +639,10 @@ export interface PreferencesDraft {
   imageReelThumbnail: boolean;
   /** 9:16 reel highlight length; 0 renders the full song. */
   reelDurationSec: ReelDurationSec;
-  /** Auto-merge long 16:9 videos only; reels are never auto-merged. Off by default. */
+  /** Merge long 16:9 videos after rendering. On by default. */
   autoMergeAfterVideo: boolean;
+  /** Merge reel 9:16 videos after rendering. Off by default. */
+  autoMergeReelAfterVideo: boolean;
 }
 
 export function normalizeImageSourceMode(value: unknown): "ai" | "manual" {
@@ -688,7 +690,8 @@ export function defaultPreferencesDraft(): PreferencesDraft {
     imageReelBackground: true,
     imageReelThumbnail: false,
     reelDurationSec: DEFAULT_REEL_DURATION_SEC,
-    autoMergeAfterVideo: false,
+    autoMergeAfterVideo: true,
+    autoMergeReelAfterVideo: false,
   };
 }
 
@@ -739,7 +742,8 @@ export function buildPreferencesDraft(settings: Record<string, unknown> | null |
     imageReelBackground: readBooleanSetting(raw, "imageReelBackground", true),
     imageReelThumbnail: readBooleanSetting(raw, "imageReelThumbnail", false),
     reelDurationSec: normalizeReelDuration(raw.reelDurationSec),
-    autoMergeAfterVideo: readBooleanSetting(raw, "autoMergeAfterVideo", false),
+    autoMergeAfterVideo: readBooleanSetting(raw, "autoMergeAfterVideo", true),
+    autoMergeReelAfterVideo: readBooleanSetting(raw, "autoMergeReelAfterVideo", false),
   };
 }
 
@@ -811,6 +815,7 @@ export function buildPreferencesPatch(
     ["imageReelBackground", "imageReelBackground"],
     ["imageReelThumbnail", "imageReelThumbnail"],
     ["autoMergeAfterVideo", "autoMergeAfterVideo"],
+    ["autoMergeReelAfterVideo", "autoMergeReelAfterVideo"],
   ];
   for (const [field, key] of booleanKeys) {
     if (draft[field] !== baseline[field]) patch[key] = Boolean(draft[field]);

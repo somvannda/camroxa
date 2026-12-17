@@ -168,8 +168,32 @@ describe("music credit parity", () => {
       input({ autoGSuno: true, autoVideo: true, autoMerge: true, autoReel: true }),
     );
     expect(reel?.videoOps).toBe(16);
-    // Auto-merge only applies to long 16:9 videos; reels are never merged.
+    // Reels are not merged unless Merge Video (9:16) is enabled too.
     expect(reel?.mergeOps).toBe(2);
+
+    const reelMerged = planCostBreakdown(
+      input({
+        autoGSuno: true,
+        autoVideo: true,
+        autoMerge: true,
+        autoMergeReel: true,
+        autoReel: true,
+      }),
+    );
+    expect(reelMerged?.videoOps).toBe(16);
+    expect(reelMerged?.mergeOps).toBe(4);
+    expect(reelMerged?.mergeTotal).toBe(40);
+
+    const noReelBranch = planCostBreakdown(
+      input({
+        autoGSuno: true,
+        autoVideo: true,
+        autoMerge: true,
+        autoMergeReel: true,
+        autoReel: false,
+      }),
+    );
+    expect(noReelBranch?.mergeOps).toBe(2);
 
     const noSuno = planCostBreakdown(input({ autoVideo: true, autoMerge: true }));
     expect(noSuno?.videoOps).toBe(0);

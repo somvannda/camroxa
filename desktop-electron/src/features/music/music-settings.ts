@@ -16,6 +16,7 @@ export interface MusicSettings {
   autoGSuno: boolean;
   autoVideoAfterSuno: boolean;
   autoMergeAfterVideo: boolean;
+  autoMergeReelAfterVideo: boolean;
   autoReelAfterVideo: boolean;
   autoUploadYouTube: boolean;
   imageLongBackground: boolean;
@@ -55,7 +56,8 @@ export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   autoGenImage: false,
   autoGSuno: false,
   autoVideoAfterSuno: false,
-  autoMergeAfterVideo: false,
+  autoMergeAfterVideo: true,
+  autoMergeReelAfterVideo: false,
   autoReelAfterVideo: false,
   autoUploadYouTube: false,
   imageLongBackground: true,
@@ -187,6 +189,11 @@ export function buildMusicSettings(settings: SettingsRecord | null | undefined):
       "autoMergeAfterVideo",
       DEFAULT_MUSIC_SETTINGS.autoMergeAfterVideo,
     ),
+    autoMergeReelAfterVideo: readBoolean(
+      raw,
+      "autoMergeReelAfterVideo",
+      DEFAULT_MUSIC_SETTINGS.autoMergeReelAfterVideo,
+    ),
     autoReelAfterVideo: readBoolean(
       raw,
       "autoReelAfterVideo",
@@ -256,6 +263,7 @@ export function musicSettingsPatch(settings: MusicSettings): Record<string, unkn
     autoGSuno: settings.autoGSuno,
     autoVideoAfterSuno: settings.autoVideoAfterSuno,
     autoMergeAfterVideo: settings.autoMergeAfterVideo,
+    autoMergeReelAfterVideo: settings.autoMergeReelAfterVideo,
     autoReelAfterVideo: settings.autoReelAfterVideo,
     autoUploadYouTube: settings.autoUploadYouTube,
     // Image-format preferences are owned by Settings -> Preferences and only

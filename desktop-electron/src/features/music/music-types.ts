@@ -105,6 +105,7 @@ export interface BatchCreatePayload {
   auto_gsuno: boolean;
   auto_video_after_suno: boolean;
   auto_merge_after_video: boolean;
+  auto_merge_reel_after_video: boolean;
   auto_reel_after_video: boolean;
   auto_upload_youtube: boolean;
   song_count: number;

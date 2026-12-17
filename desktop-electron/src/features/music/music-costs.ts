@@ -23,6 +23,8 @@ export interface PlanCostInput {
   autoGSuno: boolean;
   autoVideo: boolean;
   autoMerge: boolean;
+  /** Merge 9:16 reel videos too; requires autoReel and autoMerge. Off by default. */
+  autoMergeReel?: boolean;
   autoReel: boolean;
   autoUpload: boolean;
   dayCount: number | null;
@@ -239,16 +241,21 @@ export function planCostBreakdown(input: PlanCostInput): PlanCostBreakdown | nul
 
   const branches = input.autoReel ? 2 : 1;
   const videoBillable = input.autoVideo && input.autoGSuno;
-  // Long videos are required for the auto-merge path; reels add exports only.
-  const mergeBillable = videoBillable && input.autoMerge;
+  // Long (16:9) merges are the default; reel (9:16) merges are optional and
+  // need the Auto-Reel branch to exist. Each branch merges once per channel.
+  const longMergeOps =
+    videoBillable && input.autoMerge ? batchCount * MERGE_OPS_PER_BATCH : 0;
+  const reelMergeOps =
+    videoBillable && input.autoReel && input.autoMergeReel
+      ? batchCount * MERGE_OPS_PER_BATCH
+      : 0;
+  const mergeOps = longMergeOps + reelMergeOps;
   const videoOps = videoBillable ? songJobs * TRACKS_PER_SONG_PACKAGE * branches : 0;
-  // Auto-merge applies only to long 16:9 videos; reels are never merged automatically.
-  const mergeOps = mergeBillable ? batchCount * MERGE_OPS_PER_BATCH : 0;
 
   const videoUnit = operationUnitCost(input.videoCost);
   const mergeUnit = operationUnitCost(input.mergeCost);
   const videoTotal = !videoBillable ? 0 : videoUnit === null ? null : videoUnit * videoOps;
-  const mergeTotal = !mergeBillable ? 0 : mergeUnit === null ? null : mergeUnit * mergeOps;
+  const mergeTotal = mergeOps === 0 ? 0 : mergeUnit === null ? null : mergeUnit * mergeOps;
 
   const publishUnit = operationUnitCost(input.publishCost);
   const uploadOps = input.autoUpload && mergeOps > 0 ? mergeOps * PUBLISH_OPS_PER_MERGE : 0;
@@ -256,7 +263,7 @@ export function planCostBreakdown(input: PlanCostInput): PlanCostBreakdown | nul
     uploadOps <= 0 ? 0 : publishUnit === null ? null : publishUnit * uploadOps;
 
   const videoMergeTotal =
-    videoBillable || mergeBillable
+    videoBillable || mergeOps > 0
       ? videoTotal === null || mergeTotal === null
         ? null
         : videoTotal + mergeTotal

@@ -81,8 +81,10 @@ export interface AutoVideoSwitches {
   long: boolean;
   /** Video (9:16) */
   reel: boolean;
-  /** Merge Long Video (16:9 only; reels never auto-merge) */
+  /** Merge Video (16:9) */
   merge: boolean;
+  /** Merge Video (9:16) */
+  mergeReel: boolean;
   /** Reel highlight length in seconds; 0 means full song. */
   reelDurationSec?: number;
 }
@@ -312,6 +314,9 @@ export function selectAutoVideoCandidate(
       }));
 
       const mergeDate = dayMonth(row.run_date);
+      const mergeThisBranch =
+        branch === "long" ? input.settings.merge : input.settings.mergeReel;
+      const baseMergeName = `${batchAlbum || "album"}${mergeDate ? `_${mergeDate}` : ""}`;
       return {
         key: `${externalBatchId}:${clean(meta.profile_id)}:${clean(meta.role)}`,
         externalBatchId,
@@ -320,9 +325,10 @@ export function selectAutoVideoCandidate(
         templateId,
         outputDir: runDir,
         backgroundPath,
-        // Only long 16:9 albums auto-merge; reel renders stay per-track.
-        merge: branch === "long" && input.settings.merge,
-        mergeName: `${batchAlbum || "album"}${mergeDate ? `_${mergeDate}` : ""}`,
+        // Each branch has its own checkbox and pipeline batch id, so a merge can
+        // never combine a 16:9 long render with a 9:16 reel render.
+        merge: mergeThisBranch,
+        mergeName: branch === "reel" ? `${baseMergeName}_REEL` : baseMergeName,
         jobs,
       };
     }

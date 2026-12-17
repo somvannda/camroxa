@@ -32,7 +32,7 @@ export interface PipelineQueueItem {
   title: string;
   artist: string;
   album: string;
-  /** The batch merges its long-form (16:9) outputs when this is true; reels never merge. */
+  /** The batch merges its branch outputs (16:9 long or 9:16 reel) when true. */
   merge: boolean;
   status: PipelineJobStatus;
   stage: string;
@@ -103,7 +103,7 @@ function parsePayload(payload: string): PipelineQueueInput | null {
       title: typeof value.title === "string" ? value.title : "",
       artist: typeof value.artist === "string" ? value.artist : "",
       album: typeof value.album === "string" ? value.album : "",
-      merge: value.branch === "long" && value.merge === true,
+      merge: value.merge === true,
       reelDurationSec: normalizeReelDuration(value.reelDurationSec),
     };
   } catch {
@@ -176,7 +176,7 @@ export function enqueuePipelineJobs(store: Store, inputs: PipelineQueueInput[]):
       title: input.title ?? "",
       artist: input.artist ?? "",
       album: input.album ?? "",
-      merge: input.branch === "long" && input.merge === true,
+      merge: input.merge === true,
       reelDurationSec: normalizeReelDuration(input.reelDurationSec),
     };
     const previous = retryable.get(key) ?? null;

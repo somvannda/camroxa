@@ -404,8 +404,8 @@ describe("pipeline orchestrator", () => {
     deps.store.close();
   });
 
-  it("never auto-merges reel batches even when merge is requested", async () => {
-    let mergeCalls = 0;
+  it("merges reel batches when Merge Video (9:16) is requested", async () => {
+    const mergeCalls: string[][] = [];
     const deps = baseDeps({
       readTemplate: () => reelTemplateSource(),
       probeMedia: async () => ({
@@ -414,8 +414,8 @@ describe("pipeline orchestrator", () => {
         height: 320,
         videoCodec: "h264",
       }),
-      merge: async (_inputs, output) => {
-        mergeCalls += 1;
+      merge: async (inputs, output) => {
+        mergeCalls.push([...inputs]);
         return { output };
       },
       render: async (input) => ({ output: path.join(root, `${input.outputName}.mp4`) }),
@@ -435,14 +435,46 @@ describe("pipeline orchestrator", () => {
     const runner = new PipelineRunner(deps);
     const summary = await runner.run();
     expect(summary.done).toBe(2);
+    expect(summary.merged).toHaveLength(1);
+    expect(mergeCalls).toHaveLength(1);
+    expect(mergeCalls[0]).toHaveLength(2);
+    expect(deps.store.getBatch("reel-batch")?.mergedOutput).toBeTruthy();
+    deps.store.close();
+  });
+
+  it("refuses to auto-merge a batch that mixes 16:9 and 9:16 rows", async () => {
+    let mergeCalls = 0;
+    const deps = baseDeps({
+      readTemplate: (id) =>
+        id === "reel-template" ? reelTemplateSource() : templateSource(id),
+      probeMedia: async (filePath) =>
+        filePath.includes("Reel Song")
+          ? { durationSec: 2, width: 180, height: 320, videoCodec: "h264" }
+          : { durationSec: 2, width: 320, height: 180, videoCodec: "h264" },
+      merge: async (_inputs, output) => {
+        mergeCalls += 1;
+        return { output };
+      },
+      render: async (input) => ({ output: path.join(root, `${input.outputName}.mp4`) }),
+    });
+    seedBatch(deps, "mixed-batch", true);
+    enqueuePipelineJobs(deps.store, [
+      item({ batchId: "mixed-batch", branch: "long", templateId: "template-a", merge: true, title: "Long Song" }),
+      item({
+        batchId: "mixed-batch",
+        branch: "reel",
+        templateId: "reel-template",
+        audioPath: path.join(root, "song-2.mp3"),
+        title: "Reel Song",
+        merge: true,
+      }),
+    ]);
+    const runner = new PipelineRunner(deps);
+    const summary = await runner.run();
+    expect(summary.done).toBe(2);
     expect(summary.merged).toHaveLength(0);
     expect(mergeCalls).toBe(0);
-    expect(deps.store.getBatch("reel-batch")?.mergedOutput).toBeNull();
-
-    const explicit = await runner.mergeCompleted("reel-batch");
-    expect(explicit.output).toBe("");
-    expect(explicit.message).toMatch(/Only long 16:9 videos can be merged/);
-    expect(mergeCalls).toBe(0);
+    expect(deps.store.getBatch("mixed-batch")?.mergedOutput).toBeNull();
     deps.store.close();
   });
 

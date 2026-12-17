@@ -273,7 +273,7 @@ export class PipelineRunner {
           const batch = store.getBatch(batchId);
           if (batch?.merge !== true) return false;
           const jobs = listQueue(store).filter((job) => job.batchId === batchId);
-          return jobs.length > 0 && jobs.every((job) => job.branch === "long");
+          return jobs.length > 0 && new Set(jobs.map((job) => job.branch)).size === 1;
         },
         onUpdate: (job) => this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" }),
         render: (job) => this.renderOne(job),
@@ -449,6 +449,7 @@ export class PipelineRunner {
    * The automatic path only merges batches enqueued with `merge: true`. The
    * explicit action is the user asking for the album, so it does not depend on
    * that flag (a batch completed under an older build may never have merged).
+   * A single batch merges one branch (long 16:9 or reel 9:16), never a mix.
    */
   async mergeCompleted(batchId: string): Promise<{ output: string; message: string | null }> {
     const store = this.deps.store;
@@ -482,12 +483,12 @@ export class PipelineRunner {
     const jobs = latestPerWork(
       listQueue(store).filter((job) => job.batchId === batchId),
     );
-    if (jobs.some((job) => job.branch !== "long")) {
+    if (new Set(jobs.map((job) => job.branch)).size > 1) {
       if (options.explicit === true) {
         store.upsertBatch({
           ...batch,
           status: "failed",
-          error: "Only long 16:9 videos can be merged.",
+          error: "Cannot merge 16:9 and 9:16 videos together.",
           updatedAt: this.now(),
         });
         this.deps.onEvent?.({ batchId, reason: "failed" });

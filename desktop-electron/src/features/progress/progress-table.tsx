@@ -458,29 +458,32 @@ export function ProgressTable({
   const canRetryImages = Boolean(menu && onRetryImage);
   const menuLocal = menu ? localVideoForRow(menu.row, pipeline) : null;
   const longJobs = menuLocal?.jobs.filter((job) => job.branch === "long") ?? [];
-  const mergeJob = longJobs[0] ?? null;
+  const reelJobs = menuLocal?.jobs.filter((job) => job.branch === "reel") ?? [];
+  const mergeJobs = longJobs.length > 0 ? longJobs : reelJobs;
+  const mergeBranchLabel = longJobs.length > 0 ? "long 16:9" : "reel 9:16";
+  const mergeJob = mergeJobs[0] ?? null;
   const mergeBatchId = mergeJob
     ? (pipeline?.jobs.find((job) => job.id === mergeJob.id)?.batchId ?? null)
     : null;
-  const longRunning = longJobs.some(
+  const mergeRunning = mergeJobs.some(
     (job) => job.status === "rendering" || job.status === "encoding" || job.status === "queued",
   );
-  const longFailed = longJobs.some(
+  const mergeFailedJobs = mergeJobs.some(
     (job) => job.status === "failed" || job.status === "cancelled",
   );
-  const longDone = longJobs.length > 0 && longJobs.every((job) => job.status === "done");
-  const mergeReady = Boolean(mergeBatchId && longDone && !longFailed && !longRunning);
+  const mergeDone = mergeJobs.length > 0 && mergeJobs.every((job) => job.status === "done");
+  const mergeReady = Boolean(mergeBatchId && mergeDone && !mergeFailedJobs && !mergeRunning);
   const canMerge = Boolean(mergeBatchId && mergeReady && onPipelineMerge);
   const mergeHint = !menuLocal || menuLocal.total === 0
     ? "No local render queue for this run."
-    : longJobs.length === 0
-      ? "Only long 16:9 videos can be merged."
-      : longFailed
-        ? "Retry the failed long renders before merging."
-        : longRunning
-          ? "Wait for the running long render to finish."
-          : !longDone
-            ? "All long tracks must finish rendering before merging."
+    : mergeJobs.length === 0
+      ? "No videos are ready to merge."
+      : mergeFailedJobs
+        ? `Retry the failed ${mergeBranchLabel} renders before merging.`
+        : mergeRunning
+          ? `Wait for the running ${mergeBranchLabel} render to finish.`
+          : !mergeDone
+            ? `All ${mergeBranchLabel} tracks must finish rendering before merging.`
             : undefined;
   const rowForceJobIds = menuLocal?.jobs.map((job) => job.id) ?? [];
   const draftFailures = menu?.row.meta.draft_failed_song_ids ?? [];

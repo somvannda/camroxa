@@ -128,6 +128,7 @@ class BatchCreateRequest(BaseModel):
     auto_gsuno: bool = False
     auto_video_after_suno: bool = False
     auto_merge_after_video: bool = False
+    auto_merge_reel_after_video: bool = False
     auto_reel_after_video: bool = False
     auto_upload_youtube: bool = False
     song_count: int = Field(ge=1, le=50)
@@ -183,6 +184,7 @@ class MusicPlanPreflightRequest(BaseModel):
     auto_gsuno: bool = False
     auto_video_after_suno: bool = False
     auto_merge_after_video: bool = False
+    auto_merge_reel_after_video: bool = False
     auto_reel_after_video: bool = False
     auto_upload_youtube: bool = False
 

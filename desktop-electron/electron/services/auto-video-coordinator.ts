@@ -320,10 +320,15 @@ export class AutoVideoCoordinator {
     // Read every tick: the user can check/uncheck Video at any moment.
     const response = await this.request({ method: "GET", path: "/settings" });
     const data = asRecord(response.data);
+    const longMergeSetting = data.autoMergeAfterVideo;
+    const hasLongMergeSetting =
+      longMergeSetting !== undefined && longMergeSetting !== null;
     return {
       long: readBoolean(data.autoVideoAfterSuno),
       reel: readBoolean(data.autoReelAfterVideo),
-      merge: readBoolean(data.autoMergeAfterVideo),
+      // Merge Video (16:9) is on by default; an explicit saved false turns it off.
+      merge: hasLongMergeSetting ? readBoolean(longMergeSetting) : true,
+      mergeReel: readBoolean(data.autoMergeReelAfterVideo),
       reelDurationSec: normalizeReelDuration(data.reelDurationSec),
     };
   }

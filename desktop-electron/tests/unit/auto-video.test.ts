@@ -11,7 +11,7 @@ function baseInput(patch: Partial<AutoVideoSelectInput> = {}): AutoVideoSelectIn
     reel: "C:/runs/b1/background-9x16.png",
   };
   return {
-    settings: { long: true, reel: false, merge: true },
+    settings: { long: true, reel: false, merge: true, mergeReel: false },
     rows: [
       {
         batch: "b1",
@@ -80,7 +80,9 @@ function baseInput(patch: Partial<AutoVideoSelectInput> = {}): AutoVideoSelectIn
 describe("auto-video candidate selection", () => {
   it("returns nothing when both video checkboxes are off", () => {
     expect(
-      selectAutoVideoCandidate(baseInput({ settings: { long: false, reel: false, merge: true } })),
+      selectAutoVideoCandidate(
+        baseInput({ settings: { long: false, reel: false, merge: true, mergeReel: false } }),
+      ),
     ).toBeNull();
   });
 
@@ -159,7 +161,9 @@ describe("auto-video candidate selection", () => {
   });
 
   it("renders the reel independently when only 9:16 is checked", () => {
-    const input = baseInput({ settings: { long: false, reel: true, merge: false } });
+    const input = baseInput({
+      settings: { long: false, reel: true, merge: false, mergeReel: false },
+    });
     const candidate = selectAutoVideoCandidate(input);
     expect(candidate?.branch).toBe("reel");
     expect(candidate?.pipelineBatchId).toBe("b1:reel:p1:ok");
@@ -169,19 +173,25 @@ describe("auto-video candidate selection", () => {
 
   it("carries the reel highlight duration only on reel jobs", () => {
     const longOnly = selectAutoVideoCandidate(
-      baseInput({ settings: { long: true, reel: false, merge: false, reelDurationSec: 60 } }),
+      baseInput({
+        settings: { long: true, reel: false, merge: false, mergeReel: false, reelDurationSec: 60 },
+      }),
     );
     expect(longOnly?.jobs[0].reelDurationSec).toBeUndefined();
 
     const reel = selectAutoVideoCandidate(
-      baseInput({ settings: { long: false, reel: true, merge: false, reelDurationSec: 60 } }),
+      baseInput({
+        settings: { long: false, reel: true, merge: false, mergeReel: false, reelDurationSec: 60 },
+      }),
     );
     expect(reel?.branch).toBe("reel");
     expect(reel?.jobs.every((job) => job.reelDurationSec === 60)).toBe(true);
   });
 
   it("moves to the reel after the long branch is already rendered locally", () => {
-    const input = baseInput({ settings: { long: true, reel: true, merge: true } });
+    const input = baseInput({
+      settings: { long: true, reel: true, merge: true, mergeReel: false },
+    });
     input.localJobs = [
       { batchId: "b1:long:p1:ok", branch: "long", status: "done" },
       { batchId: "b1:long:p1:ok", branch: "long", status: "done" },
@@ -191,8 +201,20 @@ describe("auto-video candidate selection", () => {
     expect(candidate?.merge).toBe(false);
   });
 
+  it("merges the reel branch when Merge Video (9:16) is checked", () => {
+    const input = baseInput({
+      settings: { long: false, reel: true, merge: true, mergeReel: true },
+    });
+    const candidate = selectAutoVideoCandidate(input);
+    expect(candidate?.branch).toBe("reel");
+    expect(candidate?.merge).toBe(true);
+    expect(candidate?.mergeName).toBe("Night Album_2011_REEL");
+  });
+
   it("treats long_ready/reel_ready as asset readiness, not completed renders", () => {
-    const input = baseInput({ settings: { long: true, reel: false, merge: false } });
+    const input = baseInput({
+      settings: { long: true, reel: false, merge: false, mergeReel: false },
+    });
     input.rows[0].meta.long_ready = true;
     input.rows[0].meta.reel_ready = true;
     const candidate = selectAutoVideoCandidate(input);
@@ -201,7 +223,9 @@ describe("auto-video candidate selection", () => {
   });
 
   it("falls back to the reel when the long background is not ready", () => {
-    const input = baseInput({ settings: { long: true, reel: true, merge: true } });
+    const input = baseInput({
+      settings: { long: true, reel: true, merge: true, mergeReel: false },
+    });
     input.resolveBackground = (row, branch) =>
       branch === "reel" ? (row.meta.background_9x16_path ?? null) : null;
     const candidate = selectAutoVideoCandidate(input);

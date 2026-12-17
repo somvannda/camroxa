@@ -19290,6 +19290,11 @@ export interface components {
              */
             auto_merge_after_video: boolean;
             /**
+             * Auto Merge Reel After Video
+             * @default false
+             */
+            auto_merge_reel_after_video?: boolean;
+            /**
              * Auto Reel After Video
              * @default false
              */
@@ -22955,6 +22960,11 @@ export interface components {
              * @default false
              */
             auto_merge_after_video: boolean;
+            /**
+             * Auto Merge Reel After Video
+             * @default false
+             */
+            auto_merge_reel_after_video?: boolean;
             /**
              * Auto Reel After Video
              * @default false

@@ -348,7 +348,7 @@ describe("AutoVideoCoordinator", () => {
     store.close();
   });
 
-  it("renders a reel on its own when only 9:16 is checked", async () => {
+  it("renders and merges a reel when 9:16 and Merge Video (9:16) are on", async () => {
     const root = tempRoot();
     const templatesRoot = path.join(root, "templates");
     const runDir = path.join(root, "run");
@@ -378,6 +378,7 @@ describe("AutoVideoCoordinator", () => {
               autoVideoAfterSuno: false,
               autoReelAfterVideo: true,
               autoMergeAfterVideo: false,
+              autoMergeReelAfterVideo: true,
               reelDurationSec: 60,
             });
           case "/profiles":
@@ -434,6 +435,91 @@ describe("AutoVideoCoordinator", () => {
       templateId: "reel-1",
       backgroundPath: path.join(runDir, "background-9x16.png"),
       reelDurationSec: 60,
+      merge: true,
+    });
+    store.close();
+  });
+
+  it("defaults Merge Video (16:9) to on when the setting has never been saved", async () => {
+    const root = tempRoot();
+    const templatesRoot = path.join(root, "templates");
+    const runDir = path.join(root, "run");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, "1. First Light.mp3"), Buffer.from("audio"));
+    fs.writeFileSync(path.join(runDir, "background-16x9.png"), Buffer.from("png"));
+    saveVideoTemplate({
+      root: templatesRoot,
+      name: "Long",
+      snapshotJson: snapshot(1920, 1080),
+      kind: "long",
+      id: "long-1",
+    });
+
+    const store = createDatabase(":memory:");
+    const coordinator = new AutoVideoCoordinator({
+      store,
+      templatesRoot,
+      isRunnerRunning: () => false,
+      startRunner: () => {},
+      log: () => {},
+      hasSession: () => true,
+      request: async (request) => {
+        switch (request.path) {
+          case "/settings":
+            return response({ autoVideoAfterSuno: true, autoReelAfterVideo: false });
+          case "/profiles":
+            return response([{ id: "p1", name: "Night Shift", video_template_id: "long-1" }]);
+          case "/progress":
+            return response({
+              rows: [
+                {
+                  batch: "b1",
+                  run_date: "2026-11-20",
+                  meta: {
+                    batch_id: "b1",
+                    profile_id: "p1",
+                    role: "OK",
+                    run_dir: runDir,
+                    background_16x9_path: path.join(runDir, "background-16x9.png"),
+                    expected: 1,
+                    saved: 1,
+                    download_pending: 0,
+                    download_ready: 1,
+                  },
+                },
+              ],
+            });
+          case "/music/history":
+            return response({
+              batches: [
+                {
+                  batch_id: "b1",
+                  ok_album: "Night Album",
+                  songs: [
+                    {
+                      title: "First Light",
+                      output_dir_ok: runDir,
+                      downloaded_ok: true,
+                    },
+                  ],
+                },
+              ],
+            });
+          default:
+            throw new Error(`Unexpected request ${request.path}`);
+        }
+      },
+    });
+
+    coordinator.start({ immediate: false });
+    await coordinator.tick();
+    coordinator.stop();
+    const jobs = listQueue(store);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      batchId: "b1:long:p1:OK",
+      branch: "long",
+      merge: true,
     });
     store.close();
   });

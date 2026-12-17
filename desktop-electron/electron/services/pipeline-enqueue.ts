@@ -49,11 +49,11 @@ export function enqueuePipelineRequest(
   const now = Date.now();
   const existing = store.getBatch(result.batchId);
   const requestedMergeName = request.mergeName?.trim() ?? "";
-  // Automatic merging is long (16:9) only. A reel-only request can never turn
-  // the batch's merge flag on, even when an older client asked for it.
-  const longOnlyRequest =
-    request.jobs.length > 0 && request.jobs.every((job) => job.branch === "long");
-  const mergeRequested = longOnlyRequest && (request.merge === true || existing?.merge === true);
+  // One batch merges one orientation only; never combine 16:9 and 9:16 rows.
+  const branches = new Set(request.jobs.map((job) => job.branch));
+  const singleBranchRequest = request.jobs.length > 0 && branches.size === 1;
+  const mergeRequested =
+    singleBranchRequest && (request.merge === true || existing?.merge === true);
   store.upsertBatch({
     batchId: result.batchId,
     outputDir,

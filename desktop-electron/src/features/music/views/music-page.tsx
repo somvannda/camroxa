@@ -264,6 +264,7 @@ export function MusicPage() {
         autoGSuno: settings.autoGSuno,
         autoVideo: settings.autoVideoAfterSuno,
         autoMerge: settings.autoMergeAfterVideo,
+        autoMergeReel: settings.autoMergeReelAfterVideo,
         autoReel: settings.autoReelAfterVideo,
         autoUpload: false,
         dayCount,
@@ -697,6 +698,7 @@ export function MusicPage() {
             auto_gsuno: settings.autoGSuno,
             auto_video_after_suno: settings.autoVideoAfterSuno,
             auto_merge_after_video: settings.autoMergeAfterVideo,
+            auto_merge_reel_after_video: settings.autoMergeReelAfterVideo,
             auto_reel_after_video: settings.autoReelAfterVideo,
             auto_upload_youtube: false,
             song_count: settings.songCount,
@@ -972,6 +974,7 @@ export function MusicPage() {
               autoGSuno: settings.autoGSuno,
               autoVideoAfterSuno: settings.autoVideoAfterSuno,
               autoMergeAfterVideo: settings.autoMergeAfterVideo,
+              autoMergeReelAfterVideo: settings.autoMergeReelAfterVideo,
               autoReelAfterVideo: settings.autoReelAfterVideo,
               autoUploadYouTube: settings.autoUploadYouTube,
             }}
