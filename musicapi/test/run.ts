@@ -22,5 +22,6 @@ import "./clips.test.js";
 import "./suno-error.test.js";
 import "./poll-clips.test.js";
 import "./captcha.test.js";
+import "./alert-repeat.test.js";
 import "./studio-sync.test.js";
 import "./studio-state-codec.test.js";

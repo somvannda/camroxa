@@ -28,6 +28,7 @@ const SESSION_COOKIE_ADMIN_CSRF = "sunosession_admin_csrf";
 import { OAuth2Client } from "google-auth-library";
 import { config, isProduction } from "./config.js";
 import { callbackSignatureHeaders } from "./callbackSignature.js";
+import { nextAlertAction, type AlertNotificationState } from "./alertRepeat.js";
 import { maskedIntegrations, updateIntegrations } from "./runtimeSettings.js";
 import { assertCallbackUrlAllowed, CallbackUrlError, isCallbackSentinel } from "./callbackUrl.js";
 import { trustProxyOption } from "./trustProxy.js";
@@ -736,11 +737,11 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
   });
 
   // Alert evaluator state (task 5.5, REQUIREMENTS §4.10). `alertState` maps an
-  // alert id to a fingerprint of its last-notified content so the Telegram push
-  // only fires on a state change (new alert, changed message, or recovery) — the
-  // same "notify once" behaviour the ops healthcheck script keeps in a state
-  // file, held in memory here because this process owns the alert lifecycle.
-  const alertState = new Map<string, string>();
+  // alert id to its last-notified severity and send time so the Telegram push
+  // fires on a state change (new alert or changed severity), on recovery, and
+  // then repeats while the alert stays active (ALERT_REPEAT_INTERVAL_MS,
+  // default 3 hours) instead of paging once and going silent.
+  const alertState = new Map<string, AlertNotificationState>();
   let alertTimer: ReturnType<typeof setInterval> | null = null;
   let sessionTimer: ReturnType<typeof setInterval> | null = null;
   let mailTimer: ReturnType<typeof setInterval> | null = null;
@@ -6358,20 +6359,33 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
   /**
    * Diff a fresh report against the last notified state and push only the
    * differences: one message per newly-raised alert, one per alert whose
-   * severity changed, and one per alert that has since cleared. Dedupe on
-   * `type|severity` — not the message body, whose live numbers (`304/403`, a
-   * dropping rate, account balances) change every evaluation. Keying on the body
-   * re-paged an ongoing incident every check interval.
+   * severity changed, and one per alert that has since cleared. While an alert
+   * stays active at the same severity, re-send it once `repeatIntervalMs`
+   * (default 3 hours) has elapsed so a still-broken condition keeps reminding
+   * operators. Dedupe on `type|severity` — not the message body, whose live
+   * numbers (`304/403`, a dropping rate, account balances) change every
+   * evaluation, which would otherwise page on every check interval.
    */
   async function syncAlertState(report: AlertReport): Promise<void> {
+    const now = Date.now();
+    const repeatIntervalMs = config.alerts.repeatIntervalMs;
     const current = new Map<string, string>();
     for (const a of report.alerts) current.set(a.id, a.severity);
     const scope = `Camxora Music API (${config.environment})`;
     for (const alert of report.alerts) {
-      if (alertState.get(alert.id) !== current.get(alert.id)) {
-        if (await sendTelegram(`[ALERT] ${scope} — ${alert.type}\n${alert.message}`)) {
-          app.log.warn({ alert: alert.id }, "alert notification sent");
-        }
+      const action = nextAlertAction(
+        alertState.get(alert.id),
+        alert.severity,
+        now,
+        repeatIntervalMs,
+      );
+      if (action === "none") continue;
+      if (await sendTelegram(`[ALERT] ${scope} — ${alert.type}\n${alert.message}`)) {
+        app.log.warn(
+          { alert: alert.id, repeat: action === "repeat" },
+          "alert notification sent",
+        );
+        alertState.set(alert.id, { severity: alert.severity, lastSentAt: now });
       }
     }
     for (const id of [...alertState.keys()]) {
@@ -6379,10 +6393,9 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
         if (await sendTelegram(`[RESOLVED] ${scope} — ${id} cleared.`)) {
           app.log.info({ alert: id }, "alert recovery notification sent");
         }
+        alertState.delete(id);
       }
     }
-    alertState.clear();
-    for (const [id, fingerprint] of current) alertState.set(id, fingerprint);
   }
 
   /** Start the periodic evaluator; a non-positive interval leaves it disabled. */
@@ -8414,7 +8427,7 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
   // Live alert report for the panel. Notifying Telegram is a side effect here so
   // that opening the panel acts as a manual check when the background loop is
   // disabled (`ALERT_CHECK_INTERVAL_MS=0`); when the loop is on it is harmless,
-  // because `syncAlertState` only sends on an actual state change.
+  // because `syncAlertState` only sends on a state change or repeat interval.
   app.get("/admin/alerts", async (req, reply) => {
     if (!(await requireAdmin(req, reply))) return;
     const report = await evaluateAlerts();

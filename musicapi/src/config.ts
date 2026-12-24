@@ -284,6 +284,11 @@ export const config = {
     telegramBotToken: process.env.ALERT_TELEGRAM_BOT_TOKEN ?? "",
     telegramChatId: process.env.ALERT_TELEGRAM_CHAT_ID ?? "",
     checkIntervalMs: Number(process.env.ALERT_CHECK_INTERVAL_MS ?? 300_000),
+    /**
+     * Re-send an alert that is still active every this many milliseconds.
+     * Defaults to 3 hours; 0 restores notify-on-state-change-only behaviour.
+     */
+    repeatIntervalMs: Number(process.env.ALERT_REPEAT_INTERVAL_MS ?? 3 * 60 * 60_000),
   },
   /**
    * Outbound mail (Resend). Every message — receipts, credit alerts, campaigns,
