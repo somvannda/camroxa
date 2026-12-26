@@ -1,3 +1,4 @@
+/* global HTMLButtonElement, document, window */
 /**
  * Rendered golden-set regression.
  *

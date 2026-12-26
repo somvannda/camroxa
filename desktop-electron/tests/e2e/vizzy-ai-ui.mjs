@@ -1,3 +1,4 @@
+/* global document, getComputedStyle, window */
 /**
  * AI Studio UI regression test.
  *
@@ -30,7 +31,6 @@ fs.writeFileSync(
   path.join(aiAssetsRoot, "session-1", "asset-row-1.png"),
   PNG_BYTES,
 );
-const AI_ASSET_URL = "/ai-assets/session-1/asset-row-1.png";
 const referencePath = path.join(aiAssetsRoot, "reference.png");
 fs.writeFileSync(referencePath, PNG_BYTES);
 
