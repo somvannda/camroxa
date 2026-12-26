@@ -5,6 +5,32 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/livez": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness Check",
+        "description": "Cheap liveness probe for uptime monitors.\n\n``/health`` fans out to every external provider with 3 s timeouts, so it can\ntake tens of seconds under load while the process is perfectly healthy. A\nmonitor that only needs \"is the API answering\" should poll this instead.",
+        "operationId": "liveness_check_livez_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Liveness Check Livez Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -29,6 +55,32 @@
         }
       }
     },
+    "/api/v1/livez": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness Check",
+        "description": "Cheap liveness probe for uptime monitors.\n\n``/health`` fans out to every external provider with 3 s timeouts, so it can\ntake tens of seconds under load while the process is perfectly healthy. A\nmonitor that only needs \"is the API answering\" should poll this instead.",
+        "operationId": "liveness_check_api_v1_livez_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Liveness Check Api V1 Livez Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -46,6 +98,32 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Health Check Api V1 Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/livez": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness Check",
+        "description": "Cheap liveness probe for uptime monitors.\n\n``/health`` fans out to every external provider with 3 s timeouts, so it can\ntake tens of seconds under load while the process is perfectly healthy. A\nmonitor that only needs \"is the API answering\" should poll this instead.",
+        "operationId": "liveness_check_api_v3_livez_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Liveness Check Api V3 Livez Get"
                 }
               }
             }
@@ -11390,6 +11468,77 @@
         }
       }
     },
+    "/api/v1/batches/{batch_id}/music-theme": {
+      "get": {
+        "tags": [
+          "batches"
+        ],
+        "summary": "Get the channel theme a batch was generated with",
+        "description": "Return the stored theme; ``theme`` is null for batches without a brief.",
+        "operationId": "get_batch_music_theme_api_v1_batches__batch_id__music_theme_get",
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": "Response Get Batch Music Theme Api V1 Batches  Batch Id  Music Theme Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/batches/{batch_id}/songs/{song_id}/retry-draft": {
       "post": {
         "tags": [
@@ -21128,6 +21277,76 @@
         }
       }
     },
+    "/api/v1/media/channel-profiles/{profile_id}/logo-thumb": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Get Channel Profile Logo Thumbnail",
+        "description": "Small cached WebP logo for report tables and compact admin lists.",
+        "operationId": "get_channel_profile_logo_thumbnail_api_v1_media_channel_profiles__profile_id__logo_thumb_get",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 512,
+              "minimum": 16,
+              "default": 96,
+              "title": "Size"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/channel-profiles/{profile_id}/covers/{index}": {
       "get": {
         "tags": [
@@ -23514,6 +23733,88 @@
         }
       }
     },
+    "/api/v1/admin/image-prompts/reports": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Image Prompt Reports",
+        "description": "Library-prompt usage by channel profile, prompt, and day.",
+        "operationId": "get_image_prompt_reports_api_v1_admin_image_prompts_reports_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Days"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagePromptReportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/image-prompts/{style_id}": {
       "patch": {
         "tags": [
@@ -23684,6 +23985,822 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImagePromptImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/generate": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Generate",
+        "operationId": "generate_api_v1_ai_studio_generate_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/modify": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Modify",
+        "operationId": "modify_api_v1_ai_studio_modify_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/recreate": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Recreate",
+        "operationId": "recreate_api_v1_ai_studio_recreate_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/critique": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Critique",
+        "description": "Review a rendered frame and return bounded, safe repair suggestions.",
+        "operationId": "critique_api_v1_ai_studio_critique_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioCritiqueRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioCritiqueResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Task",
+        "operationId": "get_task_api_v1_ai_studio_tasks__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioTaskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/tasks/{task_id}/events": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Stream Task Events",
+        "operationId": "stream_task_events_api_v1_ai_studio_tasks__task_id__events_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/tasks/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Cancel Task",
+        "operationId": "cancel_task_api_v1_ai_studio_tasks__task_id__cancel_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioCancelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/sessions/{session_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Session",
+        "operationId": "get_session_api_v1_ai_studio_sessions__session_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioSessionDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/sessions/{session_id}/usage": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Session Usage",
+        "operationId": "get_session_usage_api_v1_ai_studio_sessions__session_id__usage_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioUsageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/history/{composition_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get History",
+        "operationId": "get_history_api_v1_ai_studio_history__composition_id__get",
+        "parameters": [
+          {
+            "name": "composition_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Composition Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiStudioChangeResponse"
+                  },
+                  "title": "Response Get History Api V1 Ai Studio History  Composition Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/history/{change_id}/revert": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Revert Change",
+        "operationId": "revert_change_api_v1_ai_studio_history__change_id__revert_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Change Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioRevertResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/assets/{asset_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Asset",
+        "operationId": "get_asset_api_v1_ai_studio_assets__asset_id__get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioAssetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/studio/assets/{asset_id}/content": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Asset Content",
+        "operationId": "get_asset_content_api_v1_ai_studio_assets__asset_id__content_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editor/capabilities": {
+      "get": {
+        "tags": [
+          "editor"
+        ],
+        "summary": "Get Editor Capabilities",
+        "operationId": "get_editor_capabilities_api_v1_editor_capabilities_get",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCapabilityVersionResponse"
                 }
               }
             }
@@ -26027,6 +27144,26 @@
                 "schema": {
                   "$ref": "#/components/schemas/PublicDesktopReleaseResponse"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/desktop-release/latest.yml": {
+      "get": {
+        "tags": [
+          "public-desktop"
+        ],
+        "summary": "electron-updater feed for the published desktop release",
+        "description": "Generate the generic-provider feed electron-updater polls.\n\nThe installer is hosted by this API, so the sha512/size are derived from the\nstored file instead of asking the release operator to upload a second asset.",
+        "operationId": "get_desktop_release_latest_yml_api_v1_public_desktop_release_latest_yml_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -45821,6 +46958,77 @@
         }
       }
     },
+    "/api/v3/batches/{batch_id}/music-theme": {
+      "get": {
+        "tags": [
+          "batches"
+        ],
+        "summary": "Get the channel theme a batch was generated with",
+        "description": "Return the stored theme; ``theme`` is null for batches without a brief.",
+        "operationId": "get_batch_music_theme_api_v3_batches__batch_id__music_theme_get",
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": "Response Get Batch Music Theme Api V3 Batches  Batch Id  Music Theme Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v3/batches/{batch_id}/songs/{song_id}/retry-draft": {
       "post": {
         "tags": [
@@ -55559,6 +56767,76 @@
         }
       }
     },
+    "/api/v3/media/channel-profiles/{profile_id}/logo-thumb": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Get Channel Profile Logo Thumbnail",
+        "description": "Small cached WebP logo for report tables and compact admin lists.",
+        "operationId": "get_channel_profile_logo_thumbnail_api_v3_media_channel_profiles__profile_id__logo_thumb_get",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 512,
+              "minimum": 16,
+              "default": 96,
+              "title": "Size"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v3/media/channel-profiles/{profile_id}/covers/{index}": {
       "get": {
         "tags": [
@@ -57945,6 +59223,88 @@
         }
       }
     },
+    "/api/v3/admin/image-prompts/reports": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Image Prompt Reports",
+        "description": "Library-prompt usage by channel profile, prompt, and day.",
+        "operationId": "get_image_prompt_reports_api_v3_admin_image_prompts_reports_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Days"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagePromptReportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v3/admin/image-prompts/{style_id}": {
       "patch": {
         "tags": [
@@ -58115,6 +59475,822 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImagePromptImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/generate": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Generate",
+        "operationId": "generate_api_v3_ai_studio_generate_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/modify": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Modify",
+        "operationId": "modify_api_v3_ai_studio_modify_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/recreate": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Recreate",
+        "operationId": "recreate_api_v3_ai_studio_recreate_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/critique": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Critique",
+        "description": "Review a rendered frame and return bounded, safe repair suggestions.",
+        "operationId": "critique_api_v3_ai_studio_critique_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiStudioCritiqueRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioCritiqueResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Task",
+        "operationId": "get_task_api_v3_ai_studio_tasks__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioTaskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/tasks/{task_id}/events": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Stream Task Events",
+        "operationId": "stream_task_events_api_v3_ai_studio_tasks__task_id__events_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/tasks/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Cancel Task",
+        "operationId": "cancel_task_api_v3_ai_studio_tasks__task_id__cancel_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioCancelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/sessions/{session_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Session",
+        "operationId": "get_session_api_v3_ai_studio_sessions__session_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioSessionDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/sessions/{session_id}/usage": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Session Usage",
+        "operationId": "get_session_usage_api_v3_ai_studio_sessions__session_id__usage_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioUsageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/history/{composition_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get History",
+        "operationId": "get_history_api_v3_ai_studio_history__composition_id__get",
+        "parameters": [
+          {
+            "name": "composition_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Composition Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiStudioChangeResponse"
+                  },
+                  "title": "Response Get History Api V3 Ai Studio History  Composition Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/history/{change_id}/revert": {
+      "post": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Revert Change",
+        "operationId": "revert_change_api_v3_ai_studio_history__change_id__revert_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Change Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioRevertResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/assets/{asset_id}": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Asset",
+        "operationId": "get_asset_api_v3_ai_studio_assets__asset_id__get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStudioAssetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/ai/studio/assets/{asset_id}/content": {
+      "get": {
+        "tags": [
+          "ai-studio"
+        ],
+        "summary": "Get Asset Content",
+        "operationId": "get_asset_content_api_v3_ai_studio_assets__asset_id__content_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/editor/capabilities": {
+      "get": {
+        "tags": [
+          "editor"
+        ],
+        "summary": "Get Editor Capabilities",
+        "operationId": "get_editor_capabilities_api_v3_editor_capabilities_get",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCapabilityVersionResponse"
                 }
               }
             }
@@ -60458,6 +62634,26 @@
                 "schema": {
                   "$ref": "#/components/schemas/PublicDesktopReleaseResponse"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/public/desktop-release/latest.yml": {
+      "get": {
+        "tags": [
+          "public-desktop"
+        ],
+        "summary": "electron-updater feed for the published desktop release",
+        "description": "Generate the generic-provider feed electron-updater polls.\n\nThe installer is hosted by this API, so the sha512/size are derived from the\nstored file instead of asking the release operator to upload a second asset.",
+        "operationId": "get_desktop_release_latest_yml_api_v3_public_desktop_release_latest_yml_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -74186,6 +76382,995 @@
         ],
         "title": "AdminWebMusicWorkspaceResponse"
       },
+      "AiStudioAssetResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sessionid"
+          },
+          "assetType": {
+            "type": "string",
+            "title": "Assettype"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "storageReference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storagereference"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AiStudioAssetStatus"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sessionId",
+          "assetType",
+          "name",
+          "prompt",
+          "status",
+          "createdAt"
+        ],
+        "title": "AiStudioAssetResponse"
+      },
+      "AiStudioAssetStatus": {
+        "type": "string",
+        "enum": [
+          "planned",
+          "generating",
+          "ready",
+          "failed",
+          "reused"
+        ],
+        "title": "AiStudioAssetStatus"
+      },
+      "AiStudioCancelResponse": {
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "title": "Cancelled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cancelled"
+        ],
+        "title": "AiStudioCancelResponse"
+      },
+      "AiStudioChangeResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sessionid"
+          },
+          "taskId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskid"
+          },
+          "compositionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compositionid"
+          },
+          "operation": {
+            "type": "string",
+            "title": "Operation"
+          },
+          "affectedComponentIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Affectedcomponentids"
+          },
+          "previousState": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousstate"
+          },
+          "newState": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newstate"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AiStudioChangeStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sessionId",
+          "operation",
+          "status",
+          "createdAt"
+        ],
+        "title": "AiStudioChangeResponse"
+      },
+      "AiStudioChangeStatus": {
+        "type": "string",
+        "enum": [
+          "applied",
+          "reverted",
+          "failed"
+        ],
+        "title": "AiStudioChangeStatus"
+      },
+      "AiStudioCritiqueEffect": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AiStudioCritiqueEffect"
+      },
+      "AiStudioCritiqueIssue": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Code"
+          },
+          "severity": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Severity",
+            "default": "warning"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 600,
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "AiStudioCritiqueIssue"
+      },
+      "AiStudioCritiqueNode": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 80,
+            "title": "Paths"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AiStudioCritiqueNode"
+      },
+      "AiStudioCritiqueRepair": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Kind"
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Target"
+          },
+          "property": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property"
+          },
+          "param": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Param"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "target"
+        ],
+        "title": "AiStudioCritiqueRepair"
+      },
+      "AiStudioCritiqueRequest": {
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Taskid"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 16500000,
+            "minLength": 32,
+            "title": "Image"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/AiStudioCritiqueNode"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Nodes"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/AiStudioCritiqueEffect"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Effects"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "taskId",
+          "prompt",
+          "image"
+        ],
+        "title": "AiStudioCritiqueRequest"
+      },
+      "AiStudioCritiqueResponse": {
+        "properties": {
+          "score": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Score"
+          },
+          "verdict": {
+            "type": "string",
+            "maxLength": 600,
+            "title": "Verdict"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/AiStudioCritiqueIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "repairs": {
+            "items": {
+              "$ref": "#/components/schemas/AiStudioCritiqueRepair"
+            },
+            "type": "array",
+            "title": "Repairs"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score",
+          "verdict"
+        ],
+        "title": "AiStudioCritiqueResponse"
+      },
+      "AiStudioMode": {
+        "type": "string",
+        "enum": [
+          "generate",
+          "modify",
+          "recreate"
+        ],
+        "title": "AiStudioMode"
+      },
+      "AiStudioRevertResponse": {
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Changeid"
+          },
+          "compositionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compositionid"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "commands": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Commands"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "changeId",
+          "label"
+        ],
+        "title": "AiStudioRevertResponse"
+      },
+      "AiStudioSessionDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "compositionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compositionid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AiStudioSessionStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/AiStudioTaskResponse"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "AiStudioSessionDetail"
+      },
+      "AiStudioSessionStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "archived",
+          "failed"
+        ],
+        "title": "AiStudioSessionStatus"
+      },
+      "AiStudioStartRequest": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AiStudioMode",
+            "default": "modify"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Options"
+          },
+          "composition": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composition"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "registryVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registryversion"
+          },
+          "capabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capabilities"
+          },
+          "referenceImage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16500000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referenceimage"
+          },
+          "audio": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio"
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performance"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "title": "AiStudioStartRequest"
+      },
+      "AiStudioStartResponse": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sessionid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Taskid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sessionId",
+          "taskId"
+        ],
+        "title": "AiStudioStartResponse"
+      },
+      "AiStudioTaskResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sessionid"
+          },
+          "taskType": {
+            "$ref": "#/components/schemas/AiStudioMode"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AiStudioTaskStatus"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "progress": {
+            "type": "number",
+            "title": "Progress",
+            "default": 0.0
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "registryVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registryversion"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sessionId",
+          "taskType",
+          "status",
+          "prompt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "AiStudioTaskResponse"
+      },
+      "AiStudioTaskStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "applying",
+          "validating",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "AiStudioTaskStatus"
+      },
+      "AiStudioUsageCallResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "title": "Inputtokens",
+            "default": 0
+          },
+          "outputTokens": {
+            "type": "integer",
+            "title": "Outputtokens",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "latencyMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latencyms"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "provider",
+          "model",
+          "createdAt"
+        ],
+        "title": "AiStudioUsageCallResponse"
+      },
+      "AiStudioUsageResponse": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sessionid"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "default": 0
+          },
+          "inputTokens": {
+            "type": "integer",
+            "title": "Inputtokens",
+            "default": 0
+          },
+          "outputTokens": {
+            "type": "integer",
+            "title": "Outputtokens",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/AiStudioUsageCallResponse"
+            },
+            "type": "array",
+            "title": "Recent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sessionId"
+        ],
+        "title": "AiStudioUsageResponse"
+      },
       "AlbumRewriteRequest": {
         "properties": {
           "role": {
@@ -74695,6 +77880,11 @@
             "title": "Structure Mode",
             "default": "template"
           },
+          "use_original_custom_mode": {
+            "type": "boolean",
+            "title": "Use Original Custom Mode",
+            "default": false
+          },
           "shuffle_structure": {
             "type": "boolean",
             "title": "Shuffle Structure",
@@ -74723,6 +77913,11 @@
           "auto_merge_after_video": {
             "type": "boolean",
             "title": "Auto Merge After Video",
+            "default": false
+          },
+          "auto_merge_reel_after_video": {
+            "type": "boolean",
+            "title": "Auto Merge Reel After Video",
             "default": false
           },
           "auto_reel_after_video": {
@@ -74858,6 +78053,11 @@
             "type": "string",
             "title": "Structure Mode",
             "default": "template"
+          },
+          "use_original_custom_mode": {
+            "type": "boolean",
+            "title": "Use Original Custom Mode",
+            "default": false
           },
           "ok_run_dir": {
             "anyOf": [
@@ -75492,6 +78692,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75506,6 +78707,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75520,6 +78722,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75534,6 +78737,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75548,6 +78752,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75562,6 +78767,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75576,6 +78782,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "category": {
@@ -75656,6 +78863,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "category": {
@@ -75736,6 +78944,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "version": {
@@ -75761,6 +78970,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "version": {
@@ -75786,6 +78996,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "category": {
@@ -75842,6 +79053,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "category": {
@@ -75898,6 +79110,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75912,6 +79125,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75926,6 +79140,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75940,6 +79155,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -75954,6 +79170,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "duration_seconds": {
@@ -75979,6 +79196,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "duration_seconds": {
@@ -76004,6 +79222,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -76018,6 +79237,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -76032,6 +79252,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -76046,6 +79267,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -76060,6 +79282,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -76074,6 +79297,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -76088,6 +79312,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "phrase_id": {
@@ -76112,6 +79337,7 @@
           "file": {
             "type": "string",
             "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "phrase_id": {
@@ -79476,6 +82702,11 @@
             "title": "Structure Mode",
             "default": "template"
           },
+          "use_original_custom_mode": {
+            "type": "boolean",
+            "title": "Use Original Custom Mode",
+            "default": false
+          },
           "avoid_titles": {
             "items": {
               "type": "string"
@@ -79688,6 +82919,37 @@
           "release_notes"
         ],
         "title": "DraftInstallerResponse"
+      },
+      "EditorCapabilityVersionResponse": {
+        "properties": {
+          "registryVersion": {
+            "type": "string",
+            "title": "Registryversion"
+          },
+          "editorVersion": {
+            "type": "string",
+            "title": "Editorversion"
+          },
+          "registryData": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Registrydata"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "registryVersion",
+          "editorVersion",
+          "registryData",
+          "createdAt"
+        ],
+        "title": "EditorCapabilityVersionResponse"
       },
       "EnqueueYouTubeMergeUploadRequest": {
         "properties": {
@@ -81512,6 +84774,432 @@
         "type": "object",
         "title": "ImagePromptPublicListResponse"
       },
+      "ImagePromptReportByDay": {
+        "properties": {
+          "usage_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Usage Date"
+          },
+          "uses": {
+            "type": "integer",
+            "title": "Uses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "usage_date",
+          "uses"
+        ],
+        "title": "ImagePromptReportByDay"
+      },
+      "ImagePromptReportFilters": {
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "title": "ImagePromptReportFilters"
+      },
+      "ImagePromptReportProfile": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "type": "string",
+            "title": "Profile Name"
+          },
+          "user_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Email"
+          },
+          "user_display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Display Name"
+          },
+          "logo_available": {
+            "type": "boolean",
+            "title": "Logo Available",
+            "default": false
+          },
+          "prompt_uses": {
+            "type": "integer",
+            "title": "Prompt Uses"
+          },
+          "distinct_prompts": {
+            "type": "integer",
+            "title": "Distinct Prompts"
+          },
+          "repeat_uses": {
+            "type": "integer",
+            "title": "Repeat Uses"
+          },
+          "first_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Used At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "styles": {
+            "items": {
+              "$ref": "#/components/schemas/ImagePromptReportProfileStyle"
+            },
+            "type": "array",
+            "title": "Styles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "profile_name",
+          "prompt_uses",
+          "distinct_prompts",
+          "repeat_uses"
+        ],
+        "title": "ImagePromptReportProfile"
+      },
+      "ImagePromptReportProfileStyle": {
+        "properties": {
+          "style_id": {
+            "type": "string",
+            "title": "Style Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "uses": {
+            "type": "integer",
+            "title": "Uses"
+          },
+          "days_used": {
+            "type": "integer",
+            "title": "Days Used"
+          },
+          "first_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Used At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "style_id",
+          "kind",
+          "name",
+          "uses",
+          "days_used"
+        ],
+        "title": "ImagePromptReportProfileStyle"
+      },
+      "ImagePromptReportResponse": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/ImagePromptReportFilters"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ImagePromptReportTotals"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ImagePromptReportProfile"
+            },
+            "type": "array",
+            "title": "Profiles"
+          },
+          "styles": {
+            "items": {
+              "$ref": "#/components/schemas/ImagePromptReportStyle"
+            },
+            "type": "array",
+            "title": "Styles"
+          },
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/ImagePromptReportByDay"
+            },
+            "type": "array",
+            "title": "By Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "filters",
+          "totals"
+        ],
+        "title": "ImagePromptReportResponse"
+      },
+      "ImagePromptReportStyle": {
+        "properties": {
+          "style_id": {
+            "type": "string",
+            "title": "Style Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "uses": {
+            "type": "integer",
+            "title": "Uses"
+          },
+          "profile_count": {
+            "type": "integer",
+            "title": "Profile Count"
+          },
+          "first_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Used At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ImagePromptReportStyleProfile"
+            },
+            "type": "array",
+            "title": "Profiles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "style_id",
+          "kind",
+          "name",
+          "uses",
+          "profile_count"
+        ],
+        "title": "ImagePromptReportStyle"
+      },
+      "ImagePromptReportStyleProfile": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "type": "string",
+            "title": "Profile Name"
+          },
+          "user_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Email"
+          },
+          "user_display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Display Name"
+          },
+          "logo_available": {
+            "type": "boolean",
+            "title": "Logo Available",
+            "default": false
+          },
+          "uses": {
+            "type": "integer",
+            "title": "Uses"
+          },
+          "first_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Used At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "profile_name",
+          "uses"
+        ],
+        "title": "ImagePromptReportStyleProfile"
+      },
+      "ImagePromptReportTotals": {
+        "properties": {
+          "prompt_uses": {
+            "type": "integer",
+            "title": "Prompt Uses",
+            "default": 0
+          },
+          "profiles": {
+            "type": "integer",
+            "title": "Profiles",
+            "default": 0
+          },
+          "prompts_used": {
+            "type": "integer",
+            "title": "Prompts Used",
+            "default": 0
+          },
+          "repeat_uses": {
+            "type": "integer",
+            "title": "Repeat Uses",
+            "default": 0
+          },
+          "first_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Used At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "title": "ImagePromptReportTotals"
+      },
       "ImagePromptStyleCreateRequest": {
         "properties": {
           "kind": {
@@ -83222,6 +86910,11 @@
             "type": "string",
             "title": "Preview Url"
           },
+          "starter": {
+            "type": "boolean",
+            "title": "Starter",
+            "default": false
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -84093,6 +87786,11 @@
           "auto_merge_after_video": {
             "type": "boolean",
             "title": "Auto Merge After Video",
+            "default": false
+          },
+          "auto_merge_reel_after_video": {
+            "type": "boolean",
+            "title": "Auto Merge Reel After Video",
             "default": false
           },
           "auto_reel_after_video": {
@@ -85098,6 +88796,11 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Youtube Config"
+          },
+          "music_config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Music Config"
           },
           "created_at": {
             "type": "string",
@@ -86501,6 +90204,11 @@
               }
             ],
             "title": "Match Key"
+          },
+          "needs_custom_mode": {
+            "type": "boolean",
+            "title": "Needs Custom Mode",
+            "default": false
           }
         },
         "type": "object",
@@ -92796,6 +96504,18 @@
             ],
             "title": "Youtube Config"
           },
+          "music_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Music Config"
+          },
           "logo_base64": {
             "anyOf": [
               {
@@ -95328,6 +99048,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",
@@ -98389,6 +102116,11 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Youtube Config"
+          },
+          "music_config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Music Config"
           },
           "logo_base64": {
             "anyOf": [

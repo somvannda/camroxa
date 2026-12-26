@@ -4,6 +4,30 @@
  */
 
 export interface paths {
+    "/livez": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness Check
+         * @description Cheap liveness probe for uptime monitors.
+         *
+         *     ``/health`` fans out to every external provider with 3 s timeouts, so it can
+         *     take tens of seconds under load while the process is perfectly healthy. A
+         *     monitor that only needs "is the API answering" should poll this instead.
+         */
+        get: operations["liveness_check_livez_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -32,6 +56,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/livez": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness Check
+         * @description Cheap liveness probe for uptime monitors.
+         *
+         *     ``/health`` fans out to every external provider with 3 s timeouts, so it can
+         *     take tens of seconds under load while the process is perfectly healthy. A
+         *     monitor that only needs "is the API answering" should poll this instead.
+         */
+        get: operations["liveness_check_api_v1_livez_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -52,6 +100,30 @@ export interface paths {
          *     No authentication required.
          */
         get: operations["health_check_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/livez": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness Check
+         * @description Cheap liveness probe for uptime monitors.
+         *
+         *     ``/health`` fans out to every external provider with 3 s timeouts, so it can
+         *     take tens of seconds under load while the process is perfectly healthy. A
+         *     monitor that only needs "is the API answering" should poll this instead.
+         */
+        get: operations["liveness_check_api_v3_livez_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2992,6 +3064,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{batch_id}/music-theme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the channel theme a batch was generated with
+         * @description Return the stored theme; ``theme`` is null for batches without a brief.
+         */
+        get: operations["get_batch_music_theme_api_v1_batches__batch_id__music_theme_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{batch_id}/songs/{song_id}/retry-draft": {
         parameters: {
             query?: never;
@@ -5386,6 +5478,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/channel-profiles/{profile_id}/logo-thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Channel Profile Logo Thumbnail
+         * @description Small cached WebP logo for report tables and compact admin lists.
+         */
+        get: operations["get_channel_profile_logo_thumbnail_api_v1_media_channel_profiles__profile_id__logo_thumb_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/channel-profiles/{profile_id}/covers/{index}": {
         parameters: {
             query?: never;
@@ -5960,6 +6072,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/image-prompts/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Image Prompt Reports
+         * @description Library-prompt usage by channel profile, prompt, and day.
+         */
+        get: operations["get_image_prompt_reports_api_v1_admin_image_prompts_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/image-prompts/{style_id}": {
         parameters: {
             query?: never;
@@ -5989,6 +6121,247 @@ export interface paths {
         put?: never;
         /** Import Image Prompts */
         post: operations["import_image_prompts_api_v1_admin_image_prompts_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate */
+        post: operations["generate_api_v1_ai_studio_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/modify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Modify */
+        post: operations["modify_api_v1_ai_studio_modify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/recreate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recreate */
+        post: operations["recreate_api_v1_ai_studio_recreate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/critique": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Critique
+         * @description Review a rendered frame and return bounded, safe repair suggestions.
+         */
+        post: operations["critique_api_v1_ai_studio_critique_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Task */
+        get: operations["get_task_api_v1_ai_studio_tasks__task_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/tasks/{task_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream Task Events */
+        get: operations["stream_task_events_api_v1_ai_studio_tasks__task_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Task */
+        post: operations["cancel_task_api_v1_ai_studio_tasks__task_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session */
+        get: operations["get_session_api_v1_ai_studio_sessions__session_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/sessions/{session_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session Usage */
+        get: operations["get_session_usage_api_v1_ai_studio_sessions__session_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/history/{composition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get History */
+        get: operations["get_history_api_v1_ai_studio_history__composition_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/history/{change_id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revert Change */
+        post: operations["revert_change_api_v1_ai_studio_history__change_id__revert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/assets/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset */
+        get: operations["get_asset_api_v1_ai_studio_assets__asset_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/studio/assets/{asset_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset Content */
+        get: operations["get_asset_content_api_v1_ai_studio_assets__asset_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/editor/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Editor Capabilities */
+        get: operations["get_editor_capabilities_api_v1_editor_capabilities_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6642,6 +7015,29 @@ export interface paths {
         };
         /** Get the latest published desktop release */
         get: operations["get_public_desktop_release_api_v1_public_desktop_release_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/desktop-release/latest.yml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * electron-updater feed for the published desktop release
+         * @description Generate the generic-provider feed electron-updater polls.
+         *
+         *     The installer is hosted by this API, so the sha512/size are derived from the
+         *     stored file instead of asking the release operator to upload a second asset.
+         */
+        get: operations["get_desktop_release_latest_yml_api_v1_public_desktop_release_latest_yml_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11794,6 +12190,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/batches/{batch_id}/music-theme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the channel theme a batch was generated with
+         * @description Return the stored theme; ``theme`` is null for batches without a brief.
+         */
+        get: operations["get_batch_music_theme_api_v3_batches__batch_id__music_theme_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/batches/{batch_id}/songs/{song_id}/retry-draft": {
         parameters: {
             query?: never;
@@ -14188,6 +14604,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/media/channel-profiles/{profile_id}/logo-thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Channel Profile Logo Thumbnail
+         * @description Small cached WebP logo for report tables and compact admin lists.
+         */
+        get: operations["get_channel_profile_logo_thumbnail_api_v3_media_channel_profiles__profile_id__logo_thumb_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/media/channel-profiles/{profile_id}/covers/{index}": {
         parameters: {
             query?: never;
@@ -14762,6 +15198,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/admin/image-prompts/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Image Prompt Reports
+         * @description Library-prompt usage by channel profile, prompt, and day.
+         */
+        get: operations["get_image_prompt_reports_api_v3_admin_image_prompts_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/admin/image-prompts/{style_id}": {
         parameters: {
             query?: never;
@@ -14791,6 +15247,247 @@ export interface paths {
         put?: never;
         /** Import Image Prompts */
         post: operations["import_image_prompts_api_v3_admin_image_prompts_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate */
+        post: operations["generate_api_v3_ai_studio_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/modify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Modify */
+        post: operations["modify_api_v3_ai_studio_modify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/recreate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recreate */
+        post: operations["recreate_api_v3_ai_studio_recreate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/critique": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Critique
+         * @description Review a rendered frame and return bounded, safe repair suggestions.
+         */
+        post: operations["critique_api_v3_ai_studio_critique_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Task */
+        get: operations["get_task_api_v3_ai_studio_tasks__task_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/tasks/{task_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream Task Events */
+        get: operations["stream_task_events_api_v3_ai_studio_tasks__task_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Task */
+        post: operations["cancel_task_api_v3_ai_studio_tasks__task_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session */
+        get: operations["get_session_api_v3_ai_studio_sessions__session_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/sessions/{session_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session Usage */
+        get: operations["get_session_usage_api_v3_ai_studio_sessions__session_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/history/{composition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get History */
+        get: operations["get_history_api_v3_ai_studio_history__composition_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/history/{change_id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revert Change */
+        post: operations["revert_change_api_v3_ai_studio_history__change_id__revert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/assets/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset */
+        get: operations["get_asset_api_v3_ai_studio_assets__asset_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/ai/studio/assets/{asset_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset Content */
+        get: operations["get_asset_content_api_v3_ai_studio_assets__asset_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/editor/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Editor Capabilities */
+        get: operations["get_editor_capabilities_api_v3_editor_capabilities_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15444,6 +16141,29 @@ export interface paths {
         };
         /** Get the latest published desktop release */
         get: operations["get_public_desktop_release_api_v3_public_desktop_release_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/public/desktop-release/latest.yml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * electron-updater feed for the published desktop release
+         * @description Generate the generic-provider feed electron-updater polls.
+         *
+         *     The installer is hosted by this API, so the sha512/size are derived from the
+         *     stored file instead of asking the release operator to upload a second asset.
+         */
+        get: operations["get_desktop_release_latest_yml_api_v3_public_desktop_release_latest_yml_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -19068,6 +19788,385 @@ export interface components {
             /** Created At */
             created_at?: string | null;
         };
+        /** AiStudioAssetResponse */
+        AiStudioAssetResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Sessionid
+             * Format: uuid
+             */
+            sessionId: string;
+            /** Assettype */
+            assetType: string;
+            /** Name */
+            name: string;
+            /** Prompt */
+            prompt: string;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Storagereference */
+            storageReference?: string | null;
+            status: components["schemas"]["AiStudioAssetStatus"];
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+            /** Cost */
+            cost?: number | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /**
+         * AiStudioAssetStatus
+         * @enum {string}
+         */
+        AiStudioAssetStatus: "planned" | "generating" | "ready" | "failed" | "reused";
+        /** AiStudioCancelResponse */
+        AiStudioCancelResponse: {
+            /** Cancelled */
+            cancelled: boolean;
+        };
+        /** AiStudioChangeResponse */
+        AiStudioChangeResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Sessionid
+             * Format: uuid
+             */
+            sessionId: string;
+            /** Taskid */
+            taskId?: string | null;
+            /** Compositionid */
+            compositionId?: string | null;
+            /** Operation */
+            operation: string;
+            /** Affectedcomponentids */
+            affectedComponentIds?: string[];
+            /** Previousstate */
+            previousState?: {
+                [key: string]: unknown;
+            } | null;
+            /** Newstate */
+            newState?: {
+                [key: string]: unknown;
+            } | null;
+            status: components["schemas"]["AiStudioChangeStatus"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /**
+         * AiStudioChangeStatus
+         * @enum {string}
+         */
+        AiStudioChangeStatus: "applied" | "reverted" | "failed";
+        /** AiStudioCritiqueEffect */
+        AiStudioCritiqueEffect: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type?: string | null;
+        };
+        /** AiStudioCritiqueIssue */
+        AiStudioCritiqueIssue: {
+            /** Code */
+            code: string;
+            /**
+             * Severity
+             * @default warning
+             */
+            severity: string;
+            /** Message */
+            message: string;
+        };
+        /** AiStudioCritiqueNode */
+        AiStudioCritiqueNode: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind?: string | null;
+            /** Paths */
+            paths?: string[];
+        };
+        /** AiStudioCritiqueRepair */
+        AiStudioCritiqueRepair: {
+            /** Kind */
+            kind: string;
+            /** Target */
+            target: string;
+            /** Property */
+            property?: string | null;
+            /** Param */
+            param?: string | null;
+            /** Value */
+            value?: boolean | number | string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** AiStudioCritiqueRequest */
+        AiStudioCritiqueRequest: {
+            /**
+             * Taskid
+             * Format: uuid
+             */
+            taskId: string;
+            /** Prompt */
+            prompt: string;
+            /** Summary */
+            summary?: string | null;
+            /** Image */
+            image: string;
+            /** Nodes */
+            nodes?: components["schemas"]["AiStudioCritiqueNode"][];
+            /** Effects */
+            effects?: components["schemas"]["AiStudioCritiqueEffect"][];
+        };
+        /** AiStudioCritiqueResponse */
+        AiStudioCritiqueResponse: {
+            /** Score */
+            score: number;
+            /** Verdict */
+            verdict: string;
+            /** Issues */
+            issues?: components["schemas"]["AiStudioCritiqueIssue"][];
+            /** Repairs */
+            repairs?: components["schemas"]["AiStudioCritiqueRepair"][];
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+        };
+        /**
+         * AiStudioMode
+         * @enum {string}
+         */
+        AiStudioMode: "generate" | "modify" | "recreate";
+        /** AiStudioRevertResponse */
+        AiStudioRevertResponse: {
+            /**
+             * Changeid
+             * Format: uuid
+             */
+            changeId: string;
+            /** Compositionid */
+            compositionId?: string | null;
+            /** Label */
+            label: string;
+            /** Commands */
+            commands?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** AiStudioSessionDetail */
+        AiStudioSessionDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Compositionid */
+            compositionId?: string | null;
+            /** Title */
+            title: string;
+            status: components["schemas"]["AiStudioSessionStatus"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Tasks */
+            tasks?: components["schemas"]["AiStudioTaskResponse"][];
+        };
+        /**
+         * AiStudioSessionStatus
+         * @enum {string}
+         */
+        AiStudioSessionStatus: "active" | "archived" | "failed";
+        /** AiStudioStartRequest */
+        AiStudioStartRequest: {
+            /** @default modify */
+            mode: components["schemas"]["AiStudioMode"];
+            /** Prompt */
+            prompt: string;
+            /** Options */
+            options?: {
+                [key: string]: unknown;
+            };
+            /** Composition */
+            composition?: {
+                [key: string]: unknown;
+            } | null;
+            /** Revision */
+            revision?: string | null;
+            /** Registryversion */
+            registryVersion?: string | null;
+            /** Capabilities */
+            capabilities?: {
+                [key: string]: unknown;
+            } | null;
+            /** Referenceimage */
+            referenceImage?: string | null;
+            /** Audio */
+            audio?: {
+                [key: string]: unknown;
+            } | null;
+            /** Performance */
+            performance?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** AiStudioStartResponse */
+        AiStudioStartResponse: {
+            /**
+             * Sessionid
+             * Format: uuid
+             */
+            sessionId: string;
+            /**
+             * Taskid
+             * Format: uuid
+             */
+            taskId: string;
+        };
+        /** AiStudioTaskResponse */
+        AiStudioTaskResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Sessionid
+             * Format: uuid
+             */
+            sessionId: string;
+            taskType: components["schemas"]["AiStudioMode"];
+            status: components["schemas"]["AiStudioTaskStatus"];
+            /** Prompt */
+            prompt: string;
+            /**
+             * Progress
+             * @default 0
+             */
+            progress: number;
+            /** Error */
+            error?: string | null;
+            /** Registryversion */
+            registryVersion?: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Startedat */
+            startedAt?: string | null;
+            /** Completedat */
+            completedAt?: string | null;
+        };
+        /**
+         * AiStudioTaskStatus
+         * @enum {string}
+         */
+        AiStudioTaskStatus: "queued" | "running" | "applying" | "validating" | "succeeded" | "failed" | "cancelled";
+        /** AiStudioUsageCallResponse */
+        AiStudioUsageCallResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /**
+             * Inputtokens
+             * @default 0
+             */
+            inputTokens: number;
+            /**
+             * Outputtokens
+             * @default 0
+             */
+            outputTokens: number;
+            /**
+             * Cost
+             * @default 0
+             */
+            cost: number;
+            /** Latencyms */
+            latencyMs?: number | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /** AiStudioUsageResponse */
+        AiStudioUsageResponse: {
+            /**
+             * Sessionid
+             * Format: uuid
+             */
+            sessionId: string;
+            /**
+             * Calls
+             * @default 0
+             */
+            calls: number;
+            /**
+             * Inputtokens
+             * @default 0
+             */
+            inputTokens: number;
+            /**
+             * Outputtokens
+             * @default 0
+             */
+            outputTokens: number;
+            /**
+             * Cost
+             * @default 0
+             */
+            cost: number;
+            /** Recent */
+            recent?: components["schemas"]["AiStudioUsageCallResponse"][];
+        };
         /**
          * AlbumRewriteRequest
          * @description Regenerate Primary (ok) or Secondary (alt) batch album name.
@@ -19260,6 +20359,11 @@ export interface components {
              */
             structure_mode: string;
             /**
+             * Use Original Custom Mode
+             * @default false
+             */
+            use_original_custom_mode: boolean;
+            /**
              * Shuffle Structure
              * @default false
              */
@@ -19293,7 +20397,7 @@ export interface components {
              * Auto Merge Reel After Video
              * @default false
              */
-            auto_merge_reel_after_video?: boolean;
+            auto_merge_reel_after_video: boolean;
             /**
              * Auto Reel After Video
              * @default false
@@ -19368,6 +20472,11 @@ export interface components {
              * @default template
              */
             structure_mode: string;
+            /**
+             * Use Original Custom Mode
+             * @default false
+             */
+            use_original_custom_mode: boolean;
             /** Ok Run Dir */
             ok_run_dir?: string | null;
             /** Alt Run Dir */
@@ -21219,6 +22328,11 @@ export interface components {
              * @default template
              */
             structure_mode: string;
+            /**
+             * Use Original Custom Mode
+             * @default false
+             */
+            use_original_custom_mode: boolean;
             /** Avoid Titles */
             avoid_titles?: string[];
             /** Avoid Albums */
@@ -21296,6 +22410,22 @@ export interface components {
             unpublished_version: string;
             /** Restored Live Version */
             restored_live_version?: string | null;
+        };
+        /** EditorCapabilityVersionResponse */
+        EditorCapabilityVersionResponse: {
+            /** Registryversion */
+            registryVersion: string;
+            /** Editorversion */
+            editorVersion: string;
+            /** Registrydata */
+            registryData: {
+                [key: string]: unknown;
+            };
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
         };
         /** EnqueueYouTubeMergeUploadRequest */
         EnqueueYouTubeMergeUploadRequest: {
@@ -22050,6 +23180,152 @@ export interface components {
             /** Items */
             items?: components["schemas"]["ImagePromptPublicItem"][];
         };
+        /** ImagePromptReportByDay */
+        ImagePromptReportByDay: {
+            /**
+             * Usage Date
+             * Format: date
+             */
+            usage_date: string;
+            /** Uses */
+            uses: number;
+        };
+        /** ImagePromptReportFilters */
+        ImagePromptReportFilters: {
+            /** Kind */
+            kind?: string | null;
+            /** Days */
+            days?: number | null;
+        };
+        /** ImagePromptReportProfile */
+        ImagePromptReportProfile: {
+            /** Profile Id */
+            profile_id: string;
+            /** Profile Name */
+            profile_name: string;
+            /** User Email */
+            user_email?: string | null;
+            /** User Display Name */
+            user_display_name?: string | null;
+            /**
+             * Logo Available
+             * @default false
+             */
+            logo_available: boolean;
+            /** Prompt Uses */
+            prompt_uses: number;
+            /** Distinct Prompts */
+            distinct_prompts: number;
+            /** Repeat Uses */
+            repeat_uses: number;
+            /** First Used At */
+            first_used_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
+            /** Styles */
+            styles?: components["schemas"]["ImagePromptReportProfileStyle"][];
+        };
+        /** ImagePromptReportProfileStyle */
+        ImagePromptReportProfileStyle: {
+            /** Style Id */
+            style_id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Uses */
+            uses: number;
+            /** Days Used */
+            days_used: number;
+            /** First Used At */
+            first_used_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
+        };
+        /** ImagePromptReportResponse */
+        ImagePromptReportResponse: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            filters: components["schemas"]["ImagePromptReportFilters"];
+            totals: components["schemas"]["ImagePromptReportTotals"];
+            /** Profiles */
+            profiles?: components["schemas"]["ImagePromptReportProfile"][];
+            /** Styles */
+            styles?: components["schemas"]["ImagePromptReportStyle"][];
+            /** By Day */
+            by_day?: components["schemas"]["ImagePromptReportByDay"][];
+        };
+        /** ImagePromptReportStyle */
+        ImagePromptReportStyle: {
+            /** Style Id */
+            style_id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Uses */
+            uses: number;
+            /** Profile Count */
+            profile_count: number;
+            /** First Used At */
+            first_used_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
+            /** Profiles */
+            profiles?: components["schemas"]["ImagePromptReportStyleProfile"][];
+        };
+        /** ImagePromptReportStyleProfile */
+        ImagePromptReportStyleProfile: {
+            /** Profile Id */
+            profile_id: string;
+            /** Profile Name */
+            profile_name: string;
+            /** User Email */
+            user_email?: string | null;
+            /** User Display Name */
+            user_display_name?: string | null;
+            /**
+             * Logo Available
+             * @default false
+             */
+            logo_available: boolean;
+            /** Uses */
+            uses: number;
+            /** First Used At */
+            first_used_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
+        };
+        /** ImagePromptReportTotals */
+        ImagePromptReportTotals: {
+            /**
+             * Prompt Uses
+             * @default 0
+             */
+            prompt_uses: number;
+            /**
+             * Profiles
+             * @default 0
+             */
+            profiles: number;
+            /**
+             * Prompts Used
+             * @default 0
+             */
+            prompts_used: number;
+            /**
+             * Repeat Uses
+             * @default 0
+             */
+            repeat_uses: number;
+            /** First Used At */
+            first_used_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
+        };
         /** ImagePromptStyleCreateRequest */
         ImagePromptStyleCreateRequest: {
             /** Kind */
@@ -22641,6 +23917,11 @@ export interface components {
             price: number;
             /** Preview Url */
             preview_url: string;
+            /**
+             * Starter
+             * @default false
+             */
+            starter: boolean;
             /** Created At */
             created_at: string;
         };
@@ -22964,7 +24245,7 @@ export interface components {
              * Auto Merge Reel After Video
              * @default false
              */
-            auto_merge_reel_after_video?: boolean;
+            auto_merge_reel_after_video: boolean;
             /**
              * Auto Reel After Video
              * @default false
@@ -23364,6 +24645,10 @@ export interface components {
             };
             /** Youtube Config */
             youtube_config?: {
+                [key: string]: unknown;
+            };
+            /** Music Config */
+            music_config?: {
                 [key: string]: unknown;
             };
             /**
@@ -23897,6 +25182,11 @@ export interface components {
             name: string;
             /** Match Key */
             match_key?: string | null;
+            /**
+             * Needs Custom Mode
+             * @default false
+             */
+            needs_custom_mode: boolean;
         };
         /** PublicDesktopReleaseResponse */
         PublicDesktopReleaseResponse: {
@@ -26285,6 +27575,10 @@ export interface components {
             youtube_config?: {
                 [key: string]: unknown;
             } | null;
+            /** Music Config */
+            music_config?: {
+                [key: string]: unknown;
+            } | null;
             /** Logo Base64 */
             logo_base64?: string | null;
             /** Cover Images */
@@ -27300,6 +28594,10 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
         /**
          * VerificationResponse
@@ -28623,6 +29921,10 @@ export interface components {
             youtube_config?: {
                 [key: string]: unknown;
             };
+            /** Music Config */
+            music_config?: {
+                [key: string]: unknown;
+            };
             /** Logo Base64 */
             logo_base64?: string | null;
             /** Cover Images */
@@ -28656,6 +29958,28 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    liveness_check_livez_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
     health_check_health_get: {
         parameters: {
             query?: never;
@@ -28678,6 +30002,28 @@ export interface operations {
             };
         };
     };
+    liveness_check_api_v1_livez_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
     health_check_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -28695,6 +30041,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    liveness_check_api_v3_livez_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
                     };
                 };
             };
@@ -35446,6 +36814,41 @@ export interface operations {
             };
         };
     };
+    get_batch_music_theme_api_v1_batches__batch_id__music_theme_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string | null;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_song_draft_api_v1_batches__batch_id__songs__song_id__retry_draft_post: {
         parameters: {
             query?: never;
@@ -40574,6 +41977,41 @@ export interface operations {
             };
         };
     };
+    get_channel_profile_logo_thumbnail_api_v1_media_channel_profiles__profile_id__logo_thumb_get: {
+        parameters: {
+            query?: {
+                size?: number;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_channel_profile_cover_api_v1_media_channel_profiles__profile_id__covers__index__get: {
         parameters: {
             query?: never;
@@ -41936,6 +43374,40 @@ export interface operations {
             };
         };
     };
+    get_image_prompt_reports_api_v1_admin_image_prompts_reports_get: {
+        parameters: {
+            query?: {
+                kind?: string | null;
+                days?: number | null;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImagePromptReportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_image_prompt_api_v1_admin_image_prompts__style_id__delete: {
         parameters: {
             query?: never;
@@ -42030,6 +43502,474 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImagePromptImportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_api_v1_ai_studio_generate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    modify_api_v1_ai_studio_modify_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recreate_api_v1_ai_studio_recreate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    critique_api_v1_ai_studio_critique_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioCritiqueRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioCritiqueResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_task_api_v1_ai_studio_tasks__task_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioTaskResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_task_events_api_v1_ai_studio_tasks__task_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_task_api_v1_ai_studio_tasks__task_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioCancelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_api_v1_ai_studio_sessions__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioSessionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_usage_api_v1_ai_studio_sessions__session_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioUsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_api_v1_ai_studio_history__composition_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                composition_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioChangeResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revert_change_api_v1_ai_studio_history__change_id__revert_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioRevertResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_asset_api_v1_ai_studio_assets__asset_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioAssetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_asset_content_api_v1_ai_studio_assets__asset_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_editor_capabilities_api_v1_editor_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorCapabilityVersionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -43387,6 +45327,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicDesktopReleaseResponse"];
+                };
+            };
+        };
+    };
+    get_desktop_release_latest_yml_api_v1_public_desktop_release_latest_yml_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -54702,6 +56662,41 @@ export interface operations {
             };
         };
     };
+    get_batch_music_theme_api_v3_batches__batch_id__music_theme_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string | null;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_song_draft_api_v3_batches__batch_id__songs__song_id__retry_draft_post: {
         parameters: {
             query?: never;
@@ -59830,6 +61825,41 @@ export interface operations {
             };
         };
     };
+    get_channel_profile_logo_thumbnail_api_v3_media_channel_profiles__profile_id__logo_thumb_get: {
+        parameters: {
+            query?: {
+                size?: number;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_channel_profile_cover_api_v3_media_channel_profiles__profile_id__covers__index__get: {
         parameters: {
             query?: never;
@@ -61192,6 +63222,40 @@ export interface operations {
             };
         };
     };
+    get_image_prompt_reports_api_v3_admin_image_prompts_reports_get: {
+        parameters: {
+            query?: {
+                kind?: string | null;
+                days?: number | null;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImagePromptReportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_image_prompt_api_v3_admin_image_prompts__style_id__delete: {
         parameters: {
             query?: never;
@@ -61286,6 +63350,474 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImagePromptImportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_api_v3_ai_studio_generate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    modify_api_v3_ai_studio_modify_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recreate_api_v3_ai_studio_recreate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    critique_api_v3_ai_studio_critique_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiStudioCritiqueRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioCritiqueResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_task_api_v3_ai_studio_tasks__task_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioTaskResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_task_events_api_v3_ai_studio_tasks__task_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_task_api_v3_ai_studio_tasks__task_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioCancelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_api_v3_ai_studio_sessions__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioSessionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_usage_api_v3_ai_studio_sessions__session_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioUsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_api_v3_ai_studio_history__composition_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                composition_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioChangeResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revert_change_api_v3_ai_studio_history__change_id__revert_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioRevertResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_asset_api_v3_ai_studio_assets__asset_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStudioAssetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_asset_content_api_v3_ai_studio_assets__asset_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_editor_capabilities_api_v3_editor_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorCapabilityVersionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -62643,6 +65175,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicDesktopReleaseResponse"];
+                };
+            };
+        };
+    };
+    get_desktop_release_latest_yml_api_v3_public_desktop_release_latest_yml_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
