@@ -7,6 +7,7 @@ import { toError } from "./errors";
 const devicePreferencesSchema = z.object({
   ffmpegPath: z.string().max(4096).optional(),
   sunoOutputDir: z.string().max(4096).optional(),
+  mixEnhance: z.boolean().optional(),
 });
 
 export function registerPreferencesIpc(): void {

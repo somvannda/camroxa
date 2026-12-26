@@ -129,6 +129,8 @@ export interface UpdateState {
 export interface DevicePreferences {
   ffmpegPath: string;
   sunoOutputDir: string;
+  /** Strongest song first and matched loudness when an album is merged. */
+  mixEnhance?: boolean;
 }
 
 export interface PickFileRequest {
@@ -741,6 +743,8 @@ export interface YoutubeUploadPlan {
   category: string;
   madeForKids: boolean;
   containsSyntheticMedia: boolean;
+  /** Things worth fixing before publishing; they never block the upload. */
+  warnings: string[];
 }
 
 export type YoutubeUploadPhase =

@@ -88,7 +88,7 @@ export interface PipelineOrchestratorDeps {
     sourceDurationSec: number,
   ) => Promise<PreparedReelClip | null>;
   /** FFmpeg concat; `output` is the absolute merged path. */
-  merge?: (inputs: string[], output: string) => Promise<{ output: string }>;
+  merge?: (inputs: string[], output: string, titles: string[]) => Promise<{ output: string }>;
   /** `camxora-media://` URL for a run background/logo. */
   toMediaUrl?: (filePath: string) => string | null;
   onEvent?: (event: PipelineRunEvent) => void;
@@ -553,7 +553,10 @@ export class PipelineRunner {
       batch.mergedOutput ??
       uniqueOutputPath(batch.outputDir, batch.mergeName?.trim() || `${batchId}-merged`);
     try {
-      const merged = await this.deps.merge(inputs, output);
+      const titles = inputs.map(
+        (input) => ordered.find((job) => job.output === input)?.title?.trim() || path.parse(input).name,
+      );
+      const merged = await this.deps.merge(inputs, output, titles);
       const media = await this.deps.probeMedia(merged.output);
       if (!media.width || !media.height || !media.durationSec) {
         throw new Error("The merged file is not a valid video.");

@@ -5,6 +5,7 @@ import type { Store } from "./database";
 
 const FFMPEG_KEY = "device.ffmpegPath";
 const SUNO_KEY = "device.sunoOutputDir";
+const MIX_KEY = "device.mixEnhance";
 
 function storeOrDefault(store?: Store): Store | null {
   if (store) return store;
@@ -17,10 +18,11 @@ function storeOrDefault(store?: Store): Store | null {
 
 export function getDevicePreferences(store?: Store): DevicePreferences {
   const db = storeOrDefault(store);
-  if (!db) return { ffmpegPath: "", sunoOutputDir: "" };
+  if (!db) return { ffmpegPath: "", sunoOutputDir: "", mixEnhance: true };
   return {
     ffmpegPath: db.getMeta(FFMPEG_KEY) ?? "",
     sunoOutputDir: db.getMeta(SUNO_KEY) ?? "",
+    mixEnhance: db.getMeta(MIX_KEY) !== "off",
   };
 }
 
@@ -44,5 +46,6 @@ export function setDevicePreferences(
     }
     db.setMeta(SUNO_KEY, value);
   }
+  if (input.mixEnhance !== undefined) db.setMeta(MIX_KEY, input.mixEnhance ? "on" : "off");
   return getDevicePreferences(db);
 }
