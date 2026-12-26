@@ -207,6 +207,7 @@ class ProfileService:
             output_resolution=config.get("output_resolution", "1920x1080"),
             image_config=config.get("image_config", {}),
             youtube_config=config.get("youtube_config", {}),
+            music_config=config.get("music_config", {}),
         )
 
         created = await self._profile_repo.create(profile)

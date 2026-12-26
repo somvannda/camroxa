@@ -69,6 +69,18 @@ def _row_to_profile(row: Any) -> ChannelProfile:
     else:
         youtube_config = {}
 
+    raw_music_config = row.get("music_config")
+    if isinstance(raw_music_config, str):
+        try:
+            parsed = json.loads(raw_music_config or "{}")
+            music_config = parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            music_config = {}
+    elif isinstance(raw_music_config, dict):
+        music_config = raw_music_config
+    else:
+        music_config = {}
+
     return ChannelProfile(
         id=row["id"],
         user_id=row["user_id"],
@@ -81,6 +93,7 @@ def _row_to_profile(row: Any) -> ChannelProfile:
         output_resolution=row.get("output_resolution", "1920x1080"),
         image_config=image_config,
         youtube_config=youtube_config,
+        music_config=music_config,
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -99,7 +112,7 @@ def _serialize_jsonb_value(value: Any) -> str:
 _SELECT_COLS = """
     id, user_id, name, folder_name, run_prefix, logo_path,
     video_template_id, reel_template_id, output_resolution,
-    image_config, youtube_config, created_at, updated_at
+    image_config, youtube_config, music_config, created_at, updated_at
 """
 
 
@@ -133,9 +146,9 @@ class ProfileRepository:
             INSERT INTO channel_profiles (
                 id, user_id, name, folder_name, run_prefix, logo_path,
                 video_template_id, reel_template_id, output_resolution,
-                image_config, youtube_config, created_at, updated_at
+                image_config, youtube_config, music_config, created_at, updated_at
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, NOW(), NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb, NOW(), NOW())
             RETURNING {_SELECT_COLS}
             """,
             profile.id,
@@ -149,6 +162,7 @@ class ProfileRepository:
             profile.output_resolution,
             _serialize_jsonb_value(profile.image_config),
             _serialize_jsonb_value(profile.youtube_config),
+            _serialize_jsonb_value(profile.music_config),
         )
         return _row_to_profile(row)
 
@@ -254,7 +268,7 @@ class ProfileRepository:
         param_idx = 1
 
         for col, val in fields.items():
-            if col in {"image_config", "youtube_config"}:
+            if col in {"image_config", "youtube_config", "music_config"}:
                 set_parts.append(f"{col} = ${param_idx}::jsonb")
                 values.append(_serialize_jsonb_value(val))
             else:

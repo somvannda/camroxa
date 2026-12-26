@@ -451,3 +451,32 @@ def test_suno_authored_lyrics_normalization_and_validation() -> None:
     assert describe_suno_authored_lyrics_failure(cleaned) is None
     assert describe_suno_authored_lyrics_failure("") is not None
     assert describe_suno_authored_lyrics_failure("x" * 5001) is not None
+
+
+@pytest.mark.asyncio
+async def test_channel_theme_draft_is_hook_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = _Registry()
+    _bind_registry(monkeypatch, registry)
+    suno = _SunoClient(
+        responses=[("[Verse]\nEngines on\n[Chorus]\nFeel the bass\nTurn it up\n", "Redline")]
+    )
+    service, _credit, gateway, suno = _make_service(
+        gateway=_TextGateway(descriptions=["Chant hook about a late highway run"]), suno=suno
+    )
+    result = await service.submit_draft(
+        "user-1",
+        _request(
+            mood="Channel theme: Night Drive.",
+            music_theme={"name": "Night Drive", "setting": "highway", "energy": "steady"},
+        ),
+        provider="slai",
+        model="gpt-5.6-sol",
+        draft_routing=_routing(),
+        executed_out={},
+    )
+    # Three lines would fail the song-length rules; a chant is valid here.
+    assert result.lyrics.startswith("[Hook]\nFeel the bass\nTurn it up\n\n[Build]\n\n[Drop]")
+    prompts = " ".join(call["system"] + call["user"] for call in gateway.calls)
+    assert "Night Drive" in prompts
+    assert "Creative seed" not in prompts and "emotional arc" not in prompts
+    assert "night-drive clich" not in prompts

@@ -864,6 +864,8 @@ class SunoClient:
         style_weight: float | None = None,
         weirdness_constraint: float | None = None,
         audio_weight: float | None = None,
+        variety: float | None = None,
+        duration: int | None = None,
         image_urls: list[str] | None = None,
         video_urls: list[str] | None = None,
         audio_urls: list[str] | None = None,
@@ -885,6 +887,8 @@ class SunoClient:
             style_weight: Style adherence weight (0.0-1.0).
             weirdness_constraint: Creativity/novelty constraint (0.0-1.0).
             audio_weight: Audio consistency weight (0.0-1.0).
+            variety: How far Suno may rewrite the style (0.0-1.0; 0 keeps it).
+            duration: Target song length in seconds (10-360, custom mode only).
             description: Free-form idea. When set (and no lyrics), Suno writes the
                 title and the lyrics itself — description mode, one provider call.
 
@@ -976,6 +980,11 @@ class SunoClient:
             payload["weirdnessConstraint"] = round(float(weirdness_constraint), 2)
         if audio_weight is not None and 0 <= audio_weight <= 1:
             payload["audioWeight"] = round(float(audio_weight), 2)
+        if not normalized_description:
+            if variety is not None and 0 <= variety <= 1:
+                payload["variety"] = round(float(variety), 2)
+            if duration is not None and 10 <= duration <= 360:
+                payload["duration"] = int(duration)
         if image_urls:
             cleaned_images = [str(url).strip() for url in image_urls if str(url).strip()]
             if cleaned_images:

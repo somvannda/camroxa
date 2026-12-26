@@ -10699,6 +10699,7 @@ export async function buildServer({ pool }: ServerDeps): Promise<FastifyInstance
           : in_.audio_weight != null
             ? Number(in_.audio_weight)
             : undefined,
+      variety: in_.variety != null ? Number(in_.variety) : undefined,
       image_urls: Array.isArray(in_.imageUrls)
         ? in_.imageUrls
         : Array.isArray(in_.image_urls)

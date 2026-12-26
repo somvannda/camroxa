@@ -223,6 +223,21 @@ async def get_batch_status(
     )
 
 
+@router.get(
+    "/{batch_id}/music-theme",
+    status_code=200,
+    summary="Get the channel theme a batch was generated with",
+)
+async def get_batch_music_theme(
+    batch_id: UUID,
+    ctx: CurrentUserDep,
+    batch_service: BatchServiceDep,
+) -> dict[str, str | None]:
+    """Return the stored theme; ``theme`` is null for batches without a brief."""
+    theme = await batch_service.get_batch_music_theme(batch_id, UUID(ctx.user_id))
+    return {"batch_id": str(batch_id), "theme": theme}
+
+
 @router.delete(
     "/{batch_id}",
     response_model=BatchDeleteResponse,

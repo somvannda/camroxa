@@ -166,7 +166,15 @@ async def test_prompt_library_gives_different_styles_per_channel(
         SimpleNamespace(name="Primary", image_config={"mode": "bg_thumb"}),
         SimpleNamespace(name="Secondary", image_config={"mode": "bg_thumb"}),
     ]
-    profile_repo.get_by_id = AsyncMock(side_effect=profiles)
+    assigned: dict = {}
+
+    def lookup(profile_id):
+        # Keyed by id: a channel may be read more than once (image config, brief).
+        if profile_id not in assigned:
+            assigned[profile_id] = profiles[len(assigned)]
+        return assigned[profile_id]
+
+    profile_repo.get_by_id = AsyncMock(side_effect=lookup)
     service = make_service(
         batch_repo,
         credit_service,
@@ -4406,3 +4414,73 @@ async def test_recover_download_url_skips_musicapi_for_legacy_hex_ids(monkeypatc
         assert called["n"] == 1, "a UUID task id should still attempt recovery"
     finally:
         set_active_suno_base_url("")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enabled", "index", "instrumental"), [(True, 0, False), (True, 1, True), (False, 1, False)]
+)
+async def test_submit_sends_brief_controls_only_when_enabled(
+    batch_repo: AsyncMock,
+    credit_service: AsyncMock,
+    pricing_service: AsyncMock,
+    generation_service: AsyncMock,
+    profile_repo: AsyncMock,
+    ai_routing_service: AsyncMock,
+    enabled: bool,
+    index: int,
+    instrumental: bool,
+) -> None:
+    from platform_api.services.batch_service import SunoSanitizedPayload
+
+    service = make_service(
+        batch_repo, credit_service, pricing_service, generation_service, profile_repo, ai_routing_service
+    )
+    profile_repo.get_by_id = AsyncMock(
+        return_value=SimpleNamespace(name="Bass", music_config={"enabled": enabled})
+    )
+    batch_repo.get_latest_suno_task_for_song = AsyncMock(return_value=None)
+    generation_service.submit_suno = AsyncMock(return_value=str(uuid4()))
+    service._sanitize_suno_payload = AsyncMock(
+        return_value=SunoSanitizedPayload("T", "[Hook]\nla", "EDM", (), (), False)
+    )
+    service._assert_suno_payload_has_no_block_terms = AsyncMock()
+    batch = Batch(id=uuid4(), user_id=uuid4(), ok_profile_id=uuid4(), song_count=2)
+    batch_repo.get_batch_by_id = AsyncMock(return_value=batch)
+    song = Song(
+        id=uuid4(), batch_id=batch.id, user_id=batch.user_id, batch_index=index, description_id=uuid4()
+    )
+
+    await service._submit_song_to_suno(song=song, batch=batch, user_id=str(batch.user_id), model="V6")
+
+    request = generation_service.submit_suno.await_args.args[1]
+    assert request.instrumental is instrumental
+    assert request.lyrics == ("" if instrumental else "[Hook]\nla")
+    assert request.variety == (0.0 if enabled else None)
+    assert request.style_weight == (0.75 if enabled else None)
+    assert bool(request.negative_tags) is enabled
+
+
+@pytest.mark.asyncio
+async def test_brief_without_music_description_is_refused_before_billing(
+    batch_repo: AsyncMock,
+    credit_service: AsyncMock,
+    pricing_service: AsyncMock,
+    generation_service: AsyncMock,
+    profile_repo: AsyncMock,
+    ai_routing_service: AsyncMock,
+) -> None:
+    service = make_service(
+        batch_repo, credit_service, pricing_service, generation_service, profile_repo, ai_routing_service
+    )
+    profile_repo.get_by_id = AsyncMock(
+        return_value=SimpleNamespace(name="Bass", music_config={"enabled": True})
+    )
+    batch_repo.get_latest_suno_task_for_song = AsyncMock(return_value=None)
+    batch = Batch(id=uuid4(), user_id=uuid4(), ok_profile_id=uuid4(), song_count=1)
+    song = Song(id=uuid4(), batch_id=batch.id, user_id=batch.user_id, batch_index=0)
+    with pytest.raises(ValidationError, match="music description"):
+        await service._submit_song_to_suno(
+            song=song, batch=batch, user_id=str(batch.user_id), model="V6"
+        )
+    generation_service.submit_suno.assert_not_awaited()

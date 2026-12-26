@@ -173,6 +173,7 @@ class ChannelProfile:
     output_resolution: str = "1920x1080"
     image_config: dict[str, Any] = field(default_factory=dict)
     youtube_config: dict[str, Any] = field(default_factory=dict)
+    music_config: dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=datetime.utcnow)
     updated_at: datetime = field(default_factory=datetime.utcnow)
 
