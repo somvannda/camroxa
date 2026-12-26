@@ -35,7 +35,8 @@ class AsyncPGPool(Protocol):
 # ---------------------------------------------------------------------------
 
 _DESC_SELECT_COLS = (
-    "id, name, content, genres, match_key, vocal_profile, is_active, user_id, created_at, updated_at"
+    "id, name, content, genres, match_key, vocal_profile, suno_recipe, is_active, user_id, "
+    "created_at, updated_at"
 )
 _STRUCT_SELECT_COLS = "id, name, content, match_key, is_active, user_id, created_at, updated_at"
 _MOOD_SELECT_COLS = "id, name, content, match_key, is_active, user_id, created_at, updated_at"
@@ -54,12 +55,16 @@ def _row_to_description(row: Any) -> MusicDescription:
     """Convert an asyncpg Record to a MusicDescription domain object."""
     vocal_profile = row.get("vocal_profile") if hasattr(row, "get") else None
     if isinstance(vocal_profile, str):
-        import json
-
         try:
             vocal_profile = json.loads(vocal_profile)
         except json.JSONDecodeError:
             vocal_profile = None
+    suno_recipe = row.get("suno_recipe") if hasattr(row, "get") else None
+    if isinstance(suno_recipe, str):
+        try:
+            suno_recipe = json.loads(suno_recipe)
+        except json.JSONDecodeError:
+            suno_recipe = None
     return MusicDescription(
         id=row["id"],
         name=row["name"],
@@ -67,6 +72,7 @@ def _row_to_description(row: Any) -> MusicDescription:
         genres=parse_genre_list(row.get("genres")),
         match_key=row["match_key"],
         vocal_profile=vocal_profile if isinstance(vocal_profile, dict) else None,
+        suno_recipe=suno_recipe if isinstance(suno_recipe, dict) else None,
         is_active=bool(row["is_active"]),
         user_id=row.get("user_id"),
         created_at=row["created_at"],

@@ -76,7 +76,9 @@ import {
   type SunoField,
   type SunoSettingsDraft,
   type UserPromptEntry,
+  deepEqual,
 } from "./settings-types";
+import { buildMusicConfig } from "./music-brief";
 import {
   settingsKeys,
   useDevicePreferencesQuery,
@@ -734,6 +736,10 @@ export function useSettingsWorkspace() {
     try {
       const saved = await updateProfileApi(publicationProfile.id, {
         youtube_config: payload,
+        // Only sent when edited, so saving publication never opts a channel in.
+        ...(deepEqual(publicationDraft.music, publicationBaseline.music)
+          ? {}
+          : { music_config: buildMusicConfig(publicationDraft.music) }),
       });
       queryClient.setQueryData<ChannelProfile[]>(keys.profiles, (current) =>
         upsertProfile(current, saved),
@@ -756,6 +762,7 @@ export function useSettingsWorkspace() {
     keys,
     playlists,
     playlistsQuery.isSuccess,
+    publicationBaseline.music,
     publicationConnected,
     publicationDraft,
     publicationProfile,

@@ -1296,6 +1296,8 @@ class PublicDescriptionResponse(BaseModel):
     id: str
     name: str
     match_key: str | None = None
+    # Recipes carry a lyric layout and sliders, which Simple mode cannot send.
+    needs_custom_mode: bool = False
 
 
 class PublicStructureResponse(BaseModel):
@@ -1328,7 +1330,7 @@ async def list_descriptions_public() -> list[PublicDescriptionResponse]:
     pool = get_db_pool()
     rows = await pool.fetch(
         """
-        SELECT id, name, match_key
+        SELECT id, name, match_key, suno_recipe IS NOT NULL AS needs_custom_mode
         FROM music_descriptions
         WHERE user_id IS NULL AND is_active = TRUE
         ORDER BY name
@@ -1339,6 +1341,7 @@ async def list_descriptions_public() -> list[PublicDescriptionResponse]:
             id=str(r["id"]),
             name=r["name"],
             match_key=r.get("match_key"),
+            needs_custom_mode=bool(r.get("needs_custom_mode")),
         )
         for r in rows
     ]

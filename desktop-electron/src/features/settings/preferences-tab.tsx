@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/button";
 import { Icon } from "../../components/icon";
 import { Range } from "../../components/range";
@@ -29,6 +29,51 @@ import {
 import type { SettingsWorkspace } from "./use-settings-workspace";
 
 const FFMPEG_DOWNLOAD_URL = "https://ffmpeg.org/download.html";
+
+/** Device-only and applied at once: the merge runs on this computer, not on the account. */
+function MixToggle({ disabled }: { disabled: boolean }) {
+  const [checked, setChecked] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const available = Boolean(window.camxora?.preferences);
+
+  useEffect(() => {
+    let active = true;
+    void window.camxora?.preferences
+      ?.getDevice()
+      .then((result) => {
+        if (active && result.ok) setChecked(result.data.mixEnhance !== false);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function change(next: boolean) {
+    setChecked(next);
+    setBusy(true);
+    try {
+      const result = await window.camxora?.preferences?.setDevice({ mixEnhance: next });
+      if (!result?.ok) throw new Error("not saved");
+    } catch {
+      setChecked(!next);
+      toast("Could not save the mix setting.", "danger");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <CheckboxInput
+      id="settings-preferences-mix-enhance"
+      label="Best opening song first, matched loudness"
+      hint="Opens the album with a heavy-bass song whose first drop lands at about 20–45 seconds, evens out volume and fades each song out over 1.5 seconds. Saved on this device straight away."
+      checked={checked}
+      disabled={disabled || busy || !available}
+      onChange={(event) => void change(event.target.checked)}
+    />
+  );
+}
 
 function PathRow({
   id,
@@ -332,6 +377,7 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
                 ws.updatePreferences({ autoMergeReelAfterVideo: event.target.checked })
               }
             />
+            <MixToggle disabled={busy} />
           </div>
           <p className="mt-2 text-caption text-text-muted">
             Merge Video (16:9) is on by default. Merge Video (9:16) is optional. Each enabled

@@ -1057,6 +1057,17 @@ class BatchService:
                 },
             )
 
+        if normalized_mode == STRUCTURE_MODE_SUNO and await self._description_recipe(
+            description_id, user_uuid
+        ):
+            # Simple mode sends one description only, so the layout, exclusions and
+            # sliders would be dropped without anyone noticing.
+            raise ValidationError(
+                "This song description is a full recipe and needs Custom mode. "
+                "Switch off Simple mode, or choose another description.",
+                details={"field": "description_id"},
+            )
+
         resolved_language, resolved_secondary = await self._resolve_batch_languages(
             user_id=user_id,
             description_id=description_id,
@@ -1470,12 +1481,26 @@ class BatchService:
         if ok_album:
             await self._batch_repo.update_batch_songs_album(batch.id, ok_album)
 
+        from platform_api.services.music_brief import build_brief_song_description
+
+        brief = await self._channel_music_brief(batch)
+        brief_theme = (
+            await self._batch_music_theme(batch, brief) if brief is not None else None
+        )
         suno_model = await self._resolve_suno_model(batch.user_id)
         submitted_count = 0
         failed_count = 0
         for index, song in enumerate(songs):
-            description = self._varied_simple_description(
-                prompts[index] or first_prompt, index
+            base_description = prompts[index] or first_prompt
+            description = (
+                build_brief_song_description(
+                    base_description,
+                    theme=brief_theme,
+                    negative_tags=brief.negative_tags,
+                    song_index=index,
+                )
+                if brief is not None
+                else self._varied_simple_description(base_description, index)
             )
             title = "Untitled"
             try:
@@ -3848,11 +3873,14 @@ class BatchService:
                     # Legacy admin-library thumbnail prompt: force the supplied
                     # background to remain the exact base image.
                     composed = enrich_thumbnail_reference_prompt(
-                        composed, resolution=resolution
+                        await self._themed_thumbnail_prompt(batch, composed),
+                        resolution=resolution,
                     )
                 else:
                     composed = enrich_thumbnail_background_text_prompt(
-                        composed, thumbnail_text, resolution=resolution
+                        composed,
+                        await self._themed_thumbnail_text(batch, thumbnail_text),
+                        resolution=resolution,
                     )
             elif thumbnail_mode == "composite":
                 composed = enrich_thumbnail_prompt(
@@ -5211,11 +5239,14 @@ class BatchService:
                     # Legacy admin-library thumbnail prompt: force the supplied
                     # background to remain the exact base image.
                     prompt = enrich_thumbnail_reference_prompt(
-                        prompt, resolution=job_resolution
+                        await self._themed_thumbnail_prompt(batch, prompt),
+                        resolution=job_resolution,
                     )
                 else:
                     prompt = enrich_thumbnail_background_text_prompt(
-                        prompt, thumbnail_text, resolution=job_resolution
+                        prompt,
+                        await self._themed_thumbnail_text(batch, thumbnail_text),
+                        resolution=job_resolution,
                     )
             elif thumbnail_mode == "composite":
                 from platform_api.services.image_source_mode import is_prompt_only_source
@@ -6050,6 +6081,7 @@ class BatchService:
         ai_free = is_free_structure_mode(draft_request.structure_mode)
         description_profile = parse_vocal_profile(draft_request.vocal_profile)
         description_genres = list(getattr(draft_request, "description_genres", None) or [])
+        recipe = None
 
         if song.description_id is not None:
             description = await self._prompt_service.get_description_for_access(
@@ -6062,6 +6094,9 @@ class BatchService:
                 getattr(description, "vocal_profile", None)
             )
             description_genres = parse_genre_list(getattr(description, "genres", None))
+            from platform_api.services.suno_recipe import parse_recipe
+
+            recipe = parse_recipe(getattr(description, "suno_recipe", None))
 
         if song.structure_id is not None and not ai_free:
             structure = await self._prompt_service.get_structure_for_access(
@@ -6073,6 +6108,24 @@ class BatchService:
         if mood_id is not None:
             mood = await self._prompt_service.get_mood_for_access(mood_id, song.user_id)
             mood_text = str(getattr(mood, "content", "") or "").strip()
+
+        # A channel brief replaces the shuffled mood and the story seed: one theme
+        # drives every song in the batch.
+        brief_theme = await self._song_music_theme(song)
+        if brief_theme is None and recipe is not None:
+            from platform_api.services.suno_recipe import recipe_theme
+
+            brief_theme = recipe_theme(str(song.id))
+        if brief_theme is not None:
+            from platform_api.services.music_brief import theme_writing_context
+
+            mood_text = theme_writing_context(brief_theme)
+            draft_request = replace(
+                draft_request,
+                music_theme=brief_theme.to_dict(),
+                lyrics_layout=recipe.layout if recipe is not None else None,
+                suno_authored_lyrics=draft_request.structure_mode != "suno",
+            )
 
         lyric_profile = lyric_vocal_profile_for_batch(
             description_profile=description_profile,
@@ -6130,6 +6183,12 @@ class BatchService:
                         song.structure_id,
                         song.id,
                     )
+
+        brief_theme = await self._song_music_theme(song, batch=batch)
+        if brief_theme is not None:
+            from platform_api.services.music_brief import theme_writing_context
+
+            mood_text = theme_writing_context(brief_theme)
 
         return {
             "title": title,
@@ -6561,6 +6620,12 @@ class BatchService:
                 )
 
         cleaned = str(polished or "").strip()
+        recipe = await self._description_recipe(song.description_id, song.user_id)
+        if cleaned and recipe is not None:
+            from platform_api.services.suno_recipe import render_layout
+
+            # Polishing may rewrite section tags; the recipe's layout is the point.
+            cleaned = render_layout(recipe.layout, cleaned)
         if not cleaned or cleaned == lyrics:
             return False
 
@@ -6658,6 +6723,26 @@ class BatchService:
             )
             return str(existing.id)
 
+        from platform_api.services.music_brief import SunoOptions
+
+        brief = await self._channel_music_brief(batch)
+        options = SunoOptions()
+        if brief is not None:
+            options = brief.suno_options(
+                int(song.batch_index or 0), description_mode=bool(description.strip())
+            )
+            if not description.strip() and song.description_id is None:
+                raise ValidationError(
+                    "Choose a music description for this channel. Without one, Suno "
+                    "would fall back to contemporary pop.",
+                    details={"field": "description_id"},
+                )
+        if not description.strip():
+            recipe = await self._description_recipe(song.description_id, song.user_id)
+            if recipe is not None:
+                # The chosen recipe is more specific than the channel's brief.
+                options = recipe.suno_options()
+
         payload = (
             SunoSanitizedPayload(
                 title="",
@@ -6716,9 +6801,14 @@ class BatchService:
                 SunoRequest(
                     model=model,
                     title=payload.title,
-                    lyrics=payload.lyrics,
+                    lyrics="" if options.instrumental else payload.lyrics,
                     style=payload.style,
-                    instrumental=False,
+                    instrumental=options.instrumental,
+                    negative_tags=options.negative_tags,
+                    style_weight=options.style_weight,
+                    weirdness_constraint=options.weirdness_constraint,
+                    variety=options.variety,
+                    duration=options.duration,
                     description=description.strip(),
                     nonce=str(song.id) if description.strip() else "",
                 ),
@@ -6829,6 +6919,111 @@ class BatchService:
                 song_id,
                 reason,
             )
+
+    async def _description_recipe(
+        self, description_id: UUID | str | None, user_id: UUID
+    ) -> Any | None:
+        """The full Suno setup stored on a description, or ``None``."""
+        if self._prompt_service is None or not description_id:
+            return None
+        from platform_api.services.suno_recipe import parse_recipe
+
+        description = await self._prompt_service.get_description_for_access(
+            UUID(str(description_id)), user_id
+        )
+        return parse_recipe(getattr(description, "suno_recipe", None))
+
+    async def _channel_music_brief(self, batch: Batch | None) -> Any | None:
+        """The primary channel's active music brief, or ``None``."""
+        profile_id = getattr(batch, "ok_profile_id", None)
+        if not isinstance(profile_id, UUID):
+            return None
+        from platform_api.services.music_brief import brief_from_config
+
+        profile = await self._profile_repo.get_by_id(profile_id)
+        return brief_from_config(getattr(profile, "music_config", None))
+
+    async def _batch_music_theme(self, batch: Batch, brief: Any) -> Any:
+        """Pick one theme per batch, once, and remember it.
+
+        The choice is stored so drafts, thumbnails, retries and the YouTube title
+        agree. The per-channel lock keeps batches created together from all
+        picking the same theme.
+        """
+        from platform_api.services.music_brief import MusicTheme
+
+        pool = self._db_pool()
+        if pool is None:
+            return brief.theme_for_key(str(batch.id))
+        async with pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"music_theme:{batch.ok_profile_id}",
+            )
+            stored = await conn.fetchval(
+                "SELECT music_theme FROM batches WHERE id = $1", batch.id
+            )
+            if stored:
+                # A theme renamed after the batch started keeps its stored name.
+                return brief.theme_named(stored) or MusicTheme(name=str(stored))
+            rows = await conn.fetch(
+                """
+                SELECT music_theme
+                FROM batches
+                WHERE ok_profile_id = $1 AND music_theme IS NOT NULL
+                ORDER BY created_at DESC
+                LIMIT 100
+                """,
+                batch.ok_profile_id,
+            )
+            theme = brief.least_recent_theme([row["music_theme"] for row in rows])
+            await conn.execute(
+                "UPDATE batches SET music_theme = $2 WHERE id = $1", batch.id, theme.name
+            )
+        return theme
+
+    async def _song_music_theme(self, song: Song, *, batch: Batch | None = None) -> Any | None:
+        if batch is None:
+            batch_id = getattr(song, "batch_id", None)
+            if not isinstance(batch_id, UUID):
+                return None
+            batch = await self._batch_repo.get_batch_by_id(batch_id)
+        brief = await self._channel_music_brief(batch)
+        if brief is None or batch is None:
+            return None
+        return await self._batch_music_theme(batch, brief)
+
+    async def get_batch_music_theme(self, batch_id: UUID, user_id: UUID) -> str | None:
+        """Stored theme name for one owned batch (used for titles and results)."""
+        batch = await self._batch_repo.get_batch_for_user(batch_id, user_id)
+        if batch is None:
+            raise NotFoundError(
+                f"Batch '{batch_id}' not found.", details={"batch_id": str(batch_id)}
+            )
+        pool = self._db_pool()
+        if pool is None:
+            return None
+        value = await pool.fetchval("SELECT music_theme FROM batches WHERE id = $1", batch_id)
+        return str(value) if value else None
+
+    async def _themed_thumbnail_text(self, batch: Batch, text: str) -> str:
+        """The batch theme as thumbnail text, or the configured text without a brief."""
+        brief = await self._channel_music_brief(batch)
+        if brief is None:
+            return text
+        from platform_api.services.music_brief import thumbnail_theme_text
+
+        return thumbnail_theme_text(await self._batch_music_theme(batch, brief))
+
+    async def _themed_thumbnail_prompt(self, batch: Batch, prompt: str) -> str:
+        """Replace text baked into a shared library prompt with the batch theme."""
+        brief = await self._channel_music_brief(batch)
+        if brief is None:
+            return prompt
+        from platform_api.services.music_brief import apply_thumbnail_theme
+
+        return apply_thumbnail_theme(prompt, await self._batch_music_theme(batch, brief))
+
     async def _resolve_song_style(self, song: Song, batch: Batch) -> str:
         """Resolve Suno style from the stored music description prompt."""
         from platform_api.ai.purposes.vocal_profile import resolve_suno_style_from_description
@@ -7256,11 +7451,14 @@ class BatchService:
                     # Legacy admin-library thumbnail prompt: force the supplied
                     # background to remain the exact base image.
                     prompt = enrich_thumbnail_reference_prompt(
-                        prompt, resolution=base_resolution
+                        await self._themed_thumbnail_prompt(batch, prompt),
+                        resolution=base_resolution,
                     )
                 else:
                     prompt = enrich_thumbnail_background_text_prompt(
-                        prompt, thumbnail_text, resolution=base_resolution
+                        prompt,
+                        await self._themed_thumbnail_text(batch, thumbnail_text),
+                        resolution=base_resolution,
                     )
             elif thumbnail_mode == "composite":
                 from platform_api.services.image_source_mode import is_prompt_only_source

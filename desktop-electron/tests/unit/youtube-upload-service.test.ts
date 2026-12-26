@@ -38,6 +38,8 @@ function service(options: {
   quota?: Record<string, unknown>;
   profileOverride?: Record<string, unknown>;
   videoTemplateExists?: (id: string) => boolean;
+  theme?: string;
+  publishedJobs?: unknown[];
 }) {
   const calls: string[] = [];
   const api = async (request: ApiRequest) => {
@@ -64,6 +66,12 @@ function service(options: {
     }
     if (request.path.includes("/playlists")) {
       return { data: { playlists: [{ id: "PL-night", title: "Night Drive" }] } };
+    }
+    if (request.path.endsWith("/music-theme") && options.theme) {
+      return { data: { theme: options.theme } };
+    }
+    if (request.method === "GET" && request.path === "/publish/jobs") {
+      return { data: { jobs: options.publishedJobs ?? [] } };
     }
     throw new Error(`unexpected request ${request.method} ${request.path}`);
   };
@@ -173,6 +181,50 @@ describe("youtube upload availability", () => {
     expect(plan.playlistTitle).toBe("Night Drive");
     expect(plan.mergedName).toBe("MERGED_Night Drive.mp4");
     expect(plan.containsSyntheticMedia).toBe(false);
-    expect(calls.some((call) => /access-token|publish\/jobs/.test(call))).toBe(false);
+    // Reading past titles is fine; creating a job or minting a token is not.
+    expect(calls.some((call) => /access-token|POST/.test(call))).toBe(false);
+    expect(plan.warnings.join(" ")).toMatch(/AI disclosure is off/);
+  });
+
+  it("uses the run's theme, avoids this channel's past titles and adds chapters", async () => {
+    const ready = runFolder();
+    fs.writeFileSync(
+      path.join(ready, "MERGED_Night Drive.mp4.tracks.json"),
+      JSON.stringify({
+        tracks: ["Drop One", "Drop Two", "Drop Three"].map((title, index) => ({
+          title,
+          startSec: index * 180,
+          durationSec: 180,
+        })),
+      }),
+    );
+    const youtube_config = {
+      visibility: "public",
+      title_template: "MEGA BASS {theme}\n{theme} Mix {length}",
+    };
+    const past = (title: string, extra: Record<string, unknown> = {}) => ({
+      title,
+      profile_id: "profile-1",
+      batch_id: "other",
+      role: "OK",
+      ...extra,
+    });
+    const plan = await service({
+      theme: "Gym",
+      profileOverride: { youtube_config },
+      publishedJobs: [
+        past("mega bass  gym"),
+        past("Gym Mix 9 Min", { profile_id: "another-channel" }),
+      ],
+    }).instance.plan(query(ready));
+    expect(plan.title).toBe("Gym Mix 9 Min");
+    expect(plan.warnings).toEqual([]);
+    expect(plan.containsSyntheticMedia).toBe(true);
+    expect(plan.description).toContain("00:00 Drop One\n03:00 Drop Two\n06:00 Drop Three");
+  });
+
+  it("still plans when the server has no themes or job list", async () => {
+    const plan = await service({}).instance.plan(query(runFolder()));
+    expect(plan.title).toBe("Night Shift — Night Shift");
   });
 });

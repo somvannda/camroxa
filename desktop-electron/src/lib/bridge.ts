@@ -34,6 +34,7 @@ import type {
   VizzySaveTemplateInput,
   VizzyState,
   VizzyTemplateDraftInfo,
+  PublishKit,
   YoutubeAvailability,
   YoutubeUploadChangedEvent,
   YoutubeUploadPlan,
@@ -116,6 +117,8 @@ export interface CamxoraBridge {
   youtube: {
     /** Merged-file + channel + quota verdict for the visible Progress rows. */
     availability(request: { rows: YoutubeUploadRowQuery[] }): Promise<IpcResult<YoutubeAvailability>>;
+    /** Copy-ready titles, descriptions and prompts for the newest merged albums. */
+    kits(): Promise<IpcResult<PublishKit[]>>;
     /** Channel, title, visibility/schedule and playlist for the confirm dialog. */
     plan(request: { row: YoutubeUploadRowQuery }): Promise<IpcResult<YoutubeUploadPlan>>;
     start(request: YoutubeUploadStartRequest): Promise<IpcResult<YoutubeUploadState>>;

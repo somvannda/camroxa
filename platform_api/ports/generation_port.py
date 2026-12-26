@@ -24,6 +24,8 @@ class SunoRequest:
     style_weight: float | None = None
     weirdness_constraint: float | None = None
     audio_weight: float | None = None
+    variety: float | None = None
+    duration: int | None = None
     image_urls: list[str] = field(default_factory=list)
     video_urls: list[str] = field(default_factory=list)
     audio_urls: list[str] = field(default_factory=list)
@@ -78,6 +80,11 @@ class DraftRequest:
     # Option B for Custom mode: SLAI sol writes a short description, Suno's
     # lyrics API authors the title + lyrics, then Suno custom mode sings them.
     suno_authored_lyrics: bool = False
+    # Channel music brief: {name, setting, energy}. When set, the draft asks for a
+    # hook-first track on this theme instead of a story seed.
+    music_theme: dict[str, str] | None = None
+    # Recipe description: section layout with {hook} placeholders for the lyrics.
+    lyrics_layout: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

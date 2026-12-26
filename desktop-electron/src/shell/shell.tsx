@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { ToastViewport } from "../components/toast";
+import { MergeNotifier } from "../features/publish-kit/merge-notifier";
 import { Footer } from "./footer";
 import { NavigationGuardProvider } from "./navigation-guard";
 import { Sidebar } from "./sidebar";
@@ -30,6 +31,7 @@ function ShellFrame() {
       </div>
       <Footer />
       <ToastViewport />
+      <MergeNotifier />
     </div>
   );
 }

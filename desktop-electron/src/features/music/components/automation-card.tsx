@@ -40,6 +40,8 @@ interface AutomationCardProps {
   simple?: boolean;
   /** Custom mode Option B lets Suno choose the lyric structure. */
   structureIgnored?: boolean;
+  /** The description is a full recipe: layout, exclusions and sliders included. */
+  recipe?: boolean;
 }
 
 export function AutomationCard({
@@ -64,6 +66,7 @@ export function AutomationCard({
   onGenerate,
   simple = false,
   structureIgnored = false,
+  recipe = false,
 }: AutomationCardProps) {
   const saveTone =
     saveStatus === "saved" ? "success" : saveStatus === "error" ? "danger" : "neutral";
@@ -100,7 +103,13 @@ export function AutomationCard({
           disabled={descriptions.length === 0}
           testId="automation-description"
         />
-        {simple ? null : (
+        {recipe ? (
+          <p className="text-caption text-text-muted" data-testid="recipe-hint">
+            Full recipe: uses Custom mode with its own lyric layout, excluded styles and Suno
+            sliders. Each song gets a new hook.
+          </p>
+        ) : null}
+        {simple || recipe ? null : (
           <>
             <SelectField
               id="music-structure"

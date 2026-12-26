@@ -11,7 +11,11 @@ function store() {
 describe("device preferences", () => {
   it("starts empty", () => {
     const db = store();
-    expect(getDevicePreferences(db)).toEqual({ ffmpegPath: "", sunoOutputDir: "" });
+    expect(getDevicePreferences(db)).toEqual({
+      ffmpegPath: "",
+      sunoOutputDir: "",
+      mixEnhance: true,
+    });
     db.close();
   });
 
@@ -22,8 +26,17 @@ describe("device preferences", () => {
     expect(setDevicePreferences({ ffmpegPath: `  ${ffmpeg}  `, sunoOutputDir: suno }, db)).toEqual({
       ffmpegPath: ffmpeg,
       sunoOutputDir: suno,
+      mixEnhance: true,
     });
     expect(getDevicePreferences(db).ffmpegPath).toBe(ffmpeg);
+    db.close();
+  });
+
+  it("remembers when the mix step is turned off", () => {
+    const db = store();
+    expect(setDevicePreferences({ mixEnhance: false }, db).mixEnhance).toBe(false);
+    expect(setDevicePreferences({ sunoOutputDir: "" }, db).mixEnhance).toBe(false);
+    expect(setDevicePreferences({ mixEnhance: true }, db).mixEnhance).toBe(true);
     db.close();
   });
 

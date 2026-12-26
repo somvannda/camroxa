@@ -1,3 +1,9 @@
+import {
+  buildMusicBriefDraft,
+  defaultMusicBrief,
+  validateMusicBrief,
+  type MusicBriefDraft,
+} from "./music-brief";
 import type { ChannelProfile } from "../dashboard/account-types";
 
 /**
@@ -417,8 +423,10 @@ export interface PublicationDraft {
   category: string;
   playlist: string;
   tags: string;
+  /** One title template per line; uploads rotate through them. */
   titleTemplate: string;
   descriptionTemplate: string;
+  music: MusicBriefDraft;
 }
 
 export function normalizeVisibility(value: unknown): Visibility {
@@ -447,12 +455,13 @@ export function emptyPublicationDraft(): PublicationDraft {
     publishHour: "00",
     publishMinute: "00",
     madeForKids: false,
-    aiUse: false,
+    aiUse: true,
     category: "10",
     playlist: "",
     tags: "",
     titleTemplate: "",
     descriptionTemplate: "",
+    music: defaultMusicBrief(),
   };
 }
 
@@ -467,13 +476,15 @@ export function buildPublicationDraft(profile: ChannelProfile | null | undefined
     publishHour: schedule.hour,
     publishMinute: schedule.minute,
     madeForKids: Boolean(config.made_for_kids),
-    aiUse: Boolean(config.ai_use),
+    // Camxora music is AI-generated: disclose it until the user turns it off.
+    aiUse: config.ai_use === undefined || config.ai_use === null ? true : Boolean(config.ai_use),
     category: PUBLICATION_CATEGORIES.some((option) => option.value === category) ? category : "10",
     playlist: typeof config.playlist === "string" ? config.playlist : "",
     tags: listToCommaText(config.tags),
     titleTemplate: typeof config.title_template === "string" ? config.title_template : "",
     descriptionTemplate:
       typeof config.description_template === "string" ? config.description_template : "",
+    music: buildMusicBriefDraft(recordOf(profile).music_config),
   };
 }
 
@@ -507,6 +518,7 @@ export type PublicationField =
   | "tags"
   | "titleTemplate"
   | "descriptionTemplate"
+  | "music"
   | "playlist"
   | "publishHour"
   | "publishMinute";
@@ -520,6 +532,20 @@ export interface PublicationValidationContext {
 export const MAX_KEYWORDS_CHARS = 500;
 export const MAX_TAGS_COUNT = 15;
 export const MAX_TITLE_TEMPLATE_CHARS = 100;
+export const MAX_TITLE_TEMPLATES = 20;
+
+export function titleTemplateLines(raw: string): string[] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** A template without one of these renders the same title for every video. */
+export function repeatsEveryTitle(raw: string): boolean {
+  const lines = titleTemplateLines(raw);
+  return lines.length > 0 && lines.every((line) => !/\{(title|album|theme)\}/.test(line));
+}
 export const MAX_DESCRIPTION_CHARS = 5000;
 
 export function validatePublicationDraft(
@@ -545,9 +571,14 @@ export function validatePublicationDraft(
     errors.tags = `Tags exceed ${MAX_KEYWORDS_CHARS} characters.`;
   }
 
-  if (draft.titleTemplate.trim().length > MAX_TITLE_TEMPLATE_CHARS) {
-    errors.titleTemplate = `Keep the title template within ${MAX_TITLE_TEMPLATE_CHARS} characters.`;
+  const titleLines = titleTemplateLines(draft.titleTemplate);
+  if (titleLines.some((line) => line.length > MAX_TITLE_TEMPLATE_CHARS)) {
+    errors.titleTemplate = `Keep each title template within ${MAX_TITLE_TEMPLATE_CHARS} characters.`;
+  } else if (titleLines.length > MAX_TITLE_TEMPLATES) {
+    errors.titleTemplate = `Use ${MAX_TITLE_TEMPLATES} title templates or fewer.`;
   }
+  const musicError = validateMusicBrief(draft.music);
+  if (musicError) errors.music = musicError;
   if (draft.descriptionTemplate.trim().length > MAX_DESCRIPTION_CHARS) {
     errors.descriptionTemplate = `Keep the description template within ${MAX_DESCRIPTION_CHARS} characters.`;
   }
@@ -581,9 +612,26 @@ export interface TemplateValues {
   title?: string;
   album?: string;
   channel?: string;
+  theme?: string;
+  length?: string;
+  year?: string;
 }
 
 export function renderTemplate(template: string, values: TemplateValues): string {
+  return replaceTemplateTokens(template, values).replace(/\s+/g, " ").trim();
+}
+
+/** Same tokens, with the author's line breaks kept. */
+export function renderDescriptionTemplate(template: string, values: TemplateValues): string {
+  return replaceTemplateTokens(template, values)
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function replaceTemplateTokens(template: string, values: TemplateValues): string {
   let text = String(template ?? "");
   const title = values.title ?? "";
   const album = values.album ?? title;
@@ -591,7 +639,10 @@ export function renderTemplate(template: string, values: TemplateValues): string
   text = text.split("{title}").join(title);
   text = text.split("{album}").join(album);
   text = text.split("{channel}").join(channel);
-  return text.replace(/\s+/g, " ").trim();
+  text = text.split("{theme}").join(values.theme || album);
+  text = text.split("{length}").join(values.length ?? "");
+  text = text.split("{year}").join(values.year ?? "");
+  return text;
 }
 
 export function scheduleSummary(draft: PublicationDraft, now: Date = new Date()): string {

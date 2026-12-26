@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS channel_profiles (
     output_resolution VARCHAR(20) DEFAULT '1920x1080',
     image_config JSONB NOT NULL DEFAULT '{}',
     youtube_config JSONB NOT NULL DEFAULT '{}',
+    music_config JSONB NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(user_id, name)

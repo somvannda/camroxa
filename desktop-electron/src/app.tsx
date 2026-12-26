@@ -20,6 +20,11 @@ const ProgressPage = lazy(() =>
     default: module.ProgressPage,
   })),
 );
+const PublishKitPage = lazy(() =>
+  import("./features/publish-kit/publish-kit-page").then((module) => ({
+    default: module.PublishKitPage,
+  })),
+);
 const MusicPage = lazy(() =>
   import("./features/music/views/music-page").then((module) => ({ default: module.MusicPage })),
 );
@@ -53,6 +58,7 @@ const IMPLEMENTED_ROUTES = new Set([
   "profile",
   "plan",
   "progress",
+  "publish-kit",
   "music",
   "image",
   "ai-studio",
@@ -78,6 +84,7 @@ export function App() {
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/plan" element={<PlanPage />} />
                 <Route path="/progress" element={<ProgressPage />} />
+                <Route path="/publish-kit" element={<PublishKitPage />} />
                 <Route path="/music" element={<MusicPage />} />
                 <Route path="/image" element={<ImagePage />} />
                 <Route path="/ai-studio" element={<AiStudioPage />} />

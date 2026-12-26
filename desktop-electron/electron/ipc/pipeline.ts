@@ -20,6 +20,16 @@ import {
 } from "../services/pipeline-batch";
 import { mergeVideos, planConcat } from "../services/pipeline-merge";
 import {
+  measureTrack,
+  mixTracks,
+  planMix,
+  removeTrackList,
+  bestOpeningFirst,
+  writeTrackList,
+  type TrackMeasurement,
+} from "../services/pipeline-mix";
+import { getDevicePreferences } from "../services/device-settings";
+import {
   PipelineRunner,
   queueProgressFor,
   queueStageFor,
@@ -326,10 +336,9 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       });
       return { output: outcome.result.path, bytes: outcome.result.bytes, frames: outcome.result.frames };
     },
-    merge: async (outputs, output) => {
-      const merged = await mergeWithFallback(outputs, output);
-      return { output: merged };
-    },
+    merge: async (outputs, output, titles) => ({
+      output: await mergeAlbum(outputs, output, titles),
+    }),
     toMediaUrl: (filePath) => {
       try {
         allowPickedFile(filePath);
@@ -538,6 +547,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       if (!batch) continue;
       if (batch.mergedOutput) {
         removeQuietly(batch.mergedOutput);
+        removeTrackList(batch.mergedOutput);
         removeSiblings(batch.mergedOutput);
       }
       const batchJobs = listQueue(store).filter((job) => job.batchId === batchId);
@@ -582,6 +592,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       if (!batch.batchId.startsWith(prefix)) continue;
       if (batch.mergedOutput) {
         removeQuietly(batch.mergedOutput);
+        removeTrackList(batch.mergedOutput);
         removeSiblings(batch.mergedOutput);
       }
       store.deleteBatch(batch.batchId);
@@ -652,6 +663,57 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
 }
 
 /** `-c copy` when the batch shares encoder settings; re-encode is the fallback. */
+/**
+ * Build the album: best opening song first and matched loudness when the
+ * preference is on, otherwise (or when anything cannot be measured) the plain
+ * join in album order. The track list always matches the file that was written.
+ */
+async function mergeAlbum(inputs: string[], output: string, titles: string[]): Promise<string> {
+  let files = inputs;
+  let names = titles;
+  let measured: TrackMeasurement[] | null = null;
+  // A stale list must never describe a new file.
+  removeTrackList(output);
+
+  if (getDevicePreferences().mixEnhance !== false && inputs.length > 1) {
+    try {
+      const measurements: TrackMeasurement[] = [];
+      for (const input of inputs) measurements.push(await measureTrack(input));
+      const order = bestOpeningFirst(measurements);
+      files = order.map((index) => inputs[index]);
+      names = order.map((index) => titles[index]);
+      measured = order.map((index) => measurements[index]);
+    } catch (error) {
+      logger.warn("mix measurement failed; keeping the album order", { error: String(error) });
+    }
+  }
+
+  let merged = "";
+  if (measured) {
+    try {
+      // planConcat validates the paths; planMix only changes the audio.
+      planConcat(files, output, "copy");
+      merged = (await mergeVideos(planMix(files, measured, output))).output;
+    } catch (error) {
+      logger.warn("mix failed; using the plain merge", { error: String(error) });
+    }
+  }
+  if (!merged) merged = await mergeWithFallback(files, output);
+
+  try {
+    const durations = measured
+      ? measured.map((track) => track.durationSec)
+      : await Promise.all(files.map(async (file) => (await probe(file)).durationSec));
+    writeTrackList(
+      merged,
+      mixTracks(names, durations, measured?.map((track) => track.dropSec)),
+    );
+  } catch (error) {
+    logger.warn("track list was not written", { error: String(error) });
+  }
+  return merged;
+}
+
 async function mergeWithFallback(inputs: string[], output: string): Promise<string> {
   try {
     const result = await mergeVideos(planConcat(inputs, output, "copy"));

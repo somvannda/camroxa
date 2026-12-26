@@ -129,6 +129,8 @@ export interface UpdateState {
 export interface DevicePreferences {
   ffmpegPath: string;
   sunoOutputDir: string;
+  /** Strongest song first and matched loudness when an album is merged. */
+  mixEnhance?: boolean;
 }
 
 export interface PickFileRequest {
@@ -741,6 +743,8 @@ export interface YoutubeUploadPlan {
   category: string;
   madeForKids: boolean;
   containsSyntheticMedia: boolean;
+  /** Things worth fixing before publishing; they never block the upload. */
+  warnings: string[];
 }
 
 export type YoutubeUploadPhase =
@@ -787,6 +791,43 @@ export interface YoutubeUploadSnapshot {
   active: YoutubeUploadState | null;
   /** Most recent first, including the active attempt. */
   history: YoutubeUploadState[];
+}
+
+export interface PublishKitTitle {
+  text: string;
+  /** Already published on this channel. */
+  alreadyUsed: boolean;
+}
+
+/** Copy-ready upload text for one merged 16:9 album. */
+export interface PublishKitTrack {
+  title: string;
+  startSec: number;
+  durationSec: number;
+  /** Seconds into the song; null when it was not measured or has no steady bass. */
+  dropSec: number | null;
+}
+
+export interface PublishKit {
+  batchId: string;
+  /** The generation batch. Its two channels share it, each with its own album. */
+  runId: string;
+  role: string;
+  /** Songs inside the merged file, in playing order. Empty for older merges. */
+  tracks: PublishKitTrack[];
+  channel: string;
+  album: string;
+  theme: string | null;
+  mergedPath: string;
+  mergedName: string;
+  mergedAt: number;
+  /** `38 Min`, or empty when the merge has no track list. */
+  length: string;
+  titles: PublishKitTitle[];
+  description: string;
+  tags: string[];
+  thumbnailText: string;
+  sunoPrompt: string | null;
 }
 
 /** `youtube:changed` payload (main → shell). */

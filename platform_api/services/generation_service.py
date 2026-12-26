@@ -1190,10 +1190,13 @@ def build_mood_writing_context(
     title: str | None = None,
 ) -> str:
     """Build album/title/lyric writing context from mood (never production description)."""
+    from platform_api.services.music_brief import is_theme_context
+
     parts: list[str] = []
     mood_text = str(mood or "").strip()
+    theme_context = is_theme_context(mood_text)
     if mood_text:
-        parts.append(f"Mood:\n{mood_text}")
+        parts.append(mood_text if theme_context else f"Mood:\n{mood_text}")
     title_text = str(title or "").strip()
     if title_text:
         parts.append(f'Song title: "{title_text}"')
@@ -1202,6 +1205,9 @@ def build_mood_writing_context(
             "Write with a clear emotional mood. Prefer specific human feelings. "
             "Avoid neon, chrome, cyberpunk, and night-drive clichés."
         )
+    if theme_context:
+        parts.append("Follow the channel theme closely.")
+        return "\n\n".join(parts)
     parts.append(
         "Follow the mood closely. Avoid neon, chrome, cyberpunk, and night-drive clichés."
     )
@@ -3029,6 +3035,15 @@ class GenerationService:
         style_description = sanitize_production_description(
             str(request.description or "").strip()
         )
+        theme = None
+        if request.music_theme:
+            from platform_api.services.music_brief import MusicTheme
+
+            theme = MusicTheme(
+                name=str(request.music_theme.get("name") or "").strip(),
+                setting=str(request.music_theme.get("setting") or "").strip(),
+                energy=str(request.music_theme.get("energy") or "").strip(),
+            )
 
         snapshot = await diversity.get_avoid_snapshot(user_id)
         merged_titles = _merge_unique_texts(
@@ -3055,17 +3070,35 @@ class GenerationService:
                 angle = SUNO_DESCRIPTION_ANGLES[
                     uuid4().int % len(SUNO_DESCRIPTION_ANGLES)
                 ]
-                system_prompt, user_prompt = build_suno_lyrics_description_prompts(
-                    style_description=style_description,
-                    mood=str(request.mood or ""),
-                    language=request.language,
-                    secondary_language=request.secondary_language,
-                    avoid_titles=merged_titles,
-                    avoid_openings=merged_openings,
-                    avoid_prompts=merged_prompts,
-                    retry_feedback=retry_feedback,
-                    angle=angle,
-                )
+                if theme is not None:
+                    from platform_api.ai.purposes.vocal_profile import (
+                        build_monolingual_language_instruction,
+                    )
+                    from platform_api.services.music_brief import build_brief_lyrics_prompts
+
+                    system_prompt, user_prompt = build_brief_lyrics_prompts(
+                        theme=theme,
+                        style_description=style_description,
+                        language_policy=build_monolingual_language_instruction(
+                            request.language
+                        ),
+                        avoid_titles=merged_titles,
+                        avoid_openings=merged_openings,
+                        avoid_prompts=merged_prompts,
+                        retry_feedback=retry_feedback,
+                    )
+                else:
+                    system_prompt, user_prompt = build_suno_lyrics_description_prompts(
+                        style_description=style_description,
+                        mood=str(request.mood or ""),
+                        language=request.language,
+                        secondary_language=request.secondary_language,
+                        avoid_titles=merged_titles,
+                        avoid_openings=merged_openings,
+                        avoid_prompts=merged_prompts,
+                        retry_feedback=retry_feedback,
+                        angle=angle,
+                    )
                 try:
                     raw_description = await self._get_text_gateway().generate_text(
                         provider=desc_provider,
@@ -3109,8 +3142,14 @@ class GenerationService:
                     )
                     continue
 
-                prompt_similarity = diversity.best_text_similarity(
-                    description, merged_prompts, kind=diversity.KIND_PROMPT
+                # Hook prompts on one theme are alike by design; the hook itself is
+                # what must be new, and the lyrics checks below cover that.
+                prompt_similarity = (
+                    0.0
+                    if theme is not None
+                    else diversity.best_text_similarity(
+                        description, merged_prompts, kind=diversity.KIND_PROMPT
+                    )
                 )
                 if prompt_similarity >= diversity.PROMPT_SIMILARITY_THRESHOLD:
                     failure_reason = (
@@ -3180,7 +3219,29 @@ class GenerationService:
                 title = sanitize_metadata_name(
                     str(raw_title or "").strip(), field="title"
                 )
-                lyrics_failure = describe_suno_authored_lyrics_failure(lyrics)
+                if theme is not None:
+                    from platform_api.services.music_brief import arrange_hook_first_lyrics
+                    from platform_api.services.suno_recipe import render_layout
+
+                    # A chant has fewer lines than a full song, so the song-length
+                    # rules do not apply; corrupted output is still refused.
+                    lyrics = (
+                        render_layout(request.lyrics_layout, lyrics)
+                        if request.lyrics_layout
+                        else arrange_hook_first_lyrics(lyrics)
+                    )
+                    lyrics_failure = (
+                        "Suno returned no short hook line."
+                        if not lyrics
+                        else "Lyrics contain corrupted or meta model output."
+                        if any(
+                            _is_corrupt_lyric_line(line)
+                            for line in extract_freeform_lyric_lines(lyrics)
+                        )
+                        else None
+                    )
+                else:
+                    lyrics_failure = describe_suno_authored_lyrics_failure(lyrics)
                 title_valid = bool(title) and is_valid_metadata_name(
                     title, field="title"
                 )
@@ -3532,6 +3593,8 @@ class GenerationService:
                 style_weight=request.style_weight,
                 weirdness_constraint=request.weirdness_constraint,
                 audio_weight=request.audio_weight,
+                variety=request.variety,
+                duration=request.duration,
                 description=description,
             )
         except ExternalServiceError as exc:
@@ -3600,6 +3663,8 @@ class GenerationService:
             style_weight=request.style_weight,
             weirdness_constraint=request.weirdness_constraint,
             audio_weight=request.audio_weight,
+            variety=request.variety,
+            duration=request.duration,
             image_urls=request.image_urls,
             video_urls=request.video_urls,
             audio_urls=request.audio_urls,
@@ -4305,6 +4370,8 @@ class GenerationService:
         style_weight: float | None = None,
         weirdness_constraint: float | None = None,
         audio_weight: float | None = None,
+        variety: float | None = None,
+        duration: int | None = None,
         image_urls: list[str] | None = None,
         video_urls: list[str] | None = None,
         audio_urls: list[str] | None = None,
@@ -4327,6 +4394,8 @@ class GenerationService:
                 style_weight=style_weight,
                 weirdness_constraint=weirdness_constraint,
                 audio_weight=audio_weight,
+                variety=variety,
+                duration=duration,
                 image_urls=image_urls,
                 video_urls=video_urls,
                 audio_urls=audio_urls,

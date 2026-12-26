@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from platform_api.middleware.auth import AuthContext, get_current_user, require_admin
+from platform_api.services.music_brief import normalize_music_config
 from platform_api.services.profile_service import ProfileService
 
 # ---------------------------------------------------------------------------
@@ -46,6 +47,7 @@ class ProfileResponse(BaseModel):
     output_resolution: str
     image_config: dict[str, Any] = Field(default_factory=dict)
     youtube_config: dict[str, Any] = Field(default_factory=dict)
+    music_config: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
 
@@ -62,6 +64,7 @@ class CreateProfileRequest(BaseModel):
     output_resolution: str = "1920x1080"
     image_config: dict[str, Any] = Field(default_factory=dict)
     youtube_config: dict[str, Any] = Field(default_factory=dict)
+    music_config: dict[str, Any] = Field(default_factory=dict)
     logo_base64: str | None = None
     cover_images: list[str] = Field(default_factory=list)
 
@@ -78,6 +81,7 @@ class UpdateProfileRequest(BaseModel):
     output_resolution: str | None = None
     image_config: dict[str, Any] | None = None
     youtube_config: dict[str, Any] | None = None
+    music_config: dict[str, Any] | None = None
     logo_base64: str | None = None
     cover_images: list[str] | None = None
 
@@ -148,6 +152,7 @@ def _profile_to_response(profile) -> ProfileResponse:
         output_resolution=profile.output_resolution,
         image_config=profile.image_config,
         youtube_config=profile.youtube_config,
+        music_config=getattr(profile, "music_config", None) or {},
         created_at=profile.created_at,
         updated_at=profile.updated_at,
     )
@@ -264,6 +269,7 @@ async def create_profile(
         output_resolution=request.output_resolution,
         image_config=request.image_config,
         youtube_config=request.youtube_config,
+        music_config=normalize_music_config(request.music_config),
     )
     profile = await _apply_profile_media_updates(
         profile=profile,
@@ -333,6 +339,9 @@ async def update_profile(
         existing_youtube_config = dict(getattr(existing_profile, "youtube_config", {}) or {})
         merged_youtube_config = {**existing_youtube_config, **request.youtube_config}
         fields["youtube_config"] = merged_youtube_config
+    if request.music_config is not None:
+        # The brief is always sent whole, so a removed theme is really removed.
+        fields["music_config"] = normalize_music_config(request.music_config)
 
     profile = await profile_service.update_profile(
         user_id=UUID(ctx.user_id),

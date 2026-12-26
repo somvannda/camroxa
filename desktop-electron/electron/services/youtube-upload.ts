@@ -16,6 +16,7 @@
  *   touching the local file.
  */
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { ApiClientError, apiRequest } from "./api-client";
 import { logger } from "./logger";
@@ -24,8 +25,10 @@ import { redactString } from "./redact";
 import { getStore } from "./store";
 import { readVideoTemplate } from "./video-templates";
 import {
+  albumFromPath,
   buildMetadata,
   buildPublishJobPayload,
+  formatMixLength,
   videoUrl,
   visibilityLabel,
   youtubeInsertBody,
@@ -46,9 +49,12 @@ import {
   uploadResumable,
   YoutubeUploadError,
 } from "./youtube-resumable";
+import { readTrackList } from "./pipeline-mix";
+import { buildKitText, type KitTheme } from "./publish-kit";
 import type { PipelineBatchRecord } from "./database";
 import type {
   ApiRequest,
+  PublishKit,
   YoutubeAvailability,
   YoutubeChannelSummary,
   YoutubePlaylistOption,
@@ -64,6 +70,7 @@ interface ProfileLite {
   id: string;
   name: string;
   youtubeConfig: Record<string, unknown>;
+  musicConfig: Record<string, unknown>;
   videoTemplateId: string;
   reelTemplateId: string;
 }
@@ -117,9 +124,56 @@ function profileFrom(value: unknown): ProfileLite | null {
     id,
     name: asString(record.name) ?? "",
     youtubeConfig: asRecord(record.youtube_config),
+    musicConfig: asRecord(record.music_config),
     videoTemplateId: asString(record.video_template_id) ?? "",
     reelTemplateId: asString(record.reel_template_id) ?? "",
   };
+}
+
+interface MergedRunRef {
+  batchId: string;
+  profileId: string;
+  role: string;
+}
+
+/** `<batch>:long:<profile>:<role>`, see `autoPipelineBatchId`. Reels get no kit. */
+function mergedRunRef(pipelineBatchId: string): MergedRunRef | null {
+  const [batchId, branch, profileId, role] = pipelineBatchId.split(":");
+  return batchId && branch === "long" && profileId
+    ? { batchId, profileId, role: role ?? "" }
+    : null;
+}
+
+function isFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Setting and energy come from the channel's brief; a renamed theme keeps its name only. */
+function themeDetails(profile: ProfileLite | null, name: string): KitTheme {
+  const themes = Array.isArray(profile?.musicConfig.themes) ? profile.musicConfig.themes : [];
+  const match = themes
+    .map(asRecord)
+    .find((theme) => String(theme.name ?? "").toLowerCase() === name.toLowerCase());
+  return { name, setting: asString(match?.setting) ?? "", energy: asString(match?.energy) ?? "" };
+}
+
+/** Titles published on the channel, newest first, without this run's own upload. */
+function titlesFor(jobs: Array<Record<string, unknown>>, run: MergedRunRef): string[] {
+  return jobs
+    .filter(
+      (job) =>
+        job.profile_id === run.profileId &&
+        !(
+          job.batch_id === run.batchId &&
+          String(job.role ?? "").toUpperCase() === String(run.role ?? "").toUpperCase()
+        ),
+    )
+    .map((job) => asString(job.title))
+    .filter((title): title is string => Boolean(title));
 }
 
 function defaultManagedRoots(): string[] {
@@ -233,7 +287,7 @@ export class YoutubeUploadService {
     if (!resolved.profile || !resolved.file) {
       throw new UploadFileError("UPLOAD_FILE_MISSING", "This row cannot be uploaded right now.");
     }
-    const metadata = this.metadataFor(resolved.profile, resolved.file);
+    const metadata = await this.metadataFor(resolved.profile, resolved.file, row);
     const connection = context.connections.get(resolved.profile.id);
     const playlists = await this.playlistsFor(resolved.profile.id);
     return {
@@ -252,7 +306,58 @@ export class YoutubeUploadService {
       category: metadata.category,
       madeForKids: metadata.madeForKids,
       containsSyntheticMedia: metadata.containsSyntheticMedia,
+      warnings: metadata.warnings,
     };
+  }
+
+  /**
+   * Copy-ready text for the newest merged albums. YouTube does not need to be
+   * connected: the text is meant for pasting anywhere.
+   */
+  async kits(limit = 30): Promise<PublishKit[]> {
+    const context = await this.loadContext();
+    const batches = (this.deps.batches ? this.deps.batches() : this.storeBatches())
+      .map((batch) => ({ batch, ref: mergedRunRef(batch.batchId) }))
+      .filter(({ batch, ref }) => ref && batch.mergedOutput && isFile(batch.mergedOutput))
+      .sort((left, right) => right.batch.updatedAt - left.batch.updatedAt)
+      .slice(0, Math.max(1, limit));
+    if (batches.length === 0) return [];
+
+    const jobs = await this.publishedJobs();
+    return Promise.all(
+      batches.map(async ({ batch, ref }) => {
+        const mergedPath = String(batch.mergedOutput);
+        const run = ref as MergedRunRef;
+        const profile = context.profiles.find((item) => item.id === run.profileId) ?? null;
+        const themeName = await this.musicTheme(run.batchId);
+        const tracks = readTrackList(mergedPath);
+        const album = albumFromPath(mergedPath);
+        const channel = profile?.name || "this channel";
+        const text = buildKitText({
+          album,
+          channel,
+          theme: themeName ? themeDetails(profile, themeName) : null,
+          tracks,
+          youtubeConfig: profile?.youtubeConfig ?? {},
+          usedTitles: titlesFor(jobs, run),
+          now: new Date(this.now()),
+        });
+        return {
+          batchId: batch.batchId,
+          runId: run.batchId,
+          role: run.role,
+          tracks: tracks.map((track) => ({ ...track, dropSec: track.dropSec ?? null })),
+          channel,
+          album,
+          theme: themeName,
+          mergedPath,
+          mergedName: path.basename(mergedPath),
+          mergedAt: batch.updatedAt,
+          length: formatMixLength(tracks.reduce((total, track) => total + track.durationSec, 0)),
+          ...text,
+        };
+      }),
+    );
   }
 
   // ------------------------------------------------------------------
@@ -278,7 +383,7 @@ export class YoutubeUploadService {
     if (!resolved.file) {
       throw new Error("No merged video was found for this run. Merge it first, then upload.");
     }
-    const metadata = this.metadataFor(resolved.profile, resolved.file);
+    const metadata = await this.metadataFor(resolved.profile, resolved.file, row);
     const playlistId = await this.playlistForRequest(
       request.playlist,
       metadata,
@@ -516,13 +621,62 @@ export class YoutubeUploadService {
     return !exists(templateId);
   }
 
-  private metadataFor(profile: ProfileLite, file: ContainedFile): PublicationMetadata {
+  private async metadataFor(
+    profile: ProfileLite,
+    file: ContainedFile,
+    row: YoutubeUploadRowQuery,
+  ): Promise<PublicationMetadata> {
+    const [theme, usedTitles] = await Promise.all([
+      this.musicTheme(row.batchId),
+      this.usedTitles(profile.id, row),
+    ]);
     return buildMetadata({
       profile: { id: profile.id, name: profile.name, youtubeConfig: profile.youtubeConfig },
       videoPath: file.path,
       thumbnailPath: thumbnailBeside(file.path),
       now: new Date(this.now()),
+      theme,
+      tracks: readTrackList(file.path),
+      usedTitles,
     });
+  }
+
+  /** Optional: an older server has no themes, and the title falls back to the album. */
+  private async musicTheme(batchId: string | null | undefined): Promise<string | null> {
+    const id = String(batchId ?? "").trim();
+    if (!id) return null;
+    try {
+      const response = await this.api({
+        method: "GET",
+        path: `/batches/${encodeURIComponent(id)}/music-theme`,
+      });
+      return asString(asRecord(response.data).theme);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Titles this channel already published, newest first; this run's own job is not a repeat. */
+  private async usedTitles(profileId: string, row: YoutubeUploadRowQuery): Promise<string[]> {
+    return titlesFor(await this.publishedJobs(), {
+      batchId: row.batchId,
+      profileId,
+      role: row.role,
+    });
+  }
+
+  private async publishedJobs(): Promise<Array<Record<string, unknown>>> {
+    try {
+      const response = await this.api({
+        method: "GET",
+        path: "/publish/jobs",
+        query: { status: "success", limit: 200 },
+      });
+      const jobs = asRecord(response.data).jobs;
+      return Array.isArray(jobs) ? jobs.map(asRecord) : [];
+    } catch {
+      return [];
+    }
   }
 
   private async playlistForRequest(

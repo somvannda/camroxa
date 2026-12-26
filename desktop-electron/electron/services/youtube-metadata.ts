@@ -69,20 +69,134 @@ export function albumFromPath(videoPath: string): string {
   return cleaned || path.basename(String(videoPath ?? ""), path.extname(String(videoPath ?? "")));
 }
 
-/** `{title}`, `{album}` and `{channel}` tokens, whitespace collapsed. */
-export function renderTemplate(
-  template: string | null | undefined,
-  values: { album: string; channel: string },
-): string {
-  let text = String(template ?? "").trim();
-  if (!text) text = "{title}";
+export interface TemplateTokens {
+  album: string;
+  channel: string;
+  theme?: string;
+  length?: string;
+  year?: string;
+}
+
+function replaceTokens(template: string, values: TemplateTokens): string {
   const replacements: Array<[string, string]> = [
     ["{title}", values.album],
     ["{album}", values.album],
     ["{channel}", values.channel],
+    // Runs without a channel brief have no theme; the album still tells them apart.
+    ["{theme}", values.theme || values.album],
+    ["{length}", values.length ?? ""],
+    ["{year}", values.year ?? ""],
   ];
+  let text = template;
+  // "{theme} Car Music" with the theme "Muscle Car" must not read "Muscle Car Car Music".
+  const lastWord = String(values.theme || values.album).trim().split(/\s+/).at(-1) ?? "";
+  if (lastWord) {
+    text = text.replace(/\{theme\}(\s+)([\p{L}\p{N}]+)/gu, (match, _space: string, next: string) =>
+      next.toLowerCase() === lastWord.toLowerCase() ? "{theme}" : match,
+    );
+  }
   for (const [token, value] of replacements) text = text.split(token).join(value);
+  return text;
+}
+
+/** Title tokens on one line, whitespace collapsed. */
+export function renderTemplate(
+  template: string | null | undefined,
+  values: TemplateTokens,
+): string {
+  const text = replaceTokens(String(template ?? "").trim() || "{title}", values);
   return text.split(/\s+/).filter(Boolean).join(" ");
+}
+
+/** Description tokens with the author's line breaks kept. */
+export function renderDescription(
+  template: string | null | undefined,
+  values: TemplateTokens,
+): string {
+  return replaceTokens(String(template ?? "").trim() || "{title}", values)
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** `1 Hour`, `2 Hours` near a whole hour, otherwise `38 Min` / `1h 17m`. */
+export function formatMixLength(totalSec: number): string {
+  if (!Number.isFinite(totalSec) || totalSec < 60) return "";
+  const minutes = Math.round(totalSec / 60);
+  const hours = Math.round(minutes / 60);
+  if (hours >= 1 && Math.abs(minutes - hours * 60) <= 3) {
+    return hours === 1 ? "1 Hour" : `${hours} Hours`;
+  }
+  if (minutes < 60) return `${minutes} Min`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function timestamp(totalSec: number, withHours: boolean): string {
+  const value = Math.floor(totalSec);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const rest = `${pad(Math.floor((value % 3600) / 60))}:${pad(value % 60)}`;
+  return withHours ? `${Math.floor(value / 3600)}:${rest}` : rest;
+}
+
+export interface UploadTrack {
+  title: string;
+  startSec: number;
+  durationSec: number;
+}
+
+/**
+ * YouTube shows chapters only when the list starts at 00:00, has at least three
+ * entries and each lasts ten seconds; otherwise the list is left out.
+ */
+export function chapterLines(tracks: UploadTrack[]): string[] {
+  if (tracks.length < 3 || tracks[0].startSec !== 0) return [];
+  if (tracks.some((track) => track.durationSec < 10)) return [];
+  const last = tracks[tracks.length - 1];
+  const withHours = last.startSec >= 3600;
+  return tracks.map(
+    (track) => `${timestamp(track.startSec, withHours)} ${track.title.replace(/[<>]/g, "").trim()}`,
+  );
+}
+
+/** One title template per line. */
+export function titleTemplates(raw: unknown): string[] {
+  return String(raw ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function titleKey(title: string): string {
+  return title.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Rotate through the templates and prefer a title this channel has not used.
+ * The start depends only on the channel's history, so the confirmation dialog
+ * and the upload pick the same one.
+ */
+export function chooseTitle(
+  raw: unknown,
+  values: TemplateTokens,
+  usedTitles: string[] = [],
+): { title: string; repeated: boolean } {
+  const templates = titleTemplates(raw);
+  const list = templates.length ? templates : ["{title}"];
+  const used = new Set(usedTitles.map(titleKey));
+  const start = usedTitles.length % list.length;
+  const rendered = list.map((_, offset) =>
+    renderTemplate(list[(start + offset) % list.length], values)
+      .replace(/[<>]/g, "")
+      .slice(0, MAX_TITLE_CHARS)
+      .trim(),
+  );
+  const fresh = rendered.find((title) => title && !used.has(titleKey(title)));
+  if (fresh) return { title: fresh, repeated: false };
+  const title = rendered.find(Boolean) ?? "";
+  return { title, repeated: Boolean(title) };
 }
 
 /**
@@ -122,6 +236,7 @@ export interface PublicationMetadata {
   containsSyntheticMedia: boolean;
   playlistId: string;
   thumbnailPath: string | null;
+  warnings: string[];
 }
 
 function configOf(profile: YoutubeProfileInput): Record<string, unknown> {
@@ -141,20 +256,55 @@ export function buildMetadata(input: {
   videoPath: string;
   thumbnailPath?: string | null;
   now?: Date;
+  /** Channel theme this run was generated with. */
+  theme?: string | null;
+  tracks?: UploadTrack[];
+  /** Titles already published on this channel, newest first. */
+  usedTitles?: string[];
 }): PublicationMetadata {
   const config = configOf(input.profile);
   const album = albumFromPath(input.videoPath);
   const channel = String(input.profile.name ?? "").trim();
 
-  const title =
-    renderTemplate(String(config.title_template ?? ""), { album, channel }).slice(
-      0,
-      MAX_TITLE_CHARS,
-    ) || album.slice(0, MAX_TITLE_CHARS);
-  const description = renderTemplate(String(config.description_template ?? ""), {
+  const tracks = input.tracks ?? [];
+  const values: TemplateTokens = {
     album,
     channel,
-  }).slice(0, MAX_DESCRIPTION_CHARS);
+    theme: String(input.theme ?? "").trim(),
+    length: formatMixLength(tracks.reduce((total, track) => total + track.durationSec, 0)),
+    year: String((input.now ?? new Date()).getFullYear()),
+  };
+
+  const chosen = chooseTitle(config.title_template, values, input.usedTitles);
+  const title = chosen.title || album.slice(0, MAX_TITLE_CHARS);
+
+  // The channel description is the default when no template was written.
+  let description = renderDescription(
+    String(config.description_template ?? "").trim() || String(config.description ?? ""),
+    values,
+  );
+  const chapters = chapterLines(tracks);
+  if (chapters.length) {
+    const block = `Tracklist:\n${chapters.join("\n")}`;
+    const combined = description ? `${description}\n\n${block}` : block;
+    // Half a chapter list is worse than none.
+    if (combined.length <= MAX_DESCRIPTION_CHARS) description = combined;
+  }
+  description = description.slice(0, MAX_DESCRIPTION_CHARS);
+
+  // Camxora music is generated with Suno, so disclosure is on until turned off.
+  const disclosed = config.ai_use === undefined || config.ai_use === null || boolOf(config.ai_use);
+  const warnings: string[] = [];
+  if (chosen.repeated) {
+    warnings.push(
+      "This title was already used on this channel. Add another title template, or use {theme} or {album}.",
+    );
+  }
+  if (!disclosed) {
+    warnings.push(
+      "AI disclosure is off. YouTube asks creators to disclose AI-made music that is the main focus of a video.",
+    );
+  }
 
   const configured = String(config.visibility ?? "private").trim().toLowerCase();
   const visibility: YoutubeVisibility = VISIBILITIES.has(configured)
@@ -164,14 +314,15 @@ export function buildMetadata(input: {
   return {
     title: title || path.basename(input.videoPath, path.extname(input.videoPath)).slice(0, MAX_TITLE_CHARS),
     description,
-    tags: sanitizeTags(config.tags),
+    tags: sanitizeTags([...sanitizeTags(config.tags), ...sanitizeTags(config.keywords)]),
     visibility,
     publishAt: visibility === "scheduled" ? nextPublishAt(config.publish_at, input.now) : null,
     category: String(config.category ?? CATEGORY_MUSIC).trim() || CATEGORY_MUSIC,
     madeForKids: boolOf(config.made_for_kids),
-    containsSyntheticMedia: boolOf(config.ai_use),
+    containsSyntheticMedia: disclosed,
     playlistId: String(config.playlist ?? "").trim(),
     thumbnailPath: input.thumbnailPath ?? null,
+    warnings,
   };
 }
 

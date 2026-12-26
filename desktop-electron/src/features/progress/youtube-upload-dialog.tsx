@@ -82,6 +82,16 @@ export function YoutubeUploadDialog({
           </label>
         ) : null}
 
+        {(plan?.warnings ?? []).map((warning) => (
+          <p
+            key={warning}
+            className="mt-3 rounded-control border border-warning/30 bg-warning-soft px-3 py-2 text-meta text-warning"
+            data-testid="youtube-upload-warning"
+          >
+            {warning}
+          </p>
+        ))}
+
         {error ? (
           <p className="mt-3 text-meta text-danger" role="alert" data-testid="youtube-upload-confirm-error">
             {error}
