@@ -60,7 +60,8 @@ try {
       refreshButtons,
     }),
   );
-  if (info.version !== "2.0.0") {
+  const { version } = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  if (info.version !== version) {
     throw new Error(`Unexpected app version: ${info.version}`);
   }
   if (!session.ok) {
