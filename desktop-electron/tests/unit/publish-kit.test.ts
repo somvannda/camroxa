@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildKitText, hashtags, sunoStylePrompt, type KitInput } from "../../electron/services/publish-kit";
 import { YoutubeUploadService } from "../../electron/services/youtube-upload";
+import { writeTrackList } from "../../electron/services/pipeline-mix";
+import { clock, groupByBatch } from "../../src/features/publish-kit/kit-batches";
 import { newMerges } from "../../src/features/publish-kit/new-merges";
 import type { ApiRequest, PipelineSnapshot } from "../../electron/shared/types";
 
@@ -108,6 +110,34 @@ describe("publish kit list", () => {
     ]);
     expect(kits[0].sunoPrompt).toContain("last set");
     expect(kits[0].channel).toBe("BASS DRIVE");
+    expect(kits[0].tracks).toEqual([]);
+  });
+
+  it("makes one kit per batch, each channel with exactly its own merged songs", async () => {
+    const mine = batch("b9:long:p1:OK", "2026-12-04_Mine", 10);
+    const other = batch("b9:long:p2:ALT", "2026-12-04_Other", 12);
+    const names = Array.from({ length: 10 }, (_, index) => `Song ${index + 1}`);
+    const list = (titles: string[]) =>
+      titles.map((title, index) => ({ title, startSec: index * 180, durationSec: 180, dropSec: 30 }));
+    writeTrackList(mine.mergedOutput, list(names));
+    writeTrackList(other.mergedOutput, list([...names].reverse()));
+    const instance = new YoutubeUploadService({
+      batches: () => [mine, other, batch("b8:long:p1:OK", "2026-12-03_Before", 5)],
+      api: async (request: ApiRequest) => {
+        if (request.path === "/profiles") return { data: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] };
+        throw new Error("unavailable");
+      },
+    });
+    const grouped = groupByBatch(await instance.kits());
+    expect(grouped.map((item) => [item.runId, item.kits.map((kit) => kit.channel)])).toEqual([
+      ["b9", ["One", "Two"]],
+      ["b8", ["One"]],
+    ]);
+    const [one, two] = grouped[0].kits;
+    expect(one.tracks.map((item) => item.title)).toEqual(names);
+    expect(two.tracks[0]).toEqual({ title: "Song 10", startSec: 0, durationSec: 180, dropSec: 30 });
+    for (const name of names) expect(one.description).toContain(name);
+    expect([clock(65), clock(605), clock(3729)]).toEqual(["1:05", "10:05", "1:02:09"]);
   });
 });
 

@@ -344,6 +344,9 @@ export class YoutubeUploadService {
         });
         return {
           batchId: batch.batchId,
+          runId: run.batchId,
+          role: run.role,
+          tracks: tracks.map((track) => ({ ...track, dropSec: track.dropSec ?? null })),
           channel,
           album,
           theme: themeName,

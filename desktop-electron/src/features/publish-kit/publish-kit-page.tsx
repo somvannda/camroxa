@@ -6,6 +6,7 @@ import { Badge } from "../../components/status";
 import { toast } from "../../components/toast";
 import type { PublishKit } from "../../../electron/shared/types";
 import { copyText } from "../progress/progress-clipboard";
+import { clock, groupByBatch, type KitBatch } from "./kit-batches";
 import { newMerges } from "./new-merges";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -52,9 +53,64 @@ function CopyBlock({ title, note, text }: { title: string; note?: string; text: 
   );
 }
 
-export function KitCard({ kit }: { kit: PublishKit }) {
+function SongList({ kit }: { kit: PublishKit }) {
+  if (kit.tracks.length === 0) {
+    return (
+      <p className="text-meta text-text-secondary">
+        This album was merged before song lists were saved. Merge it again to see its songs.
+      </p>
+    );
+  }
+  return (
+    <section>
+      <h3 className="mb-1.5 text-meta font-medium text-text-primary">
+        Songs in this video ({kit.tracks.length})
+      </h3>
+      <ol className="divide-y divide-border rounded-control border border-border" data-testid="kit-songs">
+        {kit.tracks.map((track, index) => (
+          <li key={`${index}-${track.title}`} className="flex items-baseline gap-3 px-3 py-1.5">
+            <span className="w-14 shrink-0 text-caption tabular-nums text-text-muted">
+              {clock(track.startSec)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-body text-text-primary">
+              {index + 1}. {track.title}
+            </span>
+            <span className="shrink-0 text-caption text-text-muted">
+              {[
+                index === 0 ? "Opens the video" : "",
+                track.dropSec === null ? "" : `first drop ${clock(track.dropSec)}`,
+                clock(track.durationSec),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** One generation batch. Each of its channels has its own merged video and text. */
+export function KitCard({ batch }: { batch: KitBatch }) {
+  const [selected, setSelected] = useState(batch.kits[0].batchId);
+  const kit = batch.kits.find((item) => item.batchId === selected) ?? batch.kits[0];
   return (
     <Card className="space-y-4 p-4" data-testid="publish-kit-card">
+      {batch.kits.length > 1 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Channel">
+          {batch.kits.map((item) => (
+            <Button
+              key={item.batchId}
+              variant={item === kit ? "primary" : "secondary"}
+              aria-pressed={item === kit}
+              onClick={() => setSelected(item.batchId)}
+            >
+              {item.channel}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate text-title font-semibold text-text-primary">{kit.album}</h2>
@@ -66,6 +122,8 @@ export function KitCard({ kit }: { kit: PublishKit }) {
         </div>
         {kit.theme ? <Badge tone="neutral">{kit.theme}</Badge> : null}
       </div>
+
+      <SongList kit={kit} />
 
       <section>
         <h3 className="mb-1.5 text-meta font-medium text-text-primary">Recommended titles</h3>
@@ -91,7 +149,7 @@ export function KitCard({ kit }: { kit: PublishKit }) {
       {kit.sunoPrompt ? (
         <CopyBlock
           title="Song description for the next run"
-          note="Paste it as a music description, or into Suno's style box."
+          note="For Suno's style box. In Camxora, pick Bass Recipe A, B or C instead: they include the lyric layout."
           text={kit.sunoPrompt}
         />
       ) : null}
@@ -148,7 +206,7 @@ export function PublishKitPage() {
       <PageHeader
         eyebrow="Create"
         title="Publish Kit"
-        description="Titles, a description and prompts for every merged 16:9 album, ready to copy."
+        description="One kit per batch: its songs, titles, description and prompts, ready to copy."
         actions={
           <Button variant="secondary" loading={loading} onClick={() => void load()}>
             Refresh
@@ -170,7 +228,9 @@ export function PublishKitPage() {
             </p>
           </Card>
         ) : null}
-        {kits?.map((kit) => <KitCard key={kit.batchId} kit={kit} />)}
+        {groupByBatch(kits ?? []).map((batch) => (
+          <KitCard key={batch.runId} batch={batch} />
+        ))}
       </div>
     </div>
   );

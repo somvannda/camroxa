@@ -24,7 +24,7 @@ import {
   mixTracks,
   planMix,
   removeTrackList,
-  strongestFirst,
+  bestOpeningFirst,
   writeTrackList,
   type TrackMeasurement,
 } from "../services/pipeline-mix";
@@ -664,7 +664,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
 
 /** `-c copy` when the batch shares encoder settings; re-encode is the fallback. */
 /**
- * Build the album: strongest opening first and matched loudness when the
+ * Build the album: best opening song first and matched loudness when the
  * preference is on, otherwise (or when anything cannot be measured) the plain
  * join in album order. The track list always matches the file that was written.
  */
@@ -679,7 +679,7 @@ async function mergeAlbum(inputs: string[], output: string, titles: string[]): P
     try {
       const measurements: TrackMeasurement[] = [];
       for (const input of inputs) measurements.push(await measureTrack(input));
-      const order = strongestFirst(measurements);
+      const order = bestOpeningFirst(measurements);
       files = order.map((index) => inputs[index]);
       names = order.map((index) => titles[index]);
       measured = order.map((index) => measurements[index]);
@@ -704,7 +704,10 @@ async function mergeAlbum(inputs: string[], output: string, titles: string[]): P
     const durations = measured
       ? measured.map((track) => track.durationSec)
       : await Promise.all(files.map(async (file) => (await probe(file)).durationSec));
-    writeTrackList(merged, mixTracks(names, durations));
+    writeTrackList(
+      merged,
+      mixTracks(names, durations, measured?.map((track) => track.dropSec)),
+    );
   } catch (error) {
     logger.warn("track list was not written", { error: String(error) });
   }

@@ -800,8 +800,21 @@ export interface PublishKitTitle {
 }
 
 /** Copy-ready upload text for one merged 16:9 album. */
+export interface PublishKitTrack {
+  title: string;
+  startSec: number;
+  durationSec: number;
+  /** Seconds into the song; null when it was not measured or has no steady bass. */
+  dropSec: number | null;
+}
+
 export interface PublishKit {
   batchId: string;
+  /** The generation batch. Its two channels share it, each with its own album. */
+  runId: string;
+  role: string;
+  /** Songs inside the merged file, in playing order. Empty for older merges. */
+  tracks: PublishKitTrack[];
   channel: string;
   album: string;
   theme: string | null;

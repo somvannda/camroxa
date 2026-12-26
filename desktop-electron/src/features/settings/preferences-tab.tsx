@@ -66,8 +66,8 @@ function MixToggle({ disabled }: { disabled: boolean }) {
   return (
     <CheckboxInput
       id="settings-preferences-mix-enhance"
-      label="Strongest song first, matched loudness"
-      hint="Starts the album with the song that has the most bass in its first 15 seconds, evens out volume and smooths the joins. Saved on this device straight away."
+      label="Best opening song first, matched loudness"
+      hint="Opens the album with a heavy-bass song whose first drop lands at about 20–45 seconds, evens out volume and fades each song out over 1.5 seconds. Saved on this device straight away."
       checked={checked}
       disabled={disabled || busy || !available}
       onChange={(event) => void change(event.target.checked)}

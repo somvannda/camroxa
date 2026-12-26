@@ -143,12 +143,12 @@ export function kitDescription(input: KitInput, values: TemplateTokens, tags: st
 export function sunoStylePrompt(theme: KitTheme): string {
   const scene = [theme.setting, theme.energy].filter(Boolean).join(", ");
   return (
-    `Bass-boosted EDM for a ${theme.name.toLowerCase()} mix${scene ? ` (${scene})` : ""}, 128 BPM, minor key. ` +
-    "Starts on the main hook with full bass in the first 8 seconds. " +
-    "Deep sustained sub-bass under a punchy side-chained kick, growling mid-bass, tight claps and crisp hats. " +
-    "Short build, then a heavy drop with a simple, catchy synth lead. " +
-    "Vocals are short chopped hooks, repeated. The second drop is bigger, with a new bass pattern. " +
-    "Loud, clean club mix with kick and bass clearly separated, mono sub and wide synths."
+    `Bass-boosted EDM for a ${theme.name.toLowerCase()} mix${scene ? ` (${scene})` : ""}, 140 BPM, minor key. ` +
+    "Sub-bass is the loudest part of the mix. " +
+    "The intro and every build have no kick and no bass: only a filtered synth riff, a short chopped vocal hook and a rising snare roll. " +
+    "One beat of silence, then a massive drop: deep sustained 40 Hz sub-bass, punchy side-chained kick, growling mid-bass and a simple catchy synth lead. " +
+    "After each drop, kick and bass cut out completely for 8 bars, then slam back harder. " +
+    "Three long drops, each with a new bass pattern. Very loud, clean club master, mono sub."
   ).slice(0, SUNO_STYLE_MAX_CHARS);
 }
 
