@@ -3,6 +3,7 @@ export type ShellRouteKey =
   | "profile"
   | "plan"
   | "progress"
+  | "publish-kit"
   | "music"
   | "image"
   | "ai-studio"
@@ -41,6 +42,14 @@ const ROUTES: Record<ShellRouteKey, ShellRoute> = {
     phase: "P3",
     description: "Live run stages, recovery actions and pending downloads.",
     icon: "fa-wave-square",
+  },
+  "publish-kit": {
+    key: "publish-kit",
+    path: "/publish-kit",
+    label: "Publish Kit",
+    phase: "P3",
+    description: "Copy-ready titles, descriptions and prompts for every merged album.",
+    icon: "fa-copy",
   },
   music: {
     key: "music",
@@ -119,7 +128,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Create",
-    routes: [ROUTES.progress, ROUTES.music, ROUTES.image, ROUTES["ai-studio"], ROUTES.vizzy],
+    routes: [ROUTES.progress, ROUTES["publish-kit"], ROUTES.music, ROUTES.image, ROUTES["ai-studio"], ROUTES.vizzy],
   },
   {
     label: "Discover",

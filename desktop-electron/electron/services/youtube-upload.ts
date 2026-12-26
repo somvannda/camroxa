@@ -16,6 +16,7 @@
  *   touching the local file.
  */
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { ApiClientError, apiRequest } from "./api-client";
 import { logger } from "./logger";
@@ -24,8 +25,10 @@ import { redactString } from "./redact";
 import { getStore } from "./store";
 import { readVideoTemplate } from "./video-templates";
 import {
+  albumFromPath,
   buildMetadata,
   buildPublishJobPayload,
+  formatMixLength,
   videoUrl,
   visibilityLabel,
   youtubeInsertBody,
@@ -47,9 +50,11 @@ import {
   YoutubeUploadError,
 } from "./youtube-resumable";
 import { readTrackList } from "./pipeline-mix";
+import { buildKitText, type KitTheme } from "./publish-kit";
 import type { PipelineBatchRecord } from "./database";
 import type {
   ApiRequest,
+  PublishKit,
   YoutubeAvailability,
   YoutubeChannelSummary,
   YoutubePlaylistOption,
@@ -65,6 +70,7 @@ interface ProfileLite {
   id: string;
   name: string;
   youtubeConfig: Record<string, unknown>;
+  musicConfig: Record<string, unknown>;
   videoTemplateId: string;
   reelTemplateId: string;
 }
@@ -118,9 +124,56 @@ function profileFrom(value: unknown): ProfileLite | null {
     id,
     name: asString(record.name) ?? "",
     youtubeConfig: asRecord(record.youtube_config),
+    musicConfig: asRecord(record.music_config),
     videoTemplateId: asString(record.video_template_id) ?? "",
     reelTemplateId: asString(record.reel_template_id) ?? "",
   };
+}
+
+interface MergedRunRef {
+  batchId: string;
+  profileId: string;
+  role: string;
+}
+
+/** `<batch>:long:<profile>:<role>`, see `autoPipelineBatchId`. Reels get no kit. */
+function mergedRunRef(pipelineBatchId: string): MergedRunRef | null {
+  const [batchId, branch, profileId, role] = pipelineBatchId.split(":");
+  return batchId && branch === "long" && profileId
+    ? { batchId, profileId, role: role ?? "" }
+    : null;
+}
+
+function isFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Setting and energy come from the channel's brief; a renamed theme keeps its name only. */
+function themeDetails(profile: ProfileLite | null, name: string): KitTheme {
+  const themes = Array.isArray(profile?.musicConfig.themes) ? profile.musicConfig.themes : [];
+  const match = themes
+    .map(asRecord)
+    .find((theme) => String(theme.name ?? "").toLowerCase() === name.toLowerCase());
+  return { name, setting: asString(match?.setting) ?? "", energy: asString(match?.energy) ?? "" };
+}
+
+/** Titles published on the channel, newest first, without this run's own upload. */
+function titlesFor(jobs: Array<Record<string, unknown>>, run: MergedRunRef): string[] {
+  return jobs
+    .filter(
+      (job) =>
+        job.profile_id === run.profileId &&
+        !(
+          job.batch_id === run.batchId &&
+          String(job.role ?? "").toUpperCase() === String(run.role ?? "").toUpperCase()
+        ),
+    )
+    .map((job) => asString(job.title))
+    .filter((title): title is string => Boolean(title));
 }
 
 function defaultManagedRoots(): string[] {
@@ -255,6 +308,53 @@ export class YoutubeUploadService {
       containsSyntheticMedia: metadata.containsSyntheticMedia,
       warnings: metadata.warnings,
     };
+  }
+
+  /**
+   * Copy-ready text for the newest merged albums. YouTube does not need to be
+   * connected: the text is meant for pasting anywhere.
+   */
+  async kits(limit = 30): Promise<PublishKit[]> {
+    const context = await this.loadContext();
+    const batches = (this.deps.batches ? this.deps.batches() : this.storeBatches())
+      .map((batch) => ({ batch, ref: mergedRunRef(batch.batchId) }))
+      .filter(({ batch, ref }) => ref && batch.mergedOutput && isFile(batch.mergedOutput))
+      .sort((left, right) => right.batch.updatedAt - left.batch.updatedAt)
+      .slice(0, Math.max(1, limit));
+    if (batches.length === 0) return [];
+
+    const jobs = await this.publishedJobs();
+    return Promise.all(
+      batches.map(async ({ batch, ref }) => {
+        const mergedPath = String(batch.mergedOutput);
+        const run = ref as MergedRunRef;
+        const profile = context.profiles.find((item) => item.id === run.profileId) ?? null;
+        const themeName = await this.musicTheme(run.batchId);
+        const tracks = readTrackList(mergedPath);
+        const album = albumFromPath(mergedPath);
+        const channel = profile?.name || "this channel";
+        const text = buildKitText({
+          album,
+          channel,
+          theme: themeName ? themeDetails(profile, themeName) : null,
+          tracks,
+          youtubeConfig: profile?.youtubeConfig ?? {},
+          usedTitles: titlesFor(jobs, run),
+          now: new Date(this.now()),
+        });
+        return {
+          batchId: batch.batchId,
+          channel,
+          album,
+          theme: themeName,
+          mergedPath,
+          mergedName: path.basename(mergedPath),
+          mergedAt: batch.updatedAt,
+          length: formatMixLength(tracks.reduce((total, track) => total + track.durationSec, 0)),
+          ...text,
+        };
+      }),
+    );
   }
 
   // ------------------------------------------------------------------
@@ -555,26 +655,22 @@ export class YoutubeUploadService {
 
   /** Titles this channel already published, newest first; this run's own job is not a repeat. */
   private async usedTitles(profileId: string, row: YoutubeUploadRowQuery): Promise<string[]> {
+    return titlesFor(await this.publishedJobs(), {
+      batchId: row.batchId,
+      profileId,
+      role: row.role,
+    });
+  }
+
+  private async publishedJobs(): Promise<Array<Record<string, unknown>>> {
     try {
       const response = await this.api({
         method: "GET",
         path: "/publish/jobs",
         query: { status: "success", limit: 200 },
       });
-      const jobs = Array.isArray(asRecord(response.data).jobs)
-        ? (asRecord(response.data).jobs as unknown[]).map(asRecord)
-        : [];
-      return jobs
-        .filter(
-          (job) =>
-            job.profile_id === profileId &&
-            !(
-              job.batch_id === row.batchId &&
-              String(job.role ?? "").toUpperCase() === String(row.role ?? "").toUpperCase()
-            ),
-        )
-        .map((job) => asString(job.title))
-        .filter((title): title is string => Boolean(title));
+      const jobs = asRecord(response.data).jobs;
+      return Array.isArray(jobs) ? jobs.map(asRecord) : [];
     } catch {
       return [];
     }

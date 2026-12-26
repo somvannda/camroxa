@@ -88,6 +88,13 @@ function replaceTokens(template: string, values: TemplateTokens): string {
     ["{year}", values.year ?? ""],
   ];
   let text = template;
+  // "{theme} Car Music" with the theme "Muscle Car" must not read "Muscle Car Car Music".
+  const lastWord = String(values.theme || values.album).trim().split(/\s+/).at(-1) ?? "";
+  if (lastWord) {
+    text = text.replace(/\{theme\}(\s+)([\p{L}\p{N}]+)/gu, (match, _space: string, next: string) =>
+      next.toLowerCase() === lastWord.toLowerCase() ? "{theme}" : match,
+    );
+  }
   for (const [token, value] of replacements) text = text.split(token).join(value);
   return text;
 }

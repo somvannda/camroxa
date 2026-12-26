@@ -123,6 +123,7 @@ const bridge = {
   },
   youtube: {
     availability: (request: unknown) => invoke("youtube:availability", request),
+    kits: () => invoke("youtube:kits"),
     plan: (request: unknown) => invoke("youtube:plan", request),
     start: (request: unknown) => invoke("youtube:start", request),
     cancel: (uploadId?: string) => invoke("youtube:cancel", uploadId ? { uploadId } : {}),

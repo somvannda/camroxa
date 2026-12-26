@@ -793,6 +793,30 @@ export interface YoutubeUploadSnapshot {
   history: YoutubeUploadState[];
 }
 
+export interface PublishKitTitle {
+  text: string;
+  /** Already published on this channel. */
+  alreadyUsed: boolean;
+}
+
+/** Copy-ready upload text for one merged 16:9 album. */
+export interface PublishKit {
+  batchId: string;
+  channel: string;
+  album: string;
+  theme: string | null;
+  mergedPath: string;
+  mergedName: string;
+  mergedAt: number;
+  /** `38 Min`, or empty when the merge has no track list. */
+  length: string;
+  titles: PublishKitTitle[];
+  description: string;
+  tags: string[];
+  thumbnailText: string;
+  sunoPrompt: string | null;
+}
+
 /** `youtube:changed` payload (main → shell). */
 export interface YoutubeUploadChangedEvent {
   upload: YoutubeUploadState;

@@ -162,6 +162,13 @@ describe("titles, descriptions and chapters", () => {
     expect(chooseTitle("Mix {theme}", { album: "Album", channel: "C" }).title).toBe("Mix Album");
   });
 
+  it("does not repeat a word the theme already ends with", () => {
+    const car = { album: "A", channel: "C", theme: "Muscle Car" };
+    expect(chooseTitle("{theme} Car Music", car).title).toBe("Muscle Car Music");
+    expect(chooseTitle("{theme} Cars", car).title).toBe("Muscle Car Cars");
+    expect(chooseTitle("{theme} Car Music", values).title).toBe("Drift Car Music");
+  });
+
   it("keeps line breaks in descriptions", () => {
     expect(renderDescription("Hi   {channel}\r\n\r\n\r\n\r\nLinks:\n a", values)).toBe("Hi C\n\nLinks:\na");
   });
