@@ -11,7 +11,10 @@ import {
   PUBLICATION_CATEGORIES,
   VISIBILITY_OPTIONS,
   parseCommaList,
+  renderDescriptionTemplate,
   renderTemplate,
+  repeatsEveryTitle,
+  titleTemplateLines,
   scheduleSummary,
   type PublicationDraft,
 } from "./settings-types";
@@ -20,24 +23,32 @@ import {
   ErrorBanner,
   KeyValueRow,
   Note,
+  NumberInput,
   Section,
   SelectInput,
   Skeleton,
   TextAreaInput,
   TextInput,
 } from "./settings-fields";
+import { VOCAL_MODE_OPTIONS, type MusicBriefDraft, type VocalMode } from "./music-brief";
 import type { SettingsWorkspace } from "./use-settings-workspace";
 
 const SAMPLE_VALUES = {
   title: "Neon Skyline",
   album: "Night Drive",
   channel: "Night Shift",
+  theme: "Muscle Car",
+  length: "1 Hour",
+  year: String(new Date().getFullYear()),
 };
 
 export function PublicationTab({ workspace }: { workspace: SettingsWorkspace }) {
   const ws = workspace;
   const [newPlaylist, setNewPlaylist] = useState("");
   const draft = ws.publicationDraft;
+  const music = draft.music;
+  const updateMusic = (patch: Partial<MusicBriefDraft>) =>
+    ws.updatePublicationDraft({ music: { ...music, ...patch } });
   const savingPublication = ws.saving?.current === "publication";
   const busy = Boolean(ws.saving);
 
@@ -187,6 +198,102 @@ export function PublicationTab({ workspace }: { workspace: SettingsWorkspace }) 
         </div>
       </Section>
 
+      <Section
+        title="Music brief"
+        description="What this channel's songs are about. Each run gets one theme for its songs, thumbnail text and title."
+        data-testid="settings-music-brief"
+      >
+        <CheckboxInput
+          id="settings-music-enabled"
+          label="Use this brief for new runs"
+          hint="Replaces story-based lyrics and shuffled moods. Applies when this is the run's primary channel; both channels in the run share the songs."
+          checked={music.enabled}
+          disabled={busy}
+          onChange={(event) => updateMusic({ enabled: event.target.checked })}
+        />
+        {music.enabled ? (
+          <>
+            <TextAreaInput
+              id="settings-music-themes"
+              label="Themes"
+              rows={7}
+              value={music.themes}
+              disabled={busy}
+              hint="One per line: Name | setting | energy. Runs use the theme that was used longest ago."
+              onChange={(event) => updateMusic({ themes: event.target.value })}
+            />
+            <TextAreaInput
+              id="settings-music-negative"
+              label="Excluded styles"
+              rows={2}
+              value={music.negativeTags}
+              disabled={busy}
+              hint="Comma separated. Suno is told to avoid these."
+              onChange={(event) => updateMusic({ negativeTags: event.target.value })}
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectInput
+                id="settings-music-vocals"
+                label="Vocals"
+                value={music.vocalMode}
+                options={VOCAL_MODE_OPTIONS}
+                disabled={busy}
+                onChange={(event) => updateMusic({ vocalMode: event.target.value as VocalMode })}
+              />
+              <NumberInput
+                id="settings-music-duration"
+                label="Song length (seconds)"
+                min={0}
+                max={360}
+                value={music.durationSec}
+                disabled={busy}
+                hint="60-360, or 0 to let Suno decide."
+                onChange={(event) => updateMusic({ durationSec: Number(event.target.value) })}
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <NumberInput
+                id="settings-music-style"
+                label="Style strength (%)"
+                min={0}
+                max={100}
+                value={music.styleWeight}
+                disabled={busy}
+                onChange={(event) => updateMusic({ styleWeight: Number(event.target.value) })}
+              />
+              <NumberInput
+                id="settings-music-weirdness"
+                label="Weirdness (%)"
+                min={0}
+                max={100}
+                value={music.weirdness}
+                disabled={busy}
+                onChange={(event) => updateMusic({ weirdness: Number(event.target.value) })}
+              />
+              <NumberInput
+                id="settings-music-variety"
+                label="Style rewriting (%)"
+                min={0}
+                max={100}
+                value={music.variety}
+                disabled={busy}
+                hint="0 keeps your style as written."
+                onChange={(event) => updateMusic({ variety: Number(event.target.value) })}
+              />
+            </div>
+            <Note>
+              Simple mode uses the theme, excluded styles and vocals. Song length, style strength,
+              weirdness and style rewriting apply in Custom mode only.
+            </Note>
+          </>
+        ) : null}
+        {ws.publicationErrors.music ? (
+          <p className="text-meta text-danger" role="alert">
+            {ws.publicationErrors.music}
+          </p>
+        ) : null}
+      </Section>
+
       <Section title="Visibility and schedule" description="Defaults for every upload from this profile.">
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectInput
@@ -261,6 +368,12 @@ export function PublicationTab({ workspace }: { workspace: SettingsWorkspace }) 
             onChange={(event) => ws.updatePublicationDraft({ aiUse: event.target.value === "yes" })}
           />
         </div>
+        {draft.aiUse ? null : (
+          <Note tone="warning">
+            YouTube asks creators to disclose AI-made music that is the main focus of a video. Songs
+            made with Suno normally need Yes.
+          </Note>
+        )}
       </Section>
 
       <Section title="Playlist" description="Optional playlist for uploads from this profile.">
@@ -319,13 +432,13 @@ export function PublicationTab({ workspace }: { workspace: SettingsWorkspace }) 
       <Section title="Metadata" description="Defaults written to each upload.">
         <TextAreaInput
           id="settings-publication-description"
-          label="Channel description"
+          label="Default description"
           rows={4}
           value={draft.description}
           disabled={busy}
           maxLength={MAX_DESCRIPTION_CHARS}
           error={ws.publicationErrors.description}
-          hint={`${draft.description.length} / ${MAX_DESCRIPTION_CHARS}`}
+          hint={`Used when no description template is set. ${draft.description.length} / ${MAX_DESCRIPTION_CHARS}`}
           onChange={(event) => ws.updatePublicationDraft({ description: event.target.value })}
         />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -354,24 +467,36 @@ export function PublicationTab({ workspace }: { workspace: SettingsWorkspace }) 
 
       <Section
         title="Title and description templates"
-        description="Tokens: {title}, {album}, {channel}. The preview uses sample values."
+        description="Tokens: {title}, {album}, {channel}, {theme}, {length}, {year}. The preview uses sample values."
       >
-        <TextInput
+        <TextAreaInput
           id="settings-publication-title-template"
-          label="Title template"
+          label="Title templates"
           placeholder="{title} (Official Audio)"
+          rows={4}
           value={draft.titleTemplate}
           disabled={busy}
-          maxLength={MAX_TITLE_TEMPLATE_CHARS}
+          hint={`One per line, up to ${MAX_TITLE_TEMPLATE_CHARS} characters each. Uploads rotate through them.`}
           error={ws.publicationErrors.titleTemplate}
           onChange={(event) => ws.updatePublicationDraft({ titleTemplate: event.target.value })}
         />
         <div className="rounded-control border border-border bg-surface-2 px-3 py-2">
           <p className="text-caption text-text-muted">Title preview</p>
-          <p className="truncate text-body text-text-primary">
-            {renderTemplate(draft.titleTemplate, SAMPLE_VALUES) || "No title template"}
-          </p>
+          {titleTemplateLines(draft.titleTemplate).map((line, index) => (
+            <p key={index} className="truncate text-body text-text-primary">
+              {renderTemplate(line, SAMPLE_VALUES)}
+            </p>
+          ))}
+          {draft.titleTemplate.trim() ? null : (
+            <p className="text-body text-text-primary">No title template</p>
+          )}
         </div>
+        {repeatsEveryTitle(draft.titleTemplate) ? (
+          <Note tone="warning">
+            These templates give different videos the same title. Add {"{theme}"} or {"{album}"} so
+            viewers can tell them apart.
+          </Note>
+        ) : null}
 
         <TextAreaInput
           id="settings-publication-description-template"
@@ -386,7 +511,8 @@ export function PublicationTab({ workspace }: { workspace: SettingsWorkspace }) 
         <div className="rounded-control border border-border bg-surface-2 px-3 py-2">
           <p className="text-caption text-text-muted">Description preview</p>
           <p className="whitespace-pre-wrap text-body text-text-primary">
-            {renderTemplate(draft.descriptionTemplate, SAMPLE_VALUES) || "No description template"}
+            {renderDescriptionTemplate(draft.descriptionTemplate || draft.description, SAMPLE_VALUES) ||
+              "No description template"}
           </p>
         </div>
       </Section>

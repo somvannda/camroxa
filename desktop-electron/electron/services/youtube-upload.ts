@@ -46,6 +46,7 @@ import {
   uploadResumable,
   YoutubeUploadError,
 } from "./youtube-resumable";
+import { readTrackList } from "./pipeline-mix";
 import type { PipelineBatchRecord } from "./database";
 import type {
   ApiRequest,
@@ -233,7 +234,7 @@ export class YoutubeUploadService {
     if (!resolved.profile || !resolved.file) {
       throw new UploadFileError("UPLOAD_FILE_MISSING", "This row cannot be uploaded right now.");
     }
-    const metadata = this.metadataFor(resolved.profile, resolved.file);
+    const metadata = await this.metadataFor(resolved.profile, resolved.file, row);
     const connection = context.connections.get(resolved.profile.id);
     const playlists = await this.playlistsFor(resolved.profile.id);
     return {
@@ -252,6 +253,7 @@ export class YoutubeUploadService {
       category: metadata.category,
       madeForKids: metadata.madeForKids,
       containsSyntheticMedia: metadata.containsSyntheticMedia,
+      warnings: metadata.warnings,
     };
   }
 
@@ -278,7 +280,7 @@ export class YoutubeUploadService {
     if (!resolved.file) {
       throw new Error("No merged video was found for this run. Merge it first, then upload.");
     }
-    const metadata = this.metadataFor(resolved.profile, resolved.file);
+    const metadata = await this.metadataFor(resolved.profile, resolved.file, row);
     const playlistId = await this.playlistForRequest(
       request.playlist,
       metadata,
@@ -516,13 +518,66 @@ export class YoutubeUploadService {
     return !exists(templateId);
   }
 
-  private metadataFor(profile: ProfileLite, file: ContainedFile): PublicationMetadata {
+  private async metadataFor(
+    profile: ProfileLite,
+    file: ContainedFile,
+    row: YoutubeUploadRowQuery,
+  ): Promise<PublicationMetadata> {
+    const [theme, usedTitles] = await Promise.all([
+      this.musicTheme(row.batchId),
+      this.usedTitles(profile.id, row),
+    ]);
     return buildMetadata({
       profile: { id: profile.id, name: profile.name, youtubeConfig: profile.youtubeConfig },
       videoPath: file.path,
       thumbnailPath: thumbnailBeside(file.path),
       now: new Date(this.now()),
+      theme,
+      tracks: readTrackList(file.path),
+      usedTitles,
     });
+  }
+
+  /** Optional: an older server has no themes, and the title falls back to the album. */
+  private async musicTheme(batchId: string | null | undefined): Promise<string | null> {
+    const id = String(batchId ?? "").trim();
+    if (!id) return null;
+    try {
+      const response = await this.api({
+        method: "GET",
+        path: `/batches/${encodeURIComponent(id)}/music-theme`,
+      });
+      return asString(asRecord(response.data).theme);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Titles this channel already published, newest first; this run's own job is not a repeat. */
+  private async usedTitles(profileId: string, row: YoutubeUploadRowQuery): Promise<string[]> {
+    try {
+      const response = await this.api({
+        method: "GET",
+        path: "/publish/jobs",
+        query: { status: "success", limit: 200 },
+      });
+      const jobs = Array.isArray(asRecord(response.data).jobs)
+        ? (asRecord(response.data).jobs as unknown[]).map(asRecord)
+        : [];
+      return jobs
+        .filter(
+          (job) =>
+            job.profile_id === profileId &&
+            !(
+              job.batch_id === row.batchId &&
+              String(job.role ?? "").toUpperCase() === String(row.role ?? "").toUpperCase()
+            ),
+        )
+        .map((job) => asString(job.title))
+        .filter((title): title is string => Boolean(title));
+    } catch {
+      return [];
+    }
   }
 
   private async playlistForRequest(

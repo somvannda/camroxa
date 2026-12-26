@@ -3,7 +3,11 @@ import {
   albumFromPath,
   buildMetadata,
   buildPublishJobPayload,
+  chapterLines,
+  chooseTitle,
+  formatMixLength,
   nextPublishAt,
+  renderDescription,
   renderTemplate,
   sanitizeTags,
   visibilityLabel,
@@ -139,5 +143,49 @@ describe("youtube metadata", () => {
     const keys = Object.keys(payload).join(" ");
     expect(keys).not.toMatch(/token|secret|email|cookie/i);
     expect(JSON.stringify(payload)).not.toContain("access_token");
+  });
+});
+
+describe("titles, descriptions and chapters", () => {
+  const values = { album: "Album", channel: "C", theme: "Drift" };
+
+  it("rotates templates and flags a title that every template has used", () => {
+    expect(chooseTitle("A {theme}\nB {theme}", values, [])).toEqual({ title: "A Drift", repeated: false });
+    expect(chooseTitle("A {theme}\nB {theme}", values, ["x"]).title).toBe("B Drift");
+    expect(chooseTitle("Same title", values, ["SAME  title"])).toEqual({
+      title: "Same title",
+      repeated: true,
+    });
+  });
+
+  it("falls back to the album when a run has no theme", () => {
+    expect(chooseTitle("Mix {theme}", { album: "Album", channel: "C" }).title).toBe("Mix Album");
+  });
+
+  it("keeps line breaks in descriptions", () => {
+    expect(renderDescription("Hi   {channel}\r\n\r\n\r\n\r\nLinks:\n a", values)).toBe("Hi C\n\nLinks:\na");
+  });
+
+  it("formats lengths and only lists chapters YouTube accepts", () => {
+    expect([3590, 2280, 4620, 7260, 20].map(formatMixLength)).toEqual(["1 Hour", "38 Min", "1h 17m", "2 Hours", ""]);
+    const tracks = [0, 1800, 3600].map((startSec) => ({ title: "S<1>", startSec, durationSec: 1800 }));
+    expect(chapterLines(tracks)).toEqual(["0:00:00 S1", "0:30:00 S1", "1:00:00 S1"]);
+    expect(chapterLines(tracks.slice(0, 2))).toEqual([]);
+    expect(chapterLines([{ ...tracks[0], durationSec: 5 }, tracks[1], tracks[2]])).toEqual([]);
+  });
+
+  it("discloses AI by default, uses the default description and sends keywords", () => {
+    const metadata = buildMetadata({
+      profile: {
+        id: "p",
+        name: "C",
+        youtubeConfig: { description: "Line 1\nLine 2", tags: ["edm"], keywords: ["EDM", "bass"] },
+      },
+      videoPath: "/runs/2026_Album/a.mp4",
+    });
+    expect(metadata.containsSyntheticMedia).toBe(true);
+    expect(metadata.description).toBe("Line 1\nLine 2");
+    expect(metadata.tags).toEqual(["edm", "bass"]);
+    expect(metadata.warnings).toEqual([]);
   });
 });
