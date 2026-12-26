@@ -30,6 +30,8 @@ export interface ChannelProfile {
 export interface PromptOption {
   id: string;
   name: string;
+  /** A recipe carries its own lyric layout and Suno sliders; Simple mode cannot send them. */
+  needs_custom_mode?: boolean;
 }
 
 export type SettingsRecord = Record<string, unknown>;

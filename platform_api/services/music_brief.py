@@ -345,7 +345,7 @@ def build_brief_song_description(
 _HEADER = re.compile(r"^\[[^\]]+\]$")
 
 
-def _hook_lines(lyrics: str) -> list[str]:
+def hook_lines(lyrics: str) -> list[str]:
     in_hook = False
     hook: list[str] = []
     everything: list[str] = []
@@ -380,7 +380,7 @@ def arrange_hook_first_lyrics(lyrics: str) -> str:
     Suno's lyrics API picks its own layout and often opens with a verse. Returns
     an empty string when no usable hook line exists, so the caller can retry.
     """
-    lines = _hook_lines(lyrics)
+    lines = hook_lines(lyrics)
     if not lines:
         return ""
     hook = "\n".join(["[Hook]", *lines])

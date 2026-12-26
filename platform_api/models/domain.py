@@ -193,6 +193,8 @@ class MusicDescription:
     genres: list[str] = field(default_factory=list)
     match_key: str | None = None
     vocal_profile: dict[str, Any] | None = None
+    # Full Suno setup (lyric layout, exclusions, sliders); see services/suno_recipe.py.
+    suno_recipe: dict[str, Any] | None = None
     is_active: bool = True
     user_id: UUID | None = None
     created_at: datetime = field(default_factory=datetime.utcnow)

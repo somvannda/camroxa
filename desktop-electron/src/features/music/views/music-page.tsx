@@ -240,7 +240,10 @@ export function MusicPage() {
     [composer.primaryIds, composer.secondaryIds],
   );
   const costs = useMemo(() => costByType(data?.costs), [data?.costs]);
-  const simpleMode = settings.simpleMode;
+  const recipeSelected = Boolean(
+    descriptions.find((option) => option.id === descriptionId)?.needs_custom_mode,
+  );
+  const simpleMode = settings.simpleMode && !recipeSelected;
   const allProfiles = data?.profiles ?? [];
   const emptyChannelMessage =
     allProfiles.length === 0
@@ -991,6 +994,7 @@ export function MusicPage() {
             generateLabel={generateLabel}
             onGenerate={requestGenerate}
             simple={simpleMode}
+            recipe={recipeSelected}
             structureIgnored={!simpleMode && !settings.useOriginalCustomMode}
           />
         </div>

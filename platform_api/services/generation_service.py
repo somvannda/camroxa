@@ -3221,10 +3221,15 @@ class GenerationService:
                 )
                 if theme is not None:
                     from platform_api.services.music_brief import arrange_hook_first_lyrics
+                    from platform_api.services.suno_recipe import render_layout
 
                     # A chant has fewer lines than a full song, so the song-length
                     # rules do not apply; corrupted output is still refused.
-                    lyrics = arrange_hook_first_lyrics(lyrics)
+                    lyrics = (
+                        render_layout(request.lyrics_layout, lyrics)
+                        if request.lyrics_layout
+                        else arrange_hook_first_lyrics(lyrics)
+                    )
                     lyrics_failure = (
                         "Suno returned no short hook line."
                         if not lyrics

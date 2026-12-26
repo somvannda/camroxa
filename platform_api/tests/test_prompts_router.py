@@ -484,7 +484,12 @@ class TestPublicPromptVisibility:
         assert response.status_code == 200
         assert "is_active = TRUE" in pool.last_query
         assert response.json() == [
-            {"id": response.json()[0]["id"], "name": "Ready Genre", "match_key": "ready"}
+            {
+                "id": response.json()[0]["id"],
+                "name": "Ready Genre",
+                "match_key": "ready",
+                "needs_custom_mode": False,
+            }
         ]
 
     async def test_structures_public_only_returns_active_rows(

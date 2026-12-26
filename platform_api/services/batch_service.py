@@ -1057,6 +1057,17 @@ class BatchService:
                 },
             )
 
+        if normalized_mode == STRUCTURE_MODE_SUNO and await self._description_recipe(
+            description_id, user_uuid
+        ):
+            # Simple mode sends one description only, so the layout, exclusions and
+            # sliders would be dropped without anyone noticing.
+            raise ValidationError(
+                "This song description is a full recipe and needs Custom mode. "
+                "Switch off Simple mode, or choose another description.",
+                details={"field": "description_id"},
+            )
+
         resolved_language, resolved_secondary = await self._resolve_batch_languages(
             user_id=user_id,
             description_id=description_id,
@@ -6070,6 +6081,7 @@ class BatchService:
         ai_free = is_free_structure_mode(draft_request.structure_mode)
         description_profile = parse_vocal_profile(draft_request.vocal_profile)
         description_genres = list(getattr(draft_request, "description_genres", None) or [])
+        recipe = None
 
         if song.description_id is not None:
             description = await self._prompt_service.get_description_for_access(
@@ -6082,6 +6094,9 @@ class BatchService:
                 getattr(description, "vocal_profile", None)
             )
             description_genres = parse_genre_list(getattr(description, "genres", None))
+            from platform_api.services.suno_recipe import parse_recipe
+
+            recipe = parse_recipe(getattr(description, "suno_recipe", None))
 
         if song.structure_id is not None and not ai_free:
             structure = await self._prompt_service.get_structure_for_access(
@@ -6097,6 +6112,10 @@ class BatchService:
         # A channel brief replaces the shuffled mood and the story seed: one theme
         # drives every song in the batch.
         brief_theme = await self._song_music_theme(song)
+        if brief_theme is None and recipe is not None:
+            from platform_api.services.suno_recipe import recipe_theme
+
+            brief_theme = recipe_theme(str(song.id))
         if brief_theme is not None:
             from platform_api.services.music_brief import theme_writing_context
 
@@ -6104,6 +6123,7 @@ class BatchService:
             draft_request = replace(
                 draft_request,
                 music_theme=brief_theme.to_dict(),
+                lyrics_layout=recipe.layout if recipe is not None else None,
                 suno_authored_lyrics=draft_request.structure_mode != "suno",
             )
 
@@ -6600,6 +6620,12 @@ class BatchService:
                 )
 
         cleaned = str(polished or "").strip()
+        recipe = await self._description_recipe(song.description_id, song.user_id)
+        if cleaned and recipe is not None:
+            from platform_api.services.suno_recipe import render_layout
+
+            # Polishing may rewrite section tags; the recipe's layout is the point.
+            cleaned = render_layout(recipe.layout, cleaned)
         if not cleaned or cleaned == lyrics:
             return False
 
@@ -6711,6 +6737,11 @@ class BatchService:
                     "would fall back to contemporary pop.",
                     details={"field": "description_id"},
                 )
+        if not description.strip():
+            recipe = await self._description_recipe(song.description_id, song.user_id)
+            if recipe is not None:
+                # The chosen recipe is more specific than the channel's brief.
+                options = recipe.suno_options()
 
         payload = (
             SunoSanitizedPayload(
@@ -6888,6 +6919,20 @@ class BatchService:
                 song_id,
                 reason,
             )
+
+    async def _description_recipe(
+        self, description_id: UUID | str | None, user_id: UUID
+    ) -> Any | None:
+        """The full Suno setup stored on a description, or ``None``."""
+        if self._prompt_service is None or not description_id:
+            return None
+        from platform_api.services.suno_recipe import parse_recipe
+
+        description = await self._prompt_service.get_description_for_access(
+            UUID(str(description_id)), user_id
+        )
+        return parse_recipe(getattr(description, "suno_recipe", None))
+
     async def _channel_music_brief(self, batch: Batch | None) -> Any | None:
         """The primary channel's active music brief, or ``None``."""
         profile_id = getattr(batch, "ok_profile_id", None)

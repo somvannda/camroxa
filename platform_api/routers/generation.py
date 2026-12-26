@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import logging
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, field_validator
@@ -330,6 +330,7 @@ async def generate_draft(
     description_text = (request.description or "").strip()
     vocal_profile = None
     description_genres: list[str] = []
+    recipe = None
     if request.description_id is not None:
         description = await prompt_service.get_description_for_access(
             request.description_id, UUID(ctx.user_id)
@@ -340,6 +341,9 @@ async def generate_draft(
         description_text = sanitize_production_description(description.content)
         vocal_profile = getattr(description, "vocal_profile", None)
         description_genres = parse_genre_list(getattr(description, "genres", None))
+        from platform_api.services.suno_recipe import parse_recipe
+
+        recipe = parse_recipe(getattr(description, "suno_recipe", None))
 
     structure_text = (request.structure or "").strip()
     structure_mode = request.structure_mode
@@ -439,6 +443,17 @@ async def generate_draft(
             and not bool(request.use_original_custom_mode)
         ),
     )
+    if recipe is not None and structure_mode != "suno":
+        from dataclasses import replace
+
+        from platform_api.services.suno_recipe import recipe_theme
+
+        draft_request = replace(
+            draft_request,
+            music_theme=recipe_theme(str(uuid4())).to_dict(),
+            lyrics_layout=recipe.layout,
+            suno_authored_lyrics=True,
+        )
 
     # Match batch: charge draft meter + list price per lyric/title/album slot
     # before calling the LLM (H5).

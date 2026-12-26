@@ -83,6 +83,8 @@ class DraftRequest:
     # Channel music brief: {name, setting, energy}. When set, the draft asks for a
     # hook-first track on this theme instead of a story seed.
     music_theme: dict[str, str] | None = None
+    # Recipe description: section layout with {hook} placeholders for the lyrics.
+    lyrics_layout: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
