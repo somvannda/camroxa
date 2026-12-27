@@ -33,6 +33,9 @@ const updates = new UpdateManager({
   initialDelayMs: process.env.CAMXORA_UPDATER_INITIAL_DELAY_MS
     ? Number(process.env.CAMXORA_UPDATER_INITIAL_DELAY_MS)
     : undefined,
+  intervalMs: process.env.CAMXORA_UPDATER_INTERVAL_MS
+    ? Number(process.env.CAMXORA_UPDATER_INTERVAL_MS)
+    : undefined,
 });
 
 /** `vizzy-dist/` next to the app bundle, or inside the packaged resources. */
@@ -91,6 +94,8 @@ function createWindow(): BrowserWindow {
     window.show();
     window.focus();
   });
+
+  window.on("focus", () => updates.checkOnFocus());
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);

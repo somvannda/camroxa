@@ -1,7 +1,7 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../../lib/api";
 import type { InstalledTemplate } from "../../../electron/shared/types";
-import { CATALOG_PAGE_SIZE, kindParam } from "./marketplace-model";
+import { CATALOG_PAGE_SIZE, kindParam, nextCatalogPage } from "./marketplace-model";
 import type { MarketplaceCatalogResponse, MarketplaceKind } from "./marketplace-types";
 
 export async function fetchCatalog(
@@ -34,10 +34,13 @@ export async function fetchCatalog(
   };
 }
 
-export function useMarketplaceCatalog(page: number, kind: MarketplaceKind, search: string) {
-  return useQuery<MarketplaceCatalogResponse>({
-    queryKey: ["marketplace-catalog", page, kind, search],
-    queryFn: () => fetchCatalog(page, kind, search),
+/** Pages load one after the other while the user scrolls. */
+export function useMarketplaceCatalog(kind: MarketplaceKind, search: string) {
+  return useInfiniteQuery({
+    queryKey: ["marketplace-catalog", kind, search],
+    queryFn: ({ pageParam }) => fetchCatalog(pageParam, kind, search),
+    initialPageParam: 1,
+    getNextPageParam: (last) => nextCatalogPage(last),
     retry: 0,
     staleTime: 0,
     refetchOnWindowFocus: false,
