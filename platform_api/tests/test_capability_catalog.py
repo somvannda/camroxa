@@ -6,6 +6,38 @@ from platform_api.ai.capability_catalog import audit_routing_configuration, buil
 from platform_api.ai.types import IMAGE_OPERATIONS, TEXT_OPERATIONS
 
 
+def test_catalog_lists_proai_image_models_and_accepts_pricing() -> None:
+    catalog = build_capability_catalog()
+    assert "proai" in catalog["image_providers"]
+    proai = next(item for item in catalog["providers"] if item["provider"] == "proai")
+    assert proai["image_models"] == ["gpt-image-2.6", "gpt-image-2.6-flare"]
+    assert proai["scale_via_key_pool"] is True
+    assert proai["service_types"] == ["image_generation"]
+
+    pricing = [
+        {
+            "ai_service": "proai",
+            "operation_type": operation,
+            "sub_model": model,
+            "credits_per_operation": 40000,
+        }
+        for model in ("gpt-image-2.6", "gpt-image-2.6-flare")
+        for operation in IMAGE_OPERATIONS
+    ]
+    result = audit_routing_configuration(
+        assignments={
+            "background_image": {"provider": "proai", "sub_model": "gpt-image-2.6"},
+            "thumbnail_image": {"provider": "proai", "sub_model": "gpt-image-2.6-flare"},
+        },
+        text_fallback_chain=[],
+        image_fallback_chain=[],
+        pricing_entries=pricing,
+    )
+    assert result["ready"] is True
+    assert result["error_count"] == 0
+    assert all(issue["code"] != "missing_pricing" for issue in result["issues"])
+
+
 def test_catalog_includes_suno_for_lyrics() -> None:
     catalog = build_capability_catalog()
     assert "suno" in catalog["text_llm_providers"]

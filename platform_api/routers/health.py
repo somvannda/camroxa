@@ -159,6 +159,7 @@ async def health_check(
         deepseek_pool,
         openai_pool,
         kie_pool,
+        proai_pool,
     ) = await asyncio.gather(
         _check_database(db_pool),
         _check_suno(),
@@ -170,6 +171,7 @@ async def health_check(
         _check_provider_pool("deepseek"),
         _check_provider_pool("openai"),
         _check_provider_pool("kie"),
+        _check_provider_pool("proai"),
     )
 
     # Determine overall status.
@@ -208,6 +210,7 @@ async def health_check(
             "deepseek": bool(deepseek_pool.get("available", False)),
             "openai": bool(openai_pool.get("available", False)),
             "kie": bool(kie_pool.get("available", False)),
+            "proai": bool(proai_pool.get("available", False)),
         },
         "service_pools": {
             # Public endpoint: expose reachability only, not per-provider key
@@ -223,6 +226,7 @@ async def health_check(
                 ("deepseek", deepseek_pool),
                 ("openai", openai_pool),
                 ("kie", kie_pool),
+                ("proai", proai_pool),
             )
         },
         "uptime_seconds": uptime_seconds,

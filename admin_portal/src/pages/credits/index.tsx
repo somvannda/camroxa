@@ -148,6 +148,10 @@ const SUB_MODEL_OPTIONS: Record<string, { value: string; label: string }[]> = {
   kie: [
     { value: 'grok-imagine-image-2-0/text-to-image', label: 'grok-imagine-image-2-0/text-to-image (kie.ai images)' },
   ],
+  proai: [
+    { value: 'gpt-image-2.6', label: 'gpt-image-2.6 (Pro AI images, high) ~$0.015/img cost' },
+    { value: 'gpt-image-2.6-flare', label: 'gpt-image-2.6-flare (Pro AI images, high) ~$0.015/img cost' },
+  ],
   suno: [
     { value: 'V6', label: 'V6' },
     { value: 'V6_MINI', label: 'V6 Mini' },

@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     # kie.ai unified Market API (Grok Imagine, etc.)
     kie_api_base_url: str = "https://api.kie.ai"
 
+    # Pro AI relay (pro-ai.cc): OpenAI-compatible GPT Image models (high quality).
+    proai_api_base_url: str = "https://pro-ai.cc"
+
     deepseek_api_base_url: str = "https://api.deepseek.com"
 
     # --- Rate Limiting ---

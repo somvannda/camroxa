@@ -7,6 +7,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   slai: 'SLAI',
   fal: 'FAL',
   kie: 'kie.ai',
+  proai: 'Pro AI',
   postforme: 'Post for Me',
 };
 

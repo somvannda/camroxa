@@ -93,6 +93,7 @@ class AIService(StrEnum):
     DEEPSEEK = "deepseek"
     SLAI = "slai"
     KIE = "kie"
+    PROAI = "proai"
 
 
 class OperationType(StrEnum):

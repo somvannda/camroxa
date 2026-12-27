@@ -60,6 +60,22 @@ class KieImageClient(Protocol):
         ...
 
 
+class ProaiImageClient(Protocol):
+    async def generate_image(
+        self,
+        *,
+        prompt: str,
+        model_id: str | None = None,
+        width: int,
+        height: int,
+        style_strength: float = 0.6,
+        reference_image_base64: str | None = None,
+        extra_params: dict[str, Any] | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        ...
+
+
 class PoolWrapper(Protocol):
     async def execute(self, fn: Any) -> Any:
         ...
@@ -84,6 +100,8 @@ class ImageProviderGateway:
         key_pool_service: KeyPoolService | None = None,
         kie_client: KieImageClient | None = None,
         kie_pool: PoolWrapper | None = None,
+        proai_client: ProaiImageClient | None = None,
+        proai_pool: PoolWrapper | None = None,
     ) -> None:
         self._fal_client = fal_client
         self._slai_client = slai_client
@@ -93,6 +111,8 @@ class ImageProviderGateway:
         self._key_pool_service = key_pool_service
         self._kie_client = kie_client
         self._kie_pool = kie_pool
+        self._proai_client = proai_client
+        self._proai_pool = proai_pool
 
     async def generate_fal(
         self,
@@ -213,6 +233,37 @@ class ImageProviderGateway:
                 },
             ) from exc
 
+    async def generate_proai(
+        self,
+        *,
+        prompt: str,
+        model_id: str | None,
+        width: int,
+        height: int,
+        style_strength: float = 0.6,
+        reference_image_base64: str | None = None,
+        extra_params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if self._proai_client is None:
+            raise ExternalServiceError(
+                "Pro AI client not available for image generation.",
+                details={"provider": "proai"},
+            )
+        wrapper = self._require_pool(self._proai_pool, "proai")
+        canonical = resolve_image_model_id("proai", model_id) if model_id else None
+        return await wrapper.execute(
+            lambda api_key: self._proai_client.generate_image(
+                prompt=prompt,
+                model_id=canonical,
+                width=width,
+                height=height,
+                style_strength=style_strength,
+                reference_image_base64=reference_image_base64,
+                extra_params=extra_params,
+                api_key=api_key,
+            )
+        )
+
     async def dispatch_routing(
         self,
         *,
@@ -263,6 +314,16 @@ class ImageProviderGateway:
                 model_id=sub_model,
                 width=width,
                 height=height,
+            )
+        if provider == "proai":
+            return await self.generate_proai(
+                prompt=prompt,
+                model_id=sub_model,
+                width=width,
+                height=height,
+                style_strength=style_strength,
+                reference_image_base64=reference_image_base64,
+                extra_params=extra_params,
             )
         raise ExternalServiceError(
             f"Unsupported image provider: '{provider}'",

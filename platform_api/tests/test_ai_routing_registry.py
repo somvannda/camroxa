@@ -62,3 +62,22 @@ def test_slai_gpt56_models_support_all_text_operations() -> None:
         assert set(operation_types_for_model("slai", model)) == set(TEXT_OPERATIONS)
         assert set(operation_types_for_model("slai", model)).isdisjoint(set(IMAGE_OPERATIONS))
         assert "music" not in operation_types_for_model("slai", model)
+
+
+def test_proai_image_models_registered_for_image_operations() -> None:
+    from platform_api.ai.registry import (
+        image_model_supports_reference,
+        image_model_supports_text_render,
+    )
+
+    assert "proai" in IMAGE_PROVIDERS
+    assert "proai" not in TEXT_LLM_PROVIDERS
+    assert PROVIDER_CAPABILITIES["proai"] == frozenset({ServiceType.IMAGE_GENERATION})
+    image_models = PROVIDER_SUB_MODELS["proai"][ServiceType.IMAGE_GENERATION]
+    assert image_models == ("gpt-image-2.6", "gpt-image-2.6-flare")
+
+    for model in image_models:
+        assert image_model_supports_reference("proai", model) is True
+        assert image_model_supports_text_render("proai", model) is True
+        assert set(operation_types_for_model("proai", model)) == set(IMAGE_OPERATIONS)
+        assert SUB_MODEL_COST_TIERS[model] == "~$0.015/img"

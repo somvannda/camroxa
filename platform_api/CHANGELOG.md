@@ -6,6 +6,19 @@ Backend REST/WebSocket API â€” generation, billing, streaming, image jobs, 
 **Policy:** [`docs/CHANGELOG_GUIDE.md`](../docs/CHANGELOG_GUIDE.md)
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+## [2026-12-27] - Pro AI image relay (gpt-image-2.6 / gpt-image-2.6-flare)
+
+### Added
+
+- `proai` image provider (Pro AI relay, OpenAI-compatible images API) with
+  `gpt-image-2.6` (background) and `gpt-image-2.6-flare` (thumbnail), both at
+  `quality=high`; reference-image support through `/v1/images/edits`.
+- Migration `226_proai_image_models_pricing`: seeds credit pricing at $0.02
+  sell / $0.015 cost per image (4 / 3 credits at the $0.005 GCV) for every
+  image operation, plus matching `ai_model_costs` rows.
+- AI Routing accepts `proai`; Key Pool UI, balance panel (`/v1/usage`, CNY),
+  health endpoint and capability catalog include the provider.
+
 ## [2026-11-17] - Removed CALA provider
 
 ### Added

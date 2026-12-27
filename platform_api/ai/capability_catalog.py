@@ -84,7 +84,7 @@ def build_capability_catalog() -> dict[str, Any]:
                 "text_models": text_models,
                 "image_models": image_models,
                 "music_models": music_models,
-                "scale_via_key_pool": provider in {"suno", "deepseek", "openai", "slai", "fal", "kie"},
+                "scale_via_key_pool": provider in {"suno", "deepseek", "openai", "slai", "fal", "kie", "proai"},
                 "routing_note": (
                     "Music uses Suno; users pick v5 / v5.5 in app settings. "
                     "Lyrics-only API (~2 Suno credits/job) uses model 'lyrics' on the lyric slot. "
@@ -272,7 +272,7 @@ def _check_assignment_pricing(
                     code="invalid_capability",
                     message=(
                         f"{label}: '{provider}' is not an image provider. "
-                        "Use fal, slai, openai, or kie."
+                        "Use fal, slai, openai, kie, or proai."
                     ),
                     operation=operation,
                     provider=provider,

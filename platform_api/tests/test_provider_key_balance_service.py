@@ -11,6 +11,7 @@ from platform_api.services.provider_key_balance_service import (
     ProviderKeyBalanceService,
     _normalize_deepseek,
     _normalize_fal,
+    _normalize_proai,
     _normalize_slai,
     _normalize_suno,
     compute_day_usage,
@@ -69,6 +70,25 @@ def test_normalize_slai_available_units() -> None:
     assert amount == pytest.approx(271.693612)
     assert currency is None
     assert unit == "credits"
+
+
+def test_normalize_proai_wallet_balance() -> None:
+    amount, currency, unit = _normalize_proai({"balance": 19.16, "unit": "CNY"})
+    assert amount == pytest.approx(19.16)
+    assert currency == "CNY"
+    assert unit == "currency"
+
+    amount, currency, unit = _normalize_proai({"remaining": "2.5"})
+    assert amount == pytest.approx(2.5)
+    assert currency == "CNY"
+    assert unit == "currency"
+
+
+def test_format_display_proai_currency() -> None:
+    text = ProviderKeyBalanceService._format_display(
+        19.16, "CNY", "currency", "ok", None
+    )
+    assert text == "19.16 CNY"
 
 
 def test_compute_day_usage_first_read() -> None:
@@ -178,6 +198,49 @@ async def test_fetch_slai_uses_official_balance_api(monkeypatch: pytest.MonkeyPa
     assert error is None
     assert seen_urls[0] == "https://slai-api.slai.shop/v1/balance"
     assert isinstance(raw, dict)
+
+
+@pytest.mark.asyncio
+async def test_fetch_proai_uses_usage_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[str, dict]] = []
+
+    class _Resp:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return {"balance": 19.16, "unit": "CNY", "isValid": True}
+
+    class _Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers=None):
+            seen.append((url, headers or {}))
+            return _Resp()
+
+    monkeypatch.setattr(
+        "platform_api.services.provider_key_balance_service.httpx.AsyncClient",
+        lambda *a, **k: _Client(),
+    )
+    service = ProviderKeyBalanceService(
+        redis=None,
+        key_pool=None,
+        settings=SimpleNamespace(proai_api_base_url="https://pro-ai.cc"),
+    )
+    amount, currency, unit, raw, status, error = await service._fetch_proai("sk-proai")
+    assert status == "ok"
+    assert amount == pytest.approx(19.16)
+    assert currency == "CNY"
+    assert unit == "currency"
+    assert error is None
+    assert seen[0][0] == "https://pro-ai.cc/v1/usage"
+    assert seen[0][1]["Authorization"] == "Bearer sk-proai"
 
 
 @pytest.mark.asyncio
