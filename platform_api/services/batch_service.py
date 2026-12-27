@@ -937,7 +937,8 @@ class BatchService:
                     return (
                         "Thumbnail: AI text on background needs an image model that accepts "
                         "a reference image and reliably renders text. Set thumbnail_image AI "
-                        "Routing to SLAI or fal/flux-2/edit, or switch Thumbnail generation to Composite."
+                        "Routing to SLAI, Pro AI (gpt-image-2.6-flare), or fal/flux-2/edit, "
+                        "or switch Thumbnail generation to Composite."
                     )
         return None
 

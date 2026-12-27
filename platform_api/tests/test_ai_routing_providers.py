@@ -65,6 +65,16 @@ def test_routing_schema_accepts_camxora_music_provider() -> None:
     assert assignment.provider == "camxora_music_api"
 
 
+def test_routing_schema_accepts_proai_image_provider() -> None:
+    from platform_api.models.ai_routing_schemas import OperationAssignment
+
+    assignment = OperationAssignment(
+        provider="proai", sub_model="gpt-image-2.6-flare", is_active=True
+    )
+    assert assignment.provider == "proai"
+    assert assignment.sub_model == "gpt-image-2.6-flare"
+
+
 @pytest.mark.asyncio
 async def test_camxora_music_api_listed_when_pool_has_active_keys() -> None:
     key_pool = AsyncMock()

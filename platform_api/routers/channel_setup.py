@@ -651,7 +651,7 @@ async def generate_logo(
         usage_metadata["sub_model"] = outcome.sub_model
         image_bytes = outcome.image_bytes
 
-        if outcome.provider == "openai":
+        if outcome.provider in {"openai", "proai"}:
             try:
                 from PIL import Image as _PILImage
 
@@ -757,7 +757,7 @@ async def generate_covers(
         usage_metadata["sub_model"] = outcome.sub_model
         image_bytes = outcome.image_bytes
 
-        if outcome.provider == "openai":
+        if outcome.provider in {"openai", "proai"}:
             try:
                 from PIL import Image as _PILImage
 

@@ -15,9 +15,10 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
   fal: 'Fal',
   kie: 'kie.ai',
+  proai: 'Pro AI',
 };
 
-const PROVIDER_ORDER = ['suno', 'slai', 'fal', 'openai', 'deepseek', 'kie'] as const;
+const PROVIDER_ORDER = ['suno', 'slai', 'fal', 'openai', 'deepseek', 'kie', 'proai'] as const;
 
 function balanceText(item: ProviderKeyBalanceItem): string {
   if (item.fetch_status === 'ok' || item.fetch_status === 'cached') {

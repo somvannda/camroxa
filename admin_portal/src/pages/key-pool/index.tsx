@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
-const PROVIDERS = ['suno', 'camxora_music_api', 'fal', 'openai', 'deepseek', 'slai', 'kie', 'youtube', 'facebook'] as const;
+const PROVIDERS = ['suno', 'camxora_music_api', 'fal', 'openai', 'deepseek', 'slai', 'kie', 'proai', 'youtube', 'facebook'] as const;
 type Provider = (typeof PROVIDERS)[number];
 
 const PROVIDER_LABELS: Record<Provider, string> = {
@@ -20,6 +20,7 @@ const PROVIDER_LABELS: Record<Provider, string> = {
   deepseek: 'DeepSeek',
   slai: 'Slai',
   kie: 'kie.ai',
+  proai: 'Pro AI',
   youtube: 'YouTube',
   facebook: 'Facebook',
 };

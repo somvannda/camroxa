@@ -193,6 +193,25 @@ KIE_IMAGE_MODELS: dict[str, ModelSpec] = {
     ),
 }
 
+PROAI_IMAGE_MODELS: dict[str, ModelSpec] = {
+    # Pro AI relay (pro-ai.cc), OpenAI-compatible images API. Both models are
+    # requested at quality="high"; the relay bills a flat 0.08 CNY (~$0.0123)
+    # per image, rounded to the $0.015/img cost basis used for credit pricing.
+    # They accept a reference image (POST /v1/images/edits) and render text.
+    "gpt-image-2.6": ModelSpec(
+        api_id="gpt-image-2.6",
+        cost_tier="~$0.015/img",
+        supports_reference_image=True,
+        supports_text_render=True,
+    ),
+    "gpt-image-2.6-flare": ModelSpec(
+        api_id="gpt-image-2.6-flare",
+        cost_tier="~$0.015/img",
+        supports_reference_image=True,
+        supports_text_render=True,
+    ),
+}
+
 TEXT_MODEL_REGISTRY: MappingProxyType[str, MappingProxyType[str, ModelSpec]] = MappingProxyType(
     {
         "openai": MappingProxyType(OPENAI_TEXT_MODELS),
@@ -208,6 +227,7 @@ IMAGE_MODEL_REGISTRY: MappingProxyType[str, MappingProxyType[str, ModelSpec]] = 
         "fal": MappingProxyType(FAL_IMAGE_MODELS),
         "slai": MappingProxyType(SLAI_IMAGE_MODELS),
         "kie": MappingProxyType(KIE_IMAGE_MODELS),
+        "proai": MappingProxyType(PROAI_IMAGE_MODELS),
     }
 )
 
@@ -240,6 +260,11 @@ PROVIDER_SUB_MODELS: MappingProxyType[str, MappingProxyType[ServiceType, tuple[s
             "kie": MappingProxyType(
                 {
                     ServiceType.IMAGE_GENERATION: tuple(KIE_IMAGE_MODELS.keys()),
+                }
+            ),
+            "proai": MappingProxyType(
+                {
+                    ServiceType.IMAGE_GENERATION: tuple(PROAI_IMAGE_MODELS.keys()),
                 }
             ),
             "suno": MappingProxyType(

@@ -600,8 +600,9 @@ class ImageJobService:
                         raise ValidationError(
                             "Thumbnail: AI text on background needs an image model that "
                             "accepts a reference image and reliably renders text. Set the "
-                            "thumbnail_image AI Routing primary/fallback to SLAI or "
-                            "fal/flux-2/edit, or switch Thumbnail generation to Composite.",
+                            "thumbnail_image AI Routing primary/fallback to SLAI, Pro AI "
+                            "(gpt-image-2.6-flare), or fal/flux-2/edit, or switch Thumbnail "
+                            "generation to Composite.",
                             details={
                                 "job_id": str(job.id),
                                 "operation": operation_type,

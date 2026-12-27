@@ -58,6 +58,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   deepseek: 'DeepSeek',
   suno: 'Camxora Pool Key',
   kie: 'kie.ai',
+  proai: 'Pro AI',
   local: 'Local',
 };
 

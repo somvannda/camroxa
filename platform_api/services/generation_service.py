@@ -1995,6 +1995,7 @@ class GenerationService:
         fal_client: FalClientProtocol,
         slai_client: SlaiClientProtocol,
         kie_client: Any | None = None,
+        proai_client: Any | None = None,
         key_pool_service: KeyPoolServicePort | None = None,
         ai_routing_service: Any | None = None,
     ) -> None:
@@ -2006,6 +2007,7 @@ class GenerationService:
         self._fal_client = fal_client
         self._slai_client = slai_client
         self._kie_client = kie_client
+        self._proai_client = proai_client
         self._key_pool_service = key_pool_service
         self._ai_routing_service = ai_routing_service
 
@@ -2017,6 +2019,7 @@ class GenerationService:
             self._fal_pool_wrapper = KeyPoolClientWrapper(key_pool_service, provider="fal")
             self._slai_pool_wrapper = KeyPoolClientWrapper(key_pool_service, provider="slai")
             self._kie_pool_wrapper = KeyPoolClientWrapper(key_pool_service, provider="kie")
+            self._proai_pool_wrapper = KeyPoolClientWrapper(key_pool_service, provider="proai")
             self._llm_pool_wrapper = KeyPoolClientWrapper(key_pool_service, provider="openai")
             self._deepseek_pool_wrapper = KeyPoolClientWrapper(key_pool_service, provider="deepseek")
         else:
@@ -2024,6 +2027,7 @@ class GenerationService:
             self._fal_pool_wrapper = None
             self._slai_pool_wrapper = None
             self._kie_pool_wrapper = None
+            self._proai_pool_wrapper = None
             self._llm_pool_wrapper = None
             self._deepseek_pool_wrapper = None
 
@@ -2048,6 +2052,8 @@ class GenerationService:
                 key_pool_service=self._key_pool_service,
                 kie_client=self._kie_client,
                 kie_pool=self._kie_pool_wrapper,
+                proai_client=self._proai_client,
+                proai_pool=self._proai_pool_wrapper,
             )
         return self._image_gateway
 
@@ -3798,6 +3804,8 @@ class GenerationService:
                 image_bytes = await self._generate_openai_image(request, width, height)
             elif request.provider == "kie":
                 image_bytes = await self._generate_kie_image(request, width, height)
+            elif request.provider == "proai":
+                image_bytes = await self._generate_proai_image(request, width, height)
             else:
                 if not skip_pricing and price > 0:
                     await self._credit_service.refund(
@@ -4026,6 +4034,8 @@ class GenerationService:
             return await self._generate_openai_image(request, width, height)
         if request.provider == "kie":
             return await self._generate_kie_image(request, width, height)
+        if request.provider == "proai":
+            return await self._generate_proai_image(request, width, height)
         raise ValidationError(
             f"Unsupported image provider: '{request.provider}'.",
             details={"provider": request.provider},
@@ -4246,6 +4256,23 @@ class GenerationService:
             height=height,
         )
         return await self.extract_image_bytes_async(response, provider="kie")
+
+    async def _generate_proai_image(
+        self, request: ImageRequest, width: int, height: int
+    ) -> bytes:
+        """Generate or edit an image via the Pro AI relay and return PNG bytes."""
+        reference_b64: str | None = None
+        if request.base_image is not None:
+            reference_b64 = base64.b64encode(request.base_image).decode()
+        response = await self._get_image_gateway().generate_proai(
+            prompt=request.prompt,
+            model_id=request.model_id,
+            width=width,
+            height=height,
+            style_strength=request.style_strength,
+            reference_image_base64=reference_b64,
+        )
+        return await self.extract_image_bytes_async(response, provider="proai")
 
     # ------------------------------------------------------------------
     # Private Helpers — Key Pool Routing (Requirements 8.1, 8.2, 8.3)

@@ -17,7 +17,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-BALANCE_PROVIDERS = ("suno", "slai", "fal", "openai", "deepseek", "kie")
+BALANCE_PROVIDERS = ("suno", "slai", "fal", "openai", "deepseek", "kie", "proai")
 _CACHE_PREFIX = "provider_key_balance:"
 _DAY_PREFIX = "provider_key_balance_day:"
 _DEFAULT_TTL = 45
@@ -154,6 +154,17 @@ def _normalize_kie(raw: dict[str, Any]) -> tuple[float | None, str | None, str]:
     credits = payload.get("credits") or payload.get("balance") or raw.get("credits")
     amount = _as_float(credits)
     return amount, None, "credits"
+
+
+def _normalize_proai(raw: dict[str, Any]) -> tuple[float | None, str | None, str]:
+    """Pro AI ``GET /v1/usage`` → wallet ``balance`` in ``unit`` (CNY)."""
+    amount = _as_float(raw.get("balance"))
+    if amount is None:
+        amount = _as_float(raw.get("remaining"))
+    currency = str(raw.get("unit") or "CNY").strip().upper() or "CNY"
+    if amount is None:
+        return None, currency, "currency"
+    return amount, currency, "currency"
 
 
 class ProviderKeyBalanceService:
@@ -324,6 +335,8 @@ class ProviderKeyBalanceService:
             return await self._fetch_slai(api_key)
         if provider == "kie":
             return await self._fetch_kie(api_key)
+        if provider == "proai":
+            return await self._fetch_proai(api_key)
         if provider == "openai":
             return await self._fetch_openai(api_key)
         return None, None, "credits", None, "unsupported", f"Unknown provider: {provider}"
@@ -512,6 +525,32 @@ class ProviderKeyBalanceService:
         amount, currency, unit = _normalize_kie(raw)
         if amount is None:
             return None, currency, unit, raw, "error", "Could not parse kie.ai credit response"
+        return amount, currency, unit, raw, "ok", None
+
+    async def _fetch_proai(
+        self, api_key: str
+    ) -> tuple[float | None, str | None, str, Any, str, str | None]:
+        """Fetch the Pro AI wallet balance via ``GET /v1/usage`` (CNY)."""
+        base = str(
+            getattr(self._settings, "proai_api_base_url", "") or "https://pro-ai.cc"
+        ).rstrip("/")
+        url = f"{base}/v1/usage"
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(
+                url,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Accept": "application/json",
+                    "User-Agent": "CAMXORA/1.0",
+                },
+            )
+            response.raise_for_status()
+            raw = response.json()
+        if not isinstance(raw, dict):
+            return None, None, "currency", raw, "error", "Pro AI usage response was not JSON object"
+        amount, currency, unit = _normalize_proai(raw)
+        if amount is None:
+            return None, currency, unit, raw, "error", "Could not parse Pro AI usage balance"
         return amount, currency, unit, raw, "ok", None
 
     async def _fetch_openai(

@@ -204,6 +204,13 @@ def get_kie_client():
     return KieClient(settings=get_settings())
 
 
+def get_proai_client():
+    """Dependency that returns the ProaiClient instance (pro-ai.cc images API)."""
+    from platform_api.clients.proai_client import ProaiClient
+
+    return ProaiClient(settings=get_settings())
+
+
 def get_llm_client():
     """Dependency that returns the LlmClient instance."""
     from platform_api.clients.llm_client import LlmClient
@@ -410,6 +417,7 @@ def get_generation_service():
         fal_client=get_fal_client(),
         slai_client=get_slai_client(),
         kie_client=get_kie_client(),
+        proai_client=get_proai_client(),
         key_pool_service=get_key_pool_service(),
         ai_routing_service=get_ai_routing_service(),
     )
@@ -900,9 +908,11 @@ def get_image_provider_gateway():
         fal_client=get_fal_client(),
         slai_client=get_slai_client(),
         kie_client=get_kie_client(),
+        proai_client=get_proai_client(),
         fal_pool=KeyPoolClientWrapper(key_pool, provider="fal"),
         slai_pool=KeyPoolClientWrapper(key_pool, provider="slai"),
         kie_pool=KeyPoolClientWrapper(key_pool, provider="kie"),
+        proai_pool=KeyPoolClientWrapper(key_pool, provider="proai"),
         openai_pool=KeyPoolClientWrapper(key_pool, provider="openai"),
         key_pool_service=key_pool,
     )
