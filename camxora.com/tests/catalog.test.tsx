@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DiscoverShelves, PlaylistView } from "@/components/CatalogPages";
 import { Player } from "@/components/Player";
 import { PlayerProvider } from "@/components/PlayerProvider";
+import { isTrustedPlayUrl } from "@/lib/playback/streaming-api";
 import { formatDuration, formatPlays, toPlayerTrack } from "@/lib/catalog-api";
 
 type Answer = { status?: number; body?: unknown };
@@ -63,8 +64,27 @@ describe("catalogue values", () => {
     expect(formatDuration(61.4)).toBe("1:01");
     expect(formatPlays(0)).toBe("New");
     expect(formatPlays(1_200_000)).toBe("1.2M");
-    expect(toPlayerTrack({ id: "a" })).toMatchObject({ duration: 0, catalogId: "a" });
-    expect(toPlayerTrack({ id: "a", play_url: "/x" }).catalogId).toBeUndefined();
+    expect(toPlayerTrack({ id: "a" })).toMatchObject({
+      duration: 0,
+      subject: { type: "stream_track", id: "a" },
+    });
+    expect(
+      toPlayerTrack({ id: "row", task_id: "task", variant: "alt", play_url: "/x" })
+    ).toMatchObject({
+      subject: { type: "suno_task", id: "task", variant: "alt" },
+      fallbackUrl: "/x",
+    });
+  });
+});
+
+describe("audio addresses", () => {
+  it("trusts only Camxora audio paths on this site", () => {
+    const token = "abc.DEF-1_2";
+    expect(isTrustedPlayUrl(`/api/v3/web-music/licenses/hls/${token}/index.m3u8`)).toBe(true);
+    expect(isTrustedPlayUrl(`/api/v3/web-music/play/${token}`)).toBe(true);
+    expect(isTrustedPlayUrl("https://evil.example/api/v3/web-music/play/abc")).toBe(false);
+    expect(isTrustedPlayUrl("/api/v3/auth/logout")).toBe(false);
+    expect(isTrustedPlayUrl("blob:http://localhost/1")).toBe(false);
   });
 });
 
@@ -96,15 +116,15 @@ describe("player", () => {
     expect(screen.getByRole("button", { name: "Play River" })).toBeTruthy();
   });
 
-  it("does not send a protected track to the plain player", async () => {
+  it("says so when a protected track gives no licence", async () => {
     discover([song]);
     answers["/api/v3/public/streaming/tracks/t1/play-url"] = {
       body: { url: "/x", package_status: "ready" },
     };
     show(<DiscoverShelves />);
     await userEvent.click(await screen.findByRole("button", { name: "Play River" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("protected");
-    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    expect((await screen.findByRole("alert")).textContent).toContain("not ready");
+    expect(screen.getByRole("button", { name: "Play River" })).toBeTruthy();
   });
 });
 
@@ -139,8 +159,8 @@ describe("pages", () => {
     answers["/api/v3/web-music/playlists/p1/items"] = {
       body: {
         items: [
-          { id: "i1", title: "Done", ready: true, audio_url: "/a.mp3" },
-          { id: "i2", title: "Pending", ready: false, audio_url: "" },
+          { id: "i1", task_id: "k1", title: "Done", ready: true, audio_url: "/a.mp3" },
+          { id: "i2", task_id: "k2", title: "Pending", ready: false, audio_url: "" },
         ],
       },
     };

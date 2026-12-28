@@ -15,6 +15,9 @@ export type CatalogTrack = {
   play_count?: number | null;
   genre?: string | null;
   play_url?: string | null;
+  /** Set for a generated song that is not in the published catalogue. */
+  task_id?: string | null;
+  variant?: string | null;
 };
 
 export type CatalogAlbum = {
@@ -106,6 +109,8 @@ export const fetchPublicArtist = (userId: string) =>
 
 type PlaylistItem = {
   id: string;
+  task_id: string;
+  variant?: string;
   title: string;
   ready?: boolean;
   audio_url?: string;
@@ -134,6 +139,8 @@ export async function fetchPlaylist(playlistId: string): Promise<{
         title: item.title,
         cover_url: item.image_url,
         play_url: item.audio_url,
+        task_id: item.task_id,
+        variant: item.variant,
       })),
   };
 }
@@ -153,8 +160,8 @@ export async function resolveTrackAudio(trackId: string): Promise<string> {
     throw cause;
   }
   if (payload.package_status === "ready") {
-    // Encrypted tracks need the licensed player, which is still on music.camxora.com.
-    throw new CatalogError("This protected track plays on music.camxora.com for now.", 409);
+    // A protected song has no plain address; without a licence it cannot play.
+    throw new CatalogError("This track is not ready to play yet.", 409);
   }
   return payload.url;
 }
@@ -166,8 +173,10 @@ export function toPlayerTrack(track: CatalogTrack): Track {
     artist: track.artist_name || "Camxora",
     cover: track.cover_url || "/hero.png",
     duration: Math.max(0, Math.round(Number(track.duration_seconds ?? 0))),
-    audioUrl: track.play_url || undefined,
-    catalogId: track.play_url ? undefined : track.id,
+    subject: track.task_id
+      ? { type: "suno_task", id: track.task_id, variant: track.variant === "alt" ? "alt" : "ok" }
+      : { type: "stream_track", id: track.id },
+    fallbackUrl: track.play_url || undefined,
   };
 }
 

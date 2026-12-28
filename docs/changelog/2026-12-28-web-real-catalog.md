@@ -11,7 +11,19 @@
   audio only moved the progress bar. Guests are asked to sign in.
 - The sidebar lists the listener's own playlists.
 
-## Still on music.camxora.com
+## Protected songs
 
-Subscriptions and renewal, and the licensed player for encrypted tracks. Those
-tracks say so here instead of failing silently.
+- `lib/playback/` carries the licensed playback engines of `music_web`
+  (Media Source, Web Audio, HLS) unchanged apart from imports, `/api/v3` paths
+  and a software MP3 decoder that loads on first use. `protected-player.ts`
+  connects them to the player bar.
+- A public song asks for a licence first and uses its plain address only when
+  it is not protected. The queue continues with the next song.
+
+## Not moved on purpose
+
+Subscriptions: retired on 2026-10-15, credit packs are the only product.
+
+## Not tested yet
+
+Protected HLS on a real iPhone and in Safari.

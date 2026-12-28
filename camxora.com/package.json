@@ -26,6 +26,7 @@
     "next": "16.3.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "simple-yenc": "^1.0.4",
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {

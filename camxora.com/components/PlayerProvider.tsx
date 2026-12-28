@@ -2,6 +2,15 @@
 
 import { resolveTrackAudio } from "@/lib/catalog-api";
 import {
+  createPlayerMedia,
+  holdsSilence,
+  openLicense,
+  ProtectedPlayer,
+  releasePlaybackUnlock,
+  unlockPlayback,
+  type PlaybackSubject,
+} from "@/lib/playback/protected-player";
+import {
   createContext,
   useContext,
   useEffect,
@@ -18,8 +27,12 @@ export type Track = {
   duration: number;
   elapsed?: number;
   audioUrl?: string;
-  /** Catalogue track whose stream address is requested when it is played. */
-  catalogId?: string;
+  /** A public song: a licence is requested when it is played. */
+  subject?: PlaybackSubject;
+  /** Plain address of a public song that turns out not to be protected. */
+  fallbackUrl?: string;
+  /** Set by the player while the licensed engine owns this song. */
+  licensed?: boolean;
 };
 
 /** Same song: by id when both have one, else by title and artist. */
@@ -65,23 +78,37 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [liked, setLiked] = useState(false);
   const [muted, setMuted] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<HTMLMediaElement | null>(null);
+  const protectedRef = useRef<ProtectedPlayer | null>(null);
+  const endedRef = useRef<() => void>(() => undefined);
 
   const currentIndex = tracks.findIndex((track) => sameTrack(track, current));
 
   useEffect(() => {
-    const audio = new Audio();
+    const audio = createPlayerMedia();
     audio.preload = "metadata";
     audioRef.current = audio;
-    const onTime = () => setElapsed(audio.currentTime);
-    const onEnded = () => setPlaying(false);
+    const licensed = new ProtectedPlayer(audio, {
+      onPlaying: setPlaying,
+      onTime: setElapsed,
+      onEnded: () => endedRef.current(),
+      onError: (message) => {
+        setPlaying(false);
+        setError(message);
+      },
+    });
+    protectedRef.current = licensed;
+    // While Web Audio plays a protected song the element only holds silence.
+    const onTime = () => licensed.ownsMediaEvents() && setElapsed(audio.currentTime);
+    const onEnded = () => licensed.ownsMediaEvents() && endedRef.current();
     const onError = () => {
-      if (!audio.getAttribute("src")) return;
+      if (!audio.getAttribute("src") || !licensed.ownsMediaEvents()) return;
       setPlaying(false);
       setError("This track could not be played.");
     };
     const onLength = () => {
       const length = audio.duration;
+      if (!licensed.ownsMediaEvents()) return;
       if (!Number.isFinite(length) || length <= 0) return;
       setCurrent((track) => (track && !track.duration ? { ...track, duration: length } : track));
     };
@@ -95,6 +122,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.removeEventListener("ended", onEnded);
       audio.removeEventListener("error", onError);
       audio.removeEventListener("loadedmetadata", onLength);
+      licensed.dispose();
+      audio.remove();
+      protectedRef.current = null;
       audioRef.current = null;
     };
   }, []);
@@ -102,9 +132,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    // iOS: the click primed this element with silence; clearing it loses the permission.
+    if (current?.subject && !current.audioUrl && holdsSilence(audio)) return;
     audio.pause();
     if (current?.audioUrl) {
       audio.src = current.audioUrl;
+      audio.muted = muted;
       audio.currentTime = Math.max(0, current.elapsed ?? 0);
       audio.load();
       if (playing) {
@@ -127,36 +160,55 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [playing, current?.audioUrl]);
 
   useEffect(() => {
-    if (audioRef.current) audioRef.current.muted = muted;
+    protectedRef.current?.setMuted(muted);
   }, [muted]);
 
-  // A catalogue track has no address of its own: ask for one when it is played.
-  const wantedId = current && !current.audioUrl ? current.catalogId : undefined;
+  // A public song is played through its licence, or by its plain address when
+  // it is not protected.
+  const wanted = current && !current.audioUrl && !current.licensed ? current.subject : undefined;
+  const wantedKey = wanted ? `${wanted.type}:${wanted.id}:${wanted.variant ?? "ok"}` : "";
   useEffect(() => {
-    if (!wantedId || !playing) return;
+    if (!wanted || !current || !playing) return;
     let active = true;
-    resolveTrackAudio(wantedId).then(
-      (audioUrl) => {
-        if (!active) return;
-        setCurrent((track) => (track?.catalogId === wantedId ? { ...track, audioUrl } : track));
-      },
-      (cause) => {
-        if (!active) return;
-        setPlaying(false);
-        setError(cause instanceof Error ? cause.message : "This track could not be played.");
+    const track = current;
+    const load = async () => {
+      const session = await openLicense(wanted);
+      if (!active) return;
+      if (session) {
+        setCurrent((value) => (sameTrack(value, track) ? { ...track, licensed: true } : value));
+        await protectedRef.current?.play(session, {
+          id: track.id ?? wanted.id,
+          title: track.title,
+          artist_name: track.artist,
+          cover_url: track.cover,
+          duration_seconds: track.duration || null,
+        });
+        return;
       }
-    );
+      releasePlaybackUnlock();
+      const audioUrl = track.fallbackUrl ?? (await resolveTrackAudio(wanted.id));
+      if (active) setCurrent((value) => (sameTrack(value, track) ? { ...track, audioUrl } : value));
+    };
+    load().catch((cause) => {
+      if (!active) return;
+      setPlaying(false);
+      setError(cause instanceof Error ? cause.message : "This track could not be played.");
+    });
     return () => {
       active = false;
     };
-  }, [wantedId, playing]);
+    // `wantedKey` stands for `wanted`, and `current` is read for that song only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedKey, playing]);
 
   const start = (track: Track) => {
+    protectedRef.current?.stop();
+    if (track.subject && audioRef.current) unlockPlayback(audioRef.current);
     setError("");
-    setCurrent(track);
+    setCurrent({ ...track, licensed: false });
     setElapsed(track.elapsed ?? 0);
     setQueueOpen(false);
-    if (track.audioUrl || track.catalogId) {
+    if (track.audioUrl || track.subject) {
       setPlaying(true);
     } else {
       setPlaying(false);
@@ -198,10 +250,36 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     loadIndex((base - 1 + tracks.length) % tracks.length);
   };
 
+  endedRef.current = () => {
+    if (currentIndex >= 0 && currentIndex + 1 < tracks.length) {
+      loadIndex(currentIndex + 1);
+      return;
+    }
+    // A licence covers one listen: the next press asks for a new one.
+    protectedRef.current?.stop();
+    setPlaying(false);
+    setElapsed(0);
+    setCurrent((track) => (track ? { ...track, licensed: false, elapsed: 0 } : track));
+  };
+
   const togglePlay = () => {
-    if (!current || !(current.audioUrl || current.catalogId)) return;
+    if (!current || !(current.audioUrl || current.subject)) return;
     setError("");
     const audio = audioRef.current;
+    const licensed = protectedRef.current;
+    if (current.licensed && licensed) {
+      if (licensed.started) {
+        if (playing) licensed.pause();
+        else void licensed.resume();
+      } else {
+        // Nothing is audible yet: pausing cancels, playing starts over.
+        licensed.stop();
+        setCurrent({ ...current, licensed: false });
+        setPlaying(!playing);
+      }
+      return;
+    }
+    if (!playing && current.subject && !current.audioUrl && audio) unlockPlayback(audio);
     if (current.audioUrl && audio) {
       if (playing) {
         audio.pause();
@@ -217,7 +295,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!current) return;
     const next = Math.max(0, Math.min(current.duration, seconds));
     setElapsed(next);
-    if (current.audioUrl && audioRef.current) {
+    if (current.licensed) {
+      protectedRef.current?.seek(next);
+    } else if (current.audioUrl && audioRef.current) {
       audioRef.current.currentTime = next;
     }
   };

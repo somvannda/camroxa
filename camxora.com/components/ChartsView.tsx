@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { usePlayer } from "@/components/PlayerProvider";
-import { formatPlays } from "@/lib/catalog-api";
+import { formatPlays, toPlayerTrack } from "@/lib/catalog-api";
 import { fetchChartTracks, type ChartTrack } from "@/lib/charts-api";
 
 function trackImage(track: ChartTrack): string {
@@ -40,14 +40,7 @@ export function ChartsView() {
   }, []);
 
   const play = (track: ChartTrack) => {
-    playTrack({
-      title: track.title || "Untitled",
-      artist: track.artist_name || "Camxora",
-      cover: trackImage(track),
-      id: track.id,
-      duration: 0,
-      audioUrl: track.play_url || undefined,
-    });
+    playTrack(toPlayerTrack(track));
   };
 
   const podium = tracks.slice(0, 3);

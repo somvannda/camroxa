@@ -2,6 +2,8 @@ import { musicAuthFetch } from "@/lib/auth-fetch";
 
 export type ChartTrack = {
   id: string;
+  task_id?: string | null;
+  variant?: string | null;
   title: string;
   artist_name: string;
   cover_url?: string | null;
