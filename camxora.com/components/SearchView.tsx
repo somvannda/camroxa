@@ -6,18 +6,6 @@ import { Icon } from "@/components/Icon";
 import { TrackCard } from "@/components/TrackCard";
 import { searchPublicTracks, type SearchTrack } from "@/lib/search-api";
 
-function formatPlays(value?: number | null): string {
-  const count = Number(value ?? 0);
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (count >= 1_000) return `${Math.round(count / 1_000)}K`;
-  return count > 0 ? String(count) : "New";
-}
-
-function formatDuration(value?: number | null): string {
-  const seconds = Math.max(0, Math.round(Number(value ?? 180)));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
 const suggestions = ["Khmer pop", "EDM", "R&B", "Ballad", "Lo-fi", "Hip-hop"];
 
 export function SearchView() {
@@ -120,14 +108,7 @@ export function SearchView() {
           </div>
           <div className="cards">
             {items.map((track) => (
-              <TrackCard
-                key={track.id}
-                image={track.cover_url || "/hero.png"}
-                title={track.title || "Untitled"}
-                artist={track.artist_name || "Camxora"}
-                plays={formatPlays(track.play_count)}
-                time={formatDuration(track.duration_seconds)}
-              />
+              <TrackCard key={track.id} track={track} />
             ))}
           </div>
         </>

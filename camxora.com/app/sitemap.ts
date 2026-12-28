@@ -1,6 +1,4 @@
 import type { MetadataRoute } from "next";
-import { allArtistSlugs } from "@/lib/artist-data";
-import { allPlaylistSlugs } from "@/lib/playlist-data";
 
 const BASE_URL = "https://camxora.com";
 
@@ -9,6 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const staticRoutes = [
     "",
     "/discover",
+    "/albums",
     "/charts",
     "/community",
     "/studio",
@@ -34,10 +33,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/acceptable-use",
     "/data-deletion",
   ];
-  const playlists = allPlaylistSlugs().map((slug) => `/playlists/${slug}`);
-  const artists = allArtistSlugs().map((id) => `/artist/${id}`);
 
-  return [...staticRoutes, ...playlists, ...artists].map((route) => ({
+  return staticRoutes.map((route) => ({
     url: `${BASE_URL}${route || "/"}`,
     lastModified: now,
     changeFrequency: route === "" ? "daily" : "weekly",

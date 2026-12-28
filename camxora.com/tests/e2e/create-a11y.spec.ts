@@ -61,7 +61,7 @@ test("the create page has no axe violations", async ({ page }) => {
 
 test("the marketing pages have no axe violations", async ({ page }) => {
   test.setTimeout(180_000);
-  for (const route of ["/", "/pricing", "/discover", "/playlists/khmer-hits"]) {
+  for (const route of ["/", "/pricing", "/discover", "/albums"]) {
     await page.goto(route);
     await expect(page.getByRole("main")).toBeVisible({ timeout: 30_000 });
     expect(await audit(page), route).toEqual([]);

@@ -1,71 +1,46 @@
 "use client";
 
 import { Icon } from "./Icon";
-import { usePlayer } from "./PlayerProvider";
+import { sameTrack, usePlayer } from "./PlayerProvider";
+import {
+  formatDuration,
+  formatPlays,
+  toPlayerTrack,
+  type CatalogTrack,
+} from "@/lib/catalog-api";
 
-type TrackCardProps = {
-  image: string;
-  title: string;
-  artist: string;
-  plays: string;
-  time: string;
-  position?: string;
-  filter?: string;
-};
-
-const parseTime = (value: string) => {
-  const match = value.match(/(\d+):(\d{2})/);
-  return match ? Number(match[1]) * 60 + Number(match[2]) : 240;
-};
-
-export function TrackCard({
-  image,
-  title,
-  artist,
-  plays,
-  time,
-  position,
-  filter,
-}: TrackCardProps) {
+export function TrackCard({ track }: { track: CatalogTrack }) {
   const { current, playing, playTrack, togglePlay } = usePlayer();
-  const active = current.title === title && current.artist === artist;
+  const item = toPlayerTrack(track);
+  const active = sameTrack(current, item);
   const isPlaying = active && playing;
-
-  const handlePlay = () => {
-    if (active) {
-      togglePlay();
-      return;
-    }
-    playTrack({
-      title,
-      artist,
-      cover: image,
-      duration: parseTime(time),
-      elapsed: 0,
-    });
-  };
+  const time = formatDuration(track.duration_seconds);
 
   return (
     <article className={`card${active ? " is-playing" : ""}`}>
       <div className="art">
-        <img src={image} alt="" style={{ objectPosition: position, filter }} />
+        <img src={item.cover} alt="" loading="lazy" />
         <button
           className="play"
           type="button"
-          aria-label={isPlaying ? `Pause ${title}` : `Play ${title}`}
-          onClick={handlePlay}
+          aria-label={isPlaying ? `Pause ${item.title}` : `Play ${item.title}`}
+          onClick={() => (active ? togglePlay() : playTrack(item))}
         >
           <Icon name={isPlaying ? "fa-pause" : "fa-play"} />
         </button>
       </div>
-      <h3>{title}</h3>
-      <p>{artist}</p>
-      <div className="stats">
-        <span>
-          <Icon name="fa-play" /> {plays}
-        </span>
-        <span>{time}</span>
-      </div>
+      <h3>{item.title}</h3>
+      <p>{item.artist}</p>
+      {track.play_count != null || time ? (
+        <div className="stats">
+          {track.play_count != null ? (
+            <span>
+              <Icon name="fa-play" /> {formatPlays(track.play_count)}
+            </span>
+          ) : null}
+          {time ? <span>{time}</span> : null}
+        </div>
+      ) : null}
     </article>
   );
 }

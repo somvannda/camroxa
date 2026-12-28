@@ -27,7 +27,7 @@ const PUBLIC_ROUTES = [
   "/google-api",
   "/download",
   "/artist-program",
-  "/playlists/khmer-hits",
+  "/albums",
   "/search?q=love",
 ];
 

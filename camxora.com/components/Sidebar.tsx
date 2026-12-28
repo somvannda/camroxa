@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
 import { useAuth } from "./AuthProvider";
+import { listWebMusicPlaylists, type WebMusicPlaylistSummary } from "@/lib/web-music-api";
 
 const nav = [
   { href: "/", icon: "fa-house", label: "Home" },
@@ -15,14 +17,6 @@ const nav = [
   { href: "/community", icon: "fa-users", label: "Community" },
 ];
 
-const playlists = [
-  { href: "/library", icon: "fa-heart", label: "Liked Songs" },
-  { href: "/playlists/chill-vibes", icon: "fa-music", label: "Chill Vibes" },
-  { href: "/playlists/edm-party", icon: "fa-list-ul", label: "EDM Party" },
-  { href: "/playlists/khmer-hits", icon: "fa-folder", label: "Khmer Hits" },
-  { href: "/playlists/my-playlist", icon: "fa-folder", label: "My Playlist" },
-];
-
 const products = [
   { href: "/developers", icon: "fa-list-ul", label: "Music API" },
 ];
@@ -30,6 +24,20 @@ const products = [
 export function Sidebar() {
   const pathname = usePathname();
   const { user, credits, creditExpiry, creditAllowance, creditIsFree, logout } = useAuth();
+  const [playlists, setPlaylists] = useState<WebMusicPlaylistSummary[]>([]);
+  const signedIn = Boolean(user);
+  useEffect(() => {
+    setPlaylists([]);
+    if (!signedIn) return;
+    let active = true;
+    listWebMusicPlaylists().then(
+      ({ items }) => active && setPlaylists((items ?? []).slice(0, 6)),
+      () => undefined
+    );
+    return () => {
+      active = false;
+    };
+  }, [signedIn]);
   const allowance =
     creditAllowance && creditAllowance > 0
       ? creditAllowance
@@ -74,10 +82,13 @@ export function Sidebar() {
         <div className="nav-divider" />
         <div className="side-label">Playlists</div>
         <div className="playlists">
+          <Link href="/library">
+            <Icon name="fa-heart" /> Liked Songs
+          </Link>
           {playlists.map((item) => (
-            <Link key={item.href} href={item.href}>
-              <Icon name={item.icon} />
-              {item.label}
+            <Link key={item.id} href={`/playlists/${item.id}`}>
+              <Icon name="fa-list-ul" />
+              {item.name}
             </Link>
           ))}
         </div>
