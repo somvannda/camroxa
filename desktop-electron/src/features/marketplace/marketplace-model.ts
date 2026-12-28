@@ -1,6 +1,6 @@
 import type { MarketplaceItem, MarketplaceKind, MarketplaceSchema } from "./marketplace-types";
 
-export const CATALOG_PAGE_SIZE = 20;
+export const CATALOG_PAGE_SIZE = 30;
 export const SEARCH_DEBOUNCE_MS = 300;
 
 const LEGACY_TAGS = new Set([
@@ -71,6 +71,24 @@ export function formatPrice(price: number | null | undefined): string {
 export function totalPages(total: number, pageSize = CATALOG_PAGE_SIZE): number {
   const size = pageSize > 0 ? pageSize : CATALOG_PAGE_SIZE;
   return Math.max(1, Math.ceil(Math.max(0, Number(total) || 0) / size));
+}
+
+/** The next page to load, or undefined when every template is listed. */
+export function nextCatalogPage(last: { items: unknown[]; total: number; page: number; page_size: number }): number | undefined {
+  if (last.items.length === 0) return undefined;
+  return last.page < totalPages(last.total, last.page_size) ? last.page + 1 : undefined;
+}
+
+/** One list from all loaded pages. A template published while scrolling shifts the pages, so repeats are dropped. */
+export function mergeCatalogPages(pages: Array<{ items: MarketplaceItem[] }>): MarketplaceItem[] {
+  const seen = new Set<string>();
+  return pages.flatMap((page) =>
+    page.items.filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    }),
+  );
 }
 
 export function licenseLabel(item: MarketplaceItem): string {

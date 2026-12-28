@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Icon } from "../../../components/icon";
 import { Button } from "../../../components/button";
 import { Card } from "../../../components/card";
 import { Dialog, DialogClose, DialogContent } from "../../../components/dialog";
 import { PageHeader } from "../../../components/page-header";
-import { Badge, StatusDot } from "../../../components/status";
+import { Badge } from "../../../components/status";
 import { toast } from "../../../components/toast";
 import { useErrorToast } from "../../../components/use-error-toast";
 import { classNames, formatCount } from "../../../lib/format";
@@ -17,11 +17,11 @@ import {
   hasUpdate,
   kindLabel,
   licenseLabel,
+  mergeCatalogPages,
   normalizeSearch,
   schemaLabel,
   schemaPolicy,
   supportsPipeline,
-  totalPages,
 } from "../marketplace-model";
 import type { MarketplaceItem, MarketplaceKind } from "../marketplace-types";
 import { useInstalledTemplates, useMarketplaceCatalog } from "../use-marketplace";
@@ -63,22 +63,20 @@ export function MarketplacePage() {
   const [kind, setKind] = useState<MarketplaceKind>("all");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [installError, setInstallError] = useState<{ itemId: string; message: string } | null>(null);
   const [detailItem, setDetailItem] = useState<MarketplaceItem | null>(null);
   const [reinstallItem, setReinstallItem] = useState<MarketplaceItem | null>(null);
 
-  // Search is debounced 300 ms and always resets to page 1.
+  // Search is debounced 300 ms. A new search or kind starts its own list.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setSearch(normalizeSearch(searchInput));
-      setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const catalog = useMarketplaceCatalog(page, kind, search);
+  const catalog = useMarketplaceCatalog(kind, search);
   const installed = useInstalledTemplates();
 
   // The shell is notified after an install; refresh the local pickers too.
@@ -108,8 +106,8 @@ export function MarketplacePage() {
     ? (installed.data ?? []).find((template) => template.marketplaceItemId === reinstallItem.id)
     : undefined;
 
-  const showStarters = page === 1 && !search && kind === "all";
-  const catalogItems = catalog.data?.items ?? [];
+  const showStarters = !search && kind === "all";
+  const catalogItems = useMemo(() => mergeCatalogPages(catalog.data?.pages ?? []), [catalog.data]);
   const starters = showStarters ? catalogItems.filter((item) => item.starter) : [];
   const gridItems =
     starters.length > 0 ? catalogItems.filter((item) => !item.starter) : catalogItems;
@@ -132,16 +130,35 @@ export function MarketplacePage() {
     />
   );
 
-  const items = catalog.data?.items ?? [];
-  const total = catalog.data?.total ?? 0;
-  const size = catalog.data?.page_size ?? 20;
-  const pages = totalPages(total, size);
+  const total = catalog.data?.pages.at(-1)?.total ?? 0;
   const loading = catalog.isLoading && !catalog.data;
-  const stale = catalog.isError && Boolean(catalog.data);
+  const stale = catalog.isError && !catalog.isFetchNextPageError && Boolean(catalog.data);
   const failed = catalog.isError && !catalog.data;
 
+  // Load the next page a little before the user reaches the end of the list.
+  const moreRef = useRef<HTMLDivElement>(null);
+  const canLoadMore =
+    catalog.hasNextPage &&
+    !catalog.isFetching &&
+    !catalog.isPlaceholderData &&
+    !catalog.isError;
+  const { fetchNextPage } = catalog;
+  useEffect(() => {
+    const target = moreRef.current;
+    if (!target || !canLoadMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage();
+      },
+      // The page scrolls inside <main>, so the margin must be measured from it.
+      { root: target.closest("main"), rootMargin: "600px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [canLoadMore, fetchNextPage, catalogItems.length]);
+
   useErrorToast(
-    catalog.isError ? `${LOAD_ERROR} ${errorMessage(catalog.error)}` : null,
+    catalog.isError && !catalog.isFetchNextPageError ? `${LOAD_ERROR} ${errorMessage(catalog.error)}` : null,
     {
       key: "marketplace-load",
       action: { label: "Retry", onClick: () => void catalog.refetch() },
@@ -238,7 +255,6 @@ export function MarketplacePage() {
                 data-testid={`marketplace-kind-${entry.key}`}
                 onClick={() => {
                   setKind(entry.key);
-                  setPage(1);
                 }}
                 className={classNames(
                   "-mb-px border-b-2 px-3 pb-1.5 pt-1 text-body transition-colors",
@@ -273,7 +289,6 @@ export function MarketplacePage() {
             onClick={() => {
               setSearchInput("");
               setKind("all");
-              setPage(1);
             }}
             disabled={!filtered && !searchInput}
           >
@@ -299,7 +314,7 @@ export function MarketplacePage() {
               Retry
             </Button>
           </Card>
-        ) : items.length === 0 ? (
+        ) : catalogItems.length === 0 ? (
           <Card className="p-6">
             <p className="text-body text-text-secondary" data-testid="marketplace-empty">
               No templates match this filter.
@@ -310,7 +325,6 @@ export function MarketplacePage() {
               onClick={() => {
                 setSearchInput("");
                 setKind("all");
-                setPage(1);
               }}
             >
               Clear filters
@@ -336,34 +350,28 @@ export function MarketplacePage() {
             <div
               className={classNames(
                 "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4",
-                catalog.isFetching ? "opacity-70" : undefined,
+                catalog.isPlaceholderData ? "opacity-70" : undefined,
               )}
               data-testid="marketplace-grid"
             >
               {gridItems.map(renderCard)}
             </div>
 
-            <div className="flex items-center justify-end gap-3">
-              {catalog.isFetching ? <StatusDot tone="accent" label="Refreshing…" /> : null}
-              <Button
-                variant="secondary"
-                disabled={page <= 1 || catalog.isFetching}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-                data-testid="marketplace-prev"
-              >
-                Previous
-              </Button>
-              <span className="text-meta text-text-secondary" data-testid="marketplace-page-label">
-                Page {page} of {pages}
-              </span>
-              <Button
-                variant="secondary"
-                disabled={page >= pages || catalog.isFetching}
-                onClick={() => setPage((current) => Math.min(pages, current + 1))}
-                data-testid="marketplace-next"
-              >
-                Next
-              </Button>
+            <div ref={moreRef} className="flex min-h-12 items-center justify-center" data-testid="marketplace-more">
+              {catalog.isFetchNextPageError ? (
+                <Button variant="secondary" onClick={() => void catalog.fetchNextPage()}>
+                  Could not load more. Try again
+                </Button>
+              ) : catalog.hasNextPage ? (
+                <span className="flex items-center gap-2 text-meta text-text-muted" role="status">
+                  <Icon name="fa-spinner" size={13} className="animate-spin" />
+                  Loading more templates…
+                </span>
+              ) : (
+                <span className="text-meta text-text-muted">
+                  {`All ${formatCount(total)} template${total === 1 ? "" : "s"} shown`}
+                </span>
+              )}
             </div>
           </>
         )}

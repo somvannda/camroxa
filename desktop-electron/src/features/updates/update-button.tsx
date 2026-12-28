@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Icon } from "../../components/icon";
-import { classNames } from "../../lib/format";
 import type { UpdateCheckResult, UpdateOffer } from "../../../electron/shared/types";
 import { updateProgressText, useUpdateState } from "./use-update-state";
 
@@ -23,11 +22,40 @@ async function retryUpdate(): Promise<void> {
   await window.camxora?.updates?.retry();
 }
 
+const PILL =
+  "flex h-7 items-center gap-1.5 rounded-full bg-accent px-3 text-caption font-semibold text-white shadow-[0_0_14px_rgba(168,85,247,.4)] transition-colors hover:bg-accent-hover";
+
+/** Download progress as a ring that fills up around a small arrow. */
+function ProgressRing({ percent }: { percent: number }) {
+  const length = 2 * Math.PI * 9;
+  const shown = Math.max(4, Math.min(100, percent));
+  return (
+    <span className="relative flex h-[22px] w-[22px] items-center justify-center text-accent">
+      <svg viewBox="0 0 22 22" className="absolute inset-0 -rotate-90" aria-hidden="true">
+        <circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" strokeOpacity=".22" strokeWidth="2" />
+        <circle
+          cx="11"
+          cy="11"
+          r="9"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - shown / 100)}
+          className="transition-[stroke-dashoffset] duration-300"
+        />
+      </svg>
+      <Icon name="fa-arrow-down" size={9} />
+    </span>
+  );
+}
+
 /**
  * Title-bar update affordance.
  *
- * The installer downloads in the background; this only shows progress, then a
- * ready badge whose popover waits for the user's "Restart & install". When the
+ * The installer downloads in the background; this only shows a progress ring,
+ * then an "Update" button whose popover waits for the user's "Restart & install". When the
  * build cannot self-update (dev checkout or an unpublished feed) it falls back
  * to the manual installer link the old flow used.
  */
@@ -70,14 +98,14 @@ export function UpdateButton() {
     return (
       <button
         type="button"
-        className="relative flex h-7 w-8 items-center justify-center rounded-[6px] text-accent hover:bg-surface-hover"
+        className={PILL}
         aria-label={`Update ${offer.version} available`}
         title={`Camxora ${offer.version} is available`}
         data-testid="update-button"
         onClick={() => void openOffer(offer)}
       >
-        <Icon name="fa-download" size={13} />
-        <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+        <Icon name="fa-circle-up" size={13} />
+        Update
       </button>
     );
   }
@@ -86,10 +114,11 @@ export function UpdateButton() {
     <div className="relative">
       <button
         type="button"
-        className={classNames(
-          "relative flex h-7 w-8 items-center justify-center rounded-[6px] hover:bg-surface-hover",
-          ready ? "text-accent" : "text-text-secondary",
-        )}
+        className={
+          ready
+            ? PILL
+            : "flex h-7 items-center gap-1.5 rounded-full px-1.5 text-caption font-medium text-text-secondary hover:bg-surface-hover"
+        }
         aria-label={ready ? `Update ${version} ready to install` : "Downloading update"}
         aria-expanded={open}
         title={
@@ -100,14 +129,17 @@ export function UpdateButton() {
         data-testid="update-button"
         onClick={() => setOpen((current) => !current)}
       >
-        <Icon name="fa-download" size={13} />
         {ready ? (
-          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-        ) : state && state.percent > 0 ? (
-          <span className="absolute -bottom-0.5 right-0 rounded bg-surface-1 px-0.5 text-[8px] font-semibold leading-none text-accent">
-            {state.percent}
-          </span>
-        ) : null}
+          <>
+            <Icon name="fa-circle-up" size={13} />
+            Update
+          </>
+        ) : (
+          <>
+            <ProgressRing percent={state?.percent ?? 0} />
+            {state && state.percent > 0 ? <span className="tabular-nums">{state.percent}%</span> : null}
+          </>
+        )}
       </button>
 
       {open ? (

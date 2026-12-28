@@ -10,6 +10,8 @@ import {
   schemaLabel,
   schemaPolicy,
   supportsPipeline,
+  mergeCatalogPages,
+  nextCatalogPage,
   totalPages,
 } from "../../src/features/marketplace/marketplace-model";
 import type { MarketplaceItem } from "../../src/features/marketplace/marketplace-types";
@@ -66,9 +68,9 @@ describe("marketplace model", () => {
 
   it("computes pagination boundaries", () => {
     expect(totalPages(0)).toBe(1);
-    expect(totalPages(20)).toBe(1);
-    expect(totalPages(21)).toBe(2);
-    expect(totalPages(41)).toBe(3);
+    expect(totalPages(30)).toBe(1);
+    expect(totalPages(31)).toBe(2);
+    expect(totalPages(61)).toBe(3);
   });
 
   it("normalises search and install labels", () => {
@@ -76,5 +78,25 @@ describe("marketplace model", () => {
     expect(installLabel(false, false)).toBe("Install");
     expect(installLabel(true, false)).toBe("Reinstall");
     expect(installLabel(true, true)).toBe("Installing…");
+  });
+});
+
+describe("infinite catalog", () => {
+  const page = (number: number, ids: string[], total = 45) => ({
+    items: ids.map((id) => ({ id, name: id }) as MarketplaceItem),
+    total,
+    page: number,
+    page_size: 30,
+  });
+
+  it("asks for the next page until all templates are listed", () => {
+    expect(nextCatalogPage(page(1, ["a"]))).toBe(2);
+    expect(nextCatalogPage(page(2, ["b"]))).toBeUndefined();
+    expect(nextCatalogPage(page(1, [], 45))).toBeUndefined();
+  });
+
+  it("drops a template that moved to the next page while scrolling", () => {
+    const merged = mergeCatalogPages([page(1, ["a", "b"]), page(2, ["b", "c"])]);
+    expect(merged.map((item) => item.id)).toEqual(["a", "b", "c"]);
   });
 });

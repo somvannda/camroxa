@@ -14,17 +14,19 @@ fs.rmSync(autoUserData, { recursive: true, force: true });
 
 // A generic-provider feed: electron-updater verifies this sha512 before it
 // reports the update as ready. The bytes are never executed by this spec.
-const installerBytes = Buffer.from("camxora-e2e-installer");
+const installerBytes = Buffer.alloc(2 * 1024 * 1024, "camxora-e2e-installer");
 const installerSha512 = crypto.createHash("sha512").update(installerBytes).digest("base64");
 // A dev Electron run reports Electron's own version (45.x) to electron-updater,
 // so the fixture must be newer than that; packaged builds see the app version.
 const updateVersion = "99.0.0";
+// Part 4 opens the app first and publishes the release later.
+let published = true;
 
 const server = http.createServer((request, response) => {
   const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
   if (pathname === "/latest.yml") {
     const body = [
-      `version: ${updateVersion}`,
+      `version: ${published ? updateVersion : "0.0.1"}`,
       "files:",
       `  - url: Camxora-${updateVersion}-setup.exe`,
       `    sha512: ${installerSha512}`,
@@ -46,7 +48,10 @@ const server = http.createServer((request, response) => {
       "content-type": "application/octet-stream",
       "content-length": installerBytes.length,
     });
-    response.end(installerBytes);
+    // Slow enough to see the progress ring.
+    const half = Math.floor(installerBytes.length / 2);
+    response.write(installerBytes.subarray(0, half));
+    setTimeout(() => response.end(installerBytes.subarray(half)), 2_500);
     return;
   }
   if (pathname !== "/release.json") {
@@ -155,6 +160,7 @@ try {
     devConfig,
     `provider: generic\nurl: http://127.0.0.1:${port}\nupdaterCacheDirName: ${cacheDir}\n`,
   );
+  published = false;
   const auto = await electron.launch({
     args: ["dist-electron/main.cjs"],
     cwd: root,
@@ -167,6 +173,7 @@ try {
       CAMXORA_UPDATE_FEED_URL: `http://127.0.0.1:${port}`,
       CAMXORA_UPDATE_ALLOW_HTTP: "1",
       CAMXORA_UPDATER_INITIAL_DELAY_MS: "300",
+      CAMXORA_UPDATER_INTERVAL_MS: "2000",
       CAMXORA_API_BASE_URL: `http://127.0.0.1:${port}/api/v1`,
     },
   });
@@ -174,18 +181,17 @@ try {
     const window = await auto.firstWindow();
     await window.waitForLoadState("domcontentloaded");
     await window.getByRole("heading", { name: "Dashboard" }).waitFor({ timeout: 15_000 });
-    // Deterministic kick; the background schedule uses the same check().
-    await window.evaluate(async () => window.camxora.updates.retry());
-    await window.waitForFunction(
-      async () => {
-        const bridge = window.camxora?.updates;
-        if (!bridge) return false;
-        const result = await bridge.state();
-        return Boolean(result.ok && result.data?.phase === "ready");
-      },
-      undefined,
-      { timeout: 60_000 },
-    );
+    await window.waitForTimeout(3_000);
+    if ((await window.locator('[data-testid="update-button"]').count()) !== 0) {
+      throw new Error("No update is published yet, so the title bar must stay empty");
+    }
+    // The release goes live while the app is open. No restart and no click.
+    published = true;
+    await window.getByRole("button", { name: "Downloading update" }).waitFor({ timeout: 15_000 });
+    await window.waitForTimeout(700);
+    await window.screenshot({ path: path.join(artifacts, "update-downloading.png") });
+    const button = window.locator('[data-testid="update-button"]');
+    await window.getByRole("button", { name: `Update ${updateVersion} ready to install` }).waitFor({ timeout: 60_000 });
     const state = await window.evaluate(async () => {
       const result = await window.camxora.updates.state();
       return result.ok ? result.data : null;
@@ -193,13 +199,14 @@ try {
     if (!state || state.phase !== "ready" || state.version !== updateVersion) {
       throw new Error(`Updater did not reach ready: ${JSON.stringify(state)}`);
     }
-    const button = window.locator('[data-testid="update-button"]');
-    await button.waitFor({ timeout: 10_000 });
+    if ((await button.innerText()).trim() !== "Update") throw new Error("The ready button must say Update");
+    await window.screenshot({ path: path.join(artifacts, "update-ready.png") });
     await button.click();
     await window
       .getByText(`Camxora ${updateVersion} is ready`, { exact: false })
       .waitFor({ timeout: 10_000 });
     await window.locator('[data-testid="update-install"]').waitFor({ timeout: 5_000 });
+    await window.screenshot({ path: path.join(artifacts, "update-panel.png") });
     console.log(
       JSON.stringify({
         autoUpdateReady: true,

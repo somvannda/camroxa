@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { UpdateManager, type UpdaterLike } from "../../electron/services/update-manager";
 import type { UpdateState } from "../../electron/shared/types";
 
@@ -132,6 +132,37 @@ describe("update manager", () => {
     const second = (await started(failed.updater)).instance;
     failed.emit("error", new Error("network down"));
     expect(second.state()).toMatchObject({ phase: "error", message: "network down" });
+  });
+
+  it("checks again when the user returns to a long-open window", async () => {
+    const { updater, state, emit } = fakeUpdater();
+    const { instance } = await started(updater);
+
+    // Before the startup check there is nothing to repeat.
+    expect(instance.checkOnFocus()).toBe(false);
+    expect(instance.check()).toBe(true);
+    expect(instance.checkOnFocus(Date.now() + 60_000)).toBe(false);
+    expect(instance.checkOnFocus(Date.now() + 6 * 60_000)).toBe(true);
+    expect(state.checking).toBe(2);
+
+    emit("update-downloaded", { version: "2.0.7" });
+    expect(instance.checkOnFocus(Date.now() + 60 * 60_000)).toBe(false);
+  });
+
+  it("finds a release published while the app stays open", async () => {
+    vi.useFakeTimers();
+    try {
+      const { updater, state } = fakeUpdater();
+      const instance = manager(updater);
+      await instance.start();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(state.checking).toBe(1);
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(state.checking).toBeGreaterThanOrEqual(3);
+      instance.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports supported=false outside a packaged build", async () => {

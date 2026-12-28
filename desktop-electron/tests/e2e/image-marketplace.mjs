@@ -304,7 +304,7 @@ const baseRoutes = {
     }),
   "GET /marketplace/catalog": (_request, response, url) => {
     const page = Number(url.searchParams.get("page") ?? 1);
-    const size = Number(url.searchParams.get("page_size") ?? 20);
+    const size = Number(url.searchParams.get("page_size") ?? 25);
     const kind = url.searchParams.get("kind");
     const search = (url.searchParams.get("search") ?? "").toLowerCase();
     let items = CATALOG;
@@ -628,25 +628,22 @@ async function marketplaceFlow() {
     await page.waitForTimeout(500);
 
     assert((await page.getByTestId("marketplace-total").innerText()).includes("45"), "Total count missing");
-    assert((await page.getByTestId("marketplace-page-label").innerText()) === "Page 1 of 3", "Page label wrong");
-    assert((await page.locator('[data-testid^="marketplace-card-item-"]').count()) === 20, "Page size must be 20");
-    assert(
-      (await page.getByTestId("marketplace-prev").isDisabled()) === true,
-      "Previous must be disabled on page 1",
-    );
+    const cards = page.locator('[data-testid^="marketplace-card-item-"]');
+    assert((await cards.count()) === 30, "First load must list 30 templates");
+    assert((await page.getByRole("button", { name: "Next", exact: true }).count()) === 0, "Pagination must be gone");
 
-    await page.getByTestId("marketplace-next").click();
+    // Scrolling down loads the rest without a click.
+    await page.getByTestId("marketplace-more").scrollIntoViewIfNeeded();
     await page.waitForFunction(
-      () => document.querySelector('[data-testid="marketplace-page-label"]')?.textContent === "Page 2 of 3",
+      () => document.querySelectorAll('[data-testid^="marketplace-card-item-"]').length === 45,
       undefined,
       { timeout: 5000 },
     );
-    await page.getByTestId("marketplace-prev").click();
-    await page.waitForFunction(
-      () => document.querySelector('[data-testid="marketplace-page-label"]')?.textContent === "Page 1 of 3",
-      undefined,
-      { timeout: 5000 },
-    );
+    assert((await page.getByTestId("marketplace-more").innerText()).includes("All 45 templates shown"), "End label missing");
+    const pagesAsked = hits
+      .filter((hit) => hit.path === "/marketplace/catalog")
+      .map((hit) => new URLSearchParams(hit.search).get("page"));
+    assert(pagesAsked.join() === "1,2", `Each page must load once: ${pagesAsked.join()}`);
 
     // Kind filter resets to page 1 and sends `kind`.
     await page.getByTestId("marketplace-kind-reel").click();
@@ -661,7 +658,7 @@ async function marketplaceFlow() {
       "Kind filter must request kind=reel on page 1",
     );
     assert((await page.getByTestId("marketplace-total").innerText()).includes("15"), "Reel total wrong");
-    assert((await page.getByTestId("marketplace-page-label").innerText()) === "Page 1 of 1", "Reel paging wrong");
+    assert((await cards.count()) === 15, "Reel filter must list only reels");
 
     // Idle cards keep the install state set by a previous action.
     const legacyCard = page.getByTestId("marketplace-card-item-2");

@@ -19,6 +19,7 @@ import {
   scaleMultiplierFromReference,
   scaleMultiplierToReference,
 } from "./domain/reference-scale";
+import { impactRowsFollowingAnalyzer, shouldFitSnapshotToTrack } from "./domain/audio-impact-rows";
 import { AssetStore, createProject, sampleAutomation, type MediaAsset } from "./domain/project";
 import { REFERENCE_VALUE_SCALE } from "./audio/analyzer-bank";
 import {
@@ -1886,6 +1887,14 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
         setStatus(`${node.name} image set to ${file.name}.`);
         return;
       }
+      // CAMXORA-PATCH: the Logo item keeps its artwork in its own `imageSrc`
+      // field. It used to fall through to the "no image" message below, so a
+      // template's logo could never be replaced.
+      if (node instanceof LogoNode) {
+        writeLogoImage(node, url, "set logo image");
+        setStatus(`${node.name} image set to ${file.name}.`);
+        return;
+      }
       setStatus(`${node.name} has no image to replace.`);
     });
     input.click();
@@ -1896,6 +1905,7 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
     if (!node) return null;
     if (node instanceof VideoNode) return node.src || null;
     if (node instanceof ParticlesNode) return node.particleImage || null;
+    if (node instanceof LogoNode) return node.imageUrl || null;
     if (node instanceof MediaNode || node instanceof SpectrumNode) {
       if (node.imageUrl) return node.imageUrl;
       return node.assetId ? assets.record(node.assetId)?.url ?? null : null;
@@ -1909,6 +1919,8 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
     if (node instanceof ParticlesNode) {
       node.particleImage = "";
       void node.loadTexture();
+    } else if (node instanceof LogoNode) {
+      writeLogoImage(node, "", "clear logo image");
     } else if (node instanceof MediaNode || node instanceof SpectrumNode) {
       node.assetId = null;
       node.imageUrl = null;
@@ -1995,10 +2007,23 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
     const pulse =
       !beforeId &&
       analyzerId &&
-      isBackgroundItem(node) &&
+      // CAMXORA-PATCH: a logo reacts as soon as it has an analyzer, too.
+      (isBackgroundItem(node) || node instanceof LogoNode) &&
       scaleImpactRowsFor(node.id).length === 0
         ? createAudioImpactPulse(node, analyzerId)
         : null;
+    // CAMXORA-PATCH: the item moves through its audio-impact rows, and each row
+    // names its own analyzer. Changing only the item's binding left the rows on
+    // the old analyzer, so choosing another one changed nothing on screen.
+    const retargeted = analyzerId
+      ? impactRowsFollowingAnalyzer(project.automations, node.id, beforeId).map((row) => ({
+          row,
+          before: row.audioAnalyzer,
+        }))
+      : [];
+    const retarget = (): void => {
+      for (const entry of retargeted) entry.row.audioAnalyzer = analyzerId ?? undefined;
+    };
     if (pulse) project.automations.push(pulse);
     bindAnalyzer(node, analyzerId);
     const afterId = node.analyzerId;
@@ -2006,6 +2031,7 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
       if (pulse) project.automations = project.automations.filter((entry) => entry !== pulse);
       return;
     }
+    retarget();
     const after = snapshotOwnership(project.analyzers);
 
     history.push({
@@ -2014,6 +2040,7 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
         if (pulse) {
           project.automations = project.automations.filter((entry) => entry !== pulse);
         }
+        for (const entry of retargeted) entry.row.audioAnalyzer = entry.before;
         restoreOwnership(project.analyzers, before);
         node.analyzerId = beforeId;
         refreshTree();
@@ -2021,6 +2048,7 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
       },
       redo: () => {
         if (pulse && !project.automations.includes(pulse)) project.automations.push(pulse);
+        retarget();
         restoreOwnership(project.analyzers, after);
         node.analyzerId = afterId;
         refreshTree();
@@ -2028,7 +2056,7 @@ const inspector = new Inspector(inspectorBody, inspectorTitle, {
       },
     });
 
-    if (pulse) ensureAudioImpactNormaliser();
+    if (pulse || retargeted.length > 0) ensureAudioImpactNormaliser();
     refreshTree();
     refreshInspector();
     const name = project.analyzers.find((item) => item.id === afterId)?.name ?? "None";
@@ -2709,6 +2737,24 @@ function renderAutomationInspector(node: AnyNode): void {
  * Point an item at an analyzer. Ownership is stored on the analyzer - the item
  * only mirrors it for display - so this is the single write path for both.
  */
+/**
+ * CAMXORA-PATCH: write a Logo item's artwork through its own controller (which
+ * drops the previous texture) as one undo step.
+ */
+function writeLogoImage(node: LogoNode, url: string, label: string): void {
+  const write = (value: string): void => {
+    node
+      .createControllerSetups()
+      .controllers.find((entry) => entry.id === "appearance.imageSrc")
+      ?.write(value);
+    refreshTree();
+    refreshInspector();
+  };
+  const before = node.imageUrl;
+  history.push({ label, undo: () => write(before), redo: () => write(url) });
+  write(url);
+}
+
 function bindAnalyzer(node: AnyNode, analyzerId: string | null): void {
   const owner = assignUser(project.analyzers, node.id, analyzerId);
   node.analyzerId = owner?.id ?? null;
@@ -8066,6 +8112,7 @@ async function importProjectJson(raw: unknown): Promise<ImportReport> {
   // captured reference project.
   if (isProjectSnapshot(raw)) {
     applyProjectSnapshot(raw);
+    fitSnapshotToLoadedTrack(raw);
     return {
       name: raw.project.name,
       nodes: raw.nodes.length,
@@ -9791,7 +9838,31 @@ function applyProjectSnapshot(snapshot: ProjectSnapshot): void {
   refreshInspector();
   refreshStack();
   setEditorWarnings([]);
+  // CAMXORA-PATCH: a snapshot without a normaliser (it was saved before any
+  // song was loaded) stood still when a song was already open, because the scan
+  // only runs while a track loads.
+  impactNormaliserScannedFor = "";
+  ensureAudioImpactNormaliser();
   persistComposition();
+}
+
+/**
+ * CAMXORA-PATCH: opening a template while a song is already loaded must give
+ * the same result as loading the song after the template: every item spans the
+ * song, and the reactions are measured against that song.
+ */
+function fitSnapshotToLoadedTrack(snapshot: ProjectSnapshot): void {
+  if (!audioBuffer || !audioTrackName || !shouldFitSnapshotToTrack(snapshot)) return;
+  project.duration = Math.max(1, Math.round(audioBuffer.duration * 100) / 100);
+  for (const node of project.nodes) {
+    node.start = 0;
+    node.duration = project.duration;
+  }
+  impactNormaliserScannedFor = "";
+  impactScanPromise = computeAudioImpactMax();
+  if (playing) audio.play(audioBuffer, time);
+  refreshTree();
+  refreshInspector();
 }
 
 async function saveProjectLocally(): Promise<void> {

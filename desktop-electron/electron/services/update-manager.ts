@@ -65,7 +65,9 @@ export interface UpdateManagerOptions {
 }
 
 const DEFAULT_INITIAL_DELAY_MS = 20_000;
-const DEFAULT_INTERVAL_MS = 6 * 60 * 60_000;
+const DEFAULT_INTERVAL_MS = 30 * 60_000;
+/** Coming back to the window asks again, but not on every click. */
+const FOCUS_CHECK_GAP_MS = 5 * 60_000;
 
 function feedUrlForApi(): string {
   return `${getApiBaseUrl().replace(/\/+$/, "")}/public/desktop-release`;
@@ -118,6 +120,7 @@ export class UpdateManager {
   private started = false;
   private initialTimer: NodeJS.Timeout | null = null;
   private intervalTimer: NodeJS.Timeout | null = null;
+  private lastCheckAt = 0;
   private current: UpdateState;
 
   constructor(private readonly options: UpdateManagerOptions) {
@@ -258,9 +261,20 @@ export class UpdateManager {
   /** Ask the feed now; a download already in flight is left alone. */
   check(): boolean {
     if (!this.updater || this.busy()) return false;
+    this.lastCheckAt = Date.now();
     logger.info("updater check requested", { phase: this.current.phase });
     void this.updater.checkForUpdates().catch((error: unknown) => this.fail(error));
     return true;
+  }
+
+  /**
+   * The user came back to the window. An app left open for days finds a new
+   * release this way without waiting for the timer or a restart.
+   */
+  checkOnFocus(now = Date.now()): boolean {
+    // The first check belongs to the startup timer.
+    if (this.lastCheckAt === 0 || now - this.lastCheckAt < FOCUS_CHECK_GAP_MS) return false;
+    return this.check();
   }
 
   /** Restart into the downloaded installer. */

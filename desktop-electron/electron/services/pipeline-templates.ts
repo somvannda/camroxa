@@ -213,7 +213,13 @@ export function collectBindingOptions(snapshot: ProjectSnapshot): BindingOptions
   return {
     background: nodes.filter((node) => textOf(node.kind) === "media").map(optionOf),
     logo: nodes
-      .filter((node) => textOf(node.kind) === "logo" || textOf(node.kind) === "media")
+      .filter(
+        (node) =>
+          textOf(node.kind) === "logo" ||
+          textOf(node.kind) === "media" ||
+          // A circular spectrum can carry the logo as its centre image.
+          (SPECTRUM_KINDS.has(textOf(node.kind)) && /logo/i.test(nodeLabel(node))),
+      )
       .map(optionOf),
     title: texts.map(optionOf),
     artist: texts.map(optionOf),
