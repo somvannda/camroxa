@@ -32,8 +32,8 @@ export const metadata: Metadata = {
     images: ["/hero.png"],
   },
   robots: {
-    index: true,
-    follow: true,
+    index: process.env.NEXT_PUBLIC_CAMXORA_ENV !== "sandbox",
+    follow: process.env.NEXT_PUBLIC_CAMXORA_ENV !== "sandbox",
   },
 };
 

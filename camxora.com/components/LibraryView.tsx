@@ -1177,15 +1177,6 @@ export function LibraryView({ initialTab }: { initialTab?: LibTab } = {}) {
                 >
                   WAV
                 </a>
-                <button
-                  type="button"
-                  className="s-act"
-                  onClick={() => {
-                    window.location.href = `/publish?clip=${encodeURIComponent(song.id)}&variant=${encodeURIComponent(clip.variant || "ok")}`;
-                  }}
-                >
-                  <Icon name="fa-arrow-up-from-bracket" /> Publish
-                </button>
               </>
             ) : null}
             <button

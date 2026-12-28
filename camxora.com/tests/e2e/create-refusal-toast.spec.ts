@@ -9,6 +9,24 @@ import { signIn } from "./studio-fixture";
 test("a copyrighted-lyrics refusal arrives as the captured orange toast", async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page);
+  // The seeded account has no credits, which switches Create off.
+  await page.route("**/api/v3/web-music/quota", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        limit: 20,
+        used: 0,
+        remaining: 20,
+        is_pro: true,
+        requires_upgrade: false,
+        credits_remaining: 500,
+        credits_per_song: 10,
+        queue_limit: 5,
+        queue_used: 0,
+      }),
+    })
+  );
 
   await page.route("**/api/v3/web-music/generate", (route) =>
     route.fulfill({

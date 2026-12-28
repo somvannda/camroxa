@@ -23,7 +23,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/services",
     "/download",
     "/artist-program",
-    "/publish",
     "/search",
     "/google-api",
     "/privacy",

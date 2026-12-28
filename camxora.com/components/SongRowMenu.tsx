@@ -242,13 +242,6 @@ export function SongRowMenu({
 
       <SMenuSeparator />
 
-      <SMenuItem
-        onSelect={() => {
-          window.location.href = `/publish?clip=${encodeURIComponent(song.id)}&variant=${encodeURIComponent(variant)}`;
-        }}
-      >
-        <Icon name="fa-arrow-up-from-bracket" /> Publish
-      </SMenuItem>
       <SMenuItem asChild>
         <Link
           href={`/studio/editor?clip=${encodeURIComponent(song.id)}&variant=${encodeURIComponent(variant)}`}
