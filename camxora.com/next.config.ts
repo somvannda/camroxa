@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Publishing is not ready; old links go to the library.
+      { source: "/publish", destination: "/library", permanent: false },
       { source: "/terms", destination: "/legal#terms", permanent: false },
       { source: "/privacy", destination: "/legal#privacy", permanent: false },
       { source: "/cookies", destination: "/legal#cookies", permanent: false },

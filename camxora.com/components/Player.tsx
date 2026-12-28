@@ -13,6 +13,7 @@ export function Player() {
     tracks,
     current,
     playing,
+    error,
     elapsed,
     liked,
     muted,
@@ -28,7 +29,8 @@ export function Player() {
     loadIndex,
   } = usePlayer();
 
-  const progress = Math.min(100, (elapsed / current.duration) * 100);
+  const duration = current?.duration ?? 0;
+  const progress = duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0;
 
   return (
     <div
@@ -37,7 +39,7 @@ export function Player() {
       aria-label="Now playing"
     >
       <div className="p-now">
-        <img className="cover" src={current.cover || "/hero.png"} alt="" />
+        <img className="cover" src={current?.cover || "/hero.png"} alt="" />
         <div className="p-info">
           <div className="p-title-row">
             <span className="p-eq" aria-hidden="true">
@@ -45,15 +47,20 @@ export function Player() {
               <i />
               <i />
             </span>
-            <strong>{current.title}</strong>
+            <strong>{current?.title ?? "Nothing playing"}</strong>
           </div>
-          <span>{current.artist}</span>
+          {error ? (
+            <span role="alert">{error}</span>
+          ) : (
+            <span>{current?.artist ?? "Pick a song to start"}</span>
+          )}
         </div>
         <button
           className={`p-like${liked ? " liked" : ""}`}
           type="button"
           aria-label={liked ? "Unlike this track" : "Like this track"}
           aria-pressed={liked}
+          disabled={!current}
           onClick={toggleLike}
         >
           <Icon name="fa-heart" />
@@ -65,7 +72,7 @@ export function Player() {
           <button className="pbtn" type="button" aria-label="Shuffle">
             <Icon name="fa-shuffle" />
           </button>
-          <button className="pbtn" type="button" aria-label="Previous track" onClick={previous}>
+          <button className="pbtn" type="button" aria-label="Previous track" disabled={!current} onClick={previous}>
             <Icon name="fa-backward-step" />
           </button>
           <button
@@ -73,11 +80,12 @@ export function Player() {
             type="button"
             aria-label={playing ? "Pause" : "Play"}
             aria-pressed={playing}
+            disabled={!current}
             onClick={togglePlay}
           >
             <Icon name={playing ? "fa-pause" : "fa-play"} />
           </button>
-          <button className="pbtn" type="button" aria-label="Next track" onClick={next}>
+          <button className="pbtn" type="button" aria-label="Next track" disabled={!current} onClick={next}>
             <Icon name="fa-forward-step" />
           </button>
           <button className="pbtn" type="button" aria-label="Repeat">
@@ -90,13 +98,14 @@ export function Player() {
             className="p-range"
             type="range"
             min={0}
-            max={current.duration}
+            max={duration || 1}
+            disabled={!current}
             value={elapsed}
             aria-label="Seek"
             style={{ "--p": `${progress}%` } as React.CSSProperties}
             onChange={(event) => seek(Number(event.target.value))}
           />
-          <span className="p-time">{fmt(current.duration)}</span>
+          <span className="p-time">{fmt(duration)}</span>
         </div>
       </div>
 
@@ -129,11 +138,13 @@ export function Player() {
       >
         <div className="p-queue-head">
           <strong>Up next</strong>
-          <span>{tracks.length} tracks</span>
+          <span>
+            {tracks.length} track{tracks.length === 1 ? "" : "s"}
+          </span>
         </div>
         {tracks.map((track, trackIndex) => (
           <button
-            key={`${track.title}-${track.artist}`}
+            key={track.id ?? `${track.title}-${track.artist}`}
             className={`p-queue-item${trackIndex === currentIndex ? " on" : ""}`}
             type="button"
             onClick={() => loadIndex(trackIndex)}
@@ -142,10 +153,10 @@ export function Player() {
             <span>
               <b>{track.title}</b>
               <small>
-                {track.artist} · {fmt(track.duration)}
+                {track.artist}
               </small>
             </span>
-            <span className="p-queue-dur">{fmt(track.duration)}</span>
+            <span className="p-queue-dur">{track.duration ? fmt(track.duration) : ""}</span>
           </button>
         ))}
       </div>

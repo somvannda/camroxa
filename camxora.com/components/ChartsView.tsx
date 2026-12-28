@@ -3,14 +3,8 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { usePlayer } from "@/components/PlayerProvider";
+import { formatPlays, toPlayerTrack } from "@/lib/catalog-api";
 import { fetchChartTracks, type ChartTrack } from "@/lib/charts-api";
-
-function formatPlays(value?: number | null): string {
-  const count = Number(value ?? 0);
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (count >= 1_000) return `${Math.round(count / 1_000)}K`;
-  return count > 0 ? String(count) : "New";
-}
 
 function trackImage(track: ChartTrack): string {
   return track.cover_url || "/hero.png";
@@ -46,13 +40,7 @@ export function ChartsView() {
   }, []);
 
   const play = (track: ChartTrack) => {
-    playTrack({
-      title: track.title || "Untitled",
-      artist: track.artist_name || "Camxora",
-      cover: trackImage(track),
-      duration: 180,
-      elapsed: 0,
-    });
+    playTrack(toPlayerTrack(track));
   };
 
   const podium = tracks.slice(0, 3);

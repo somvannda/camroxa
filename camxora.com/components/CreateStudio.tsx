@@ -3221,15 +3221,6 @@ export function CreateStudio() {
               <a className="s-dl" href={clipDownloadUrl(song.id, clip.variant, "wav")} aria-label="Download WAV">
                 WAV
               </a>
-              <button
-                type="button"
-                className="s-dl"
-                onClick={() => {
-                  window.location.href = `/publish?clip=${encodeURIComponent(song.id)}&variant=${encodeURIComponent(clip.variant || "ok")}`;
-                }}
-              >
-                <Icon name="fa-arrow-up-from-bracket" /> Publish
-              </button>
             </>
           ) : null}
         </div>

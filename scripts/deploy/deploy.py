@@ -408,7 +408,11 @@ def last_source_bundle() -> SourceBundle | None:
 
 
 def build_source_bundle(
-    source_ref: str | None = None, *, mode: str | None = None
+    source_ref: str | None = None,
+    *,
+    mode: str | None = None,
+    roots: tuple[str, ...] = DEPLOY_DIRS,
+    files: tuple[str, ...] = DEPLOY_FILES,
 ) -> SourceBundle:
     """Package the deploy source and refuse to continue unless it self-verifies.
 
@@ -443,8 +447,8 @@ def build_source_bundle(
             REPO_ROOT,
             commit,
             archive,
-            roots=DEPLOY_DIRS,
-            files=DEPLOY_FILES,
+            roots=roots,
+            files=files,
             ref=wanted_ref,
         )
     else:
@@ -453,8 +457,8 @@ def build_source_bundle(
             REPO_ROOT,
             commit,
             archive,
-            roots=DEPLOY_DIRS,
-            files=DEPLOY_FILES,
+            roots=roots,
+            files=files,
             ref=wanted_ref,
         )
 
@@ -467,10 +471,10 @@ def build_source_bundle(
             + "\n  - ".join(problems[:10])
         )
 
-    files = int(manifest.get("file_count", 0))
+    file_count = int(manifest.get("file_count", 0))
     size_mb = archive.stat().st_size / (1024 * 1024)
     print(
-        f"Source archive ready ({size_mb:.1f} MB, {files} files, "
+        f"Source archive ready ({size_mb:.1f} MB, {file_count} files, "
         f"{resolved_mode} @ {commit[:8]})"
     )
 
@@ -480,7 +484,7 @@ def build_source_bundle(
         ref=wanted_ref,
         mode=resolved_mode,
         dirty=bool(manifest.get("dirty")),
-        files=files,
+        files=file_count,
         manifest=manifest,
     )
     _LAST_BUNDLE = bundle
