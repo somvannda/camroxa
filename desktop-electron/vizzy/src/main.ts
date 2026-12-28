@@ -5831,283 +5831,6 @@ function renderProjectsPanel(): void {
   signIn.addEventListener("click", openAccountDialog);
   root.append(signIn);
 
-  const creations = document.createElement("button");
-  creations.type = "button";
-  creations.className = "analyzer-user";
-  creations.textContent = "Creations (decompiled)";
-  creations.title = "Load a captured reference project";
-  creations.addEventListener("click", () => void openCreationsBrowser());
-  root.append(creations);
-
-  const templates = document.createElement("button");
-  templates.type = "button";
-  templates.className = "analyzer-user";
-  templates.textContent = "Templates";
-  templates.addEventListener("click", () => setLeftPanel("templates"));
-  root.append(templates);
-
-  const explore = document.createElement("button");
-  explore.type = "button";
-  explore.className = "analyzer-user";
-  explore.textContent = "Explore creations";
-  explore.addEventListener("click", () => openCommunity());
-  root.append(explore);
-}
-
-interface CreationEntry {
-  id?: string;
-  name?: string;
-  description?: string;
-  audio?: string;
-  file?: string;
-  thumbnail?: string;
-}
-
-/**
- * Creation browser: every decompiled project under `public/creations/` can be
- * loaded here. This is the in-app counterpart to `test:creation`.
- */
-async function openCreationsBrowser(): Promise<void> {
-  document.querySelector(".modal-backdrop")?.remove();
-  const backdrop = document.createElement("div");
-  backdrop.className = "modal-backdrop";
-  backdrop.addEventListener("pointerdown", (event) => {
-    if (event.target === backdrop) backdrop.remove();
-  });
-
-  const modal = document.createElement("div");
-  modal.className = "modal";
-  modal.setAttribute("role", "dialog");
-  modal.setAttribute("aria-label", "Creations");
-
-  const head = document.createElement("div");
-  head.className = "modal-head";
-  const title = document.createElement("strong");
-  title.textContent = "Creations";
-  const close = document.createElement("button");
-  close.type = "button";
-  close.className = "icon";
-  close.append(icon("close", 14));
-  close.title = "Close";
-  close.addEventListener("click", () => backdrop.remove());
-  head.append(title, close);
-
-  const body = document.createElement("div");
-  body.className = "modal-body";
-  const intro = document.createElement("p");
-  intro.className = "modal-note";
-  intro.textContent = "Decompiled reference projects. Loading replaces the current project and its audio.";
-  body.append(intro);
-
-  const list = document.createElement("div");
-  list.className = "creation-list";
-  body.append(list);
-
-  const status = document.createElement("div");
-  status.className = "empty";
-  status.textContent = "Loading catalogue…";
-  body.append(status);
-
-  modal.append(head, body);
-  backdrop.append(modal);
-  document.body.append(backdrop);
-
-  try {
-    const entries = await fetchCreationEntries();
-    status.remove();
-    intro.textContent = `Decompiled reference projects (${entries.length}). Loading replaces the current project and its audio.`;
-    list.before(createCreationFilter(entries.length));
-    appendCreationRows(list, entries, () => backdrop.remove());
-  } catch (error) {
-    status.textContent = `Could not load creations: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
-
-/** Filter box for the creations/template lists; matches name, audio and text. */
-function createCreationFilter(count: number): HTMLInputElement {
-  const filter = document.createElement("input");
-  filter.type = "search";
-  filter.className = "creation-filter";
-  filter.placeholder = `Filter ${count} templates…`;
-  filter.setAttribute("aria-label", "Filter templates");
-  filter.addEventListener("input", () => {
-    const query = filter.value.trim().toLowerCase();
-    const list = filter.nextElementSibling;
-    if (!list) return;
-    for (const item of list.querySelectorAll<HTMLElement>(".creation-item")) {
-      item.hidden = query.length > 0 && !(item.dataset.search ?? "").includes(query);
-    }
-  });
-  return filter;
-}
-
-async function fetchCreationEntries(): Promise<CreationEntry[]> {
-  const response = await fetch("/creations/manifest.json", { cache: "no-store" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const manifest = (await response.json()) as { creations?: CreationEntry[] };
-  return Array.isArray(manifest.creations) ? manifest.creations : [];
-}
-
-function appendCreationRows(
-  list: HTMLElement,
-  entries: readonly CreationEntry[],
-  closeParent?: () => void,
-): void {
-  if (entries.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = "No creations captured yet.";
-    list.append(empty);
-    return;
-  }
-  for (const entry of entries) {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "creation-row creation-card";
-    row.title = entry.description ?? "";
-    row.addEventListener("click", () => confirmCreationLoad(entry, closeParent));
-
-    let thumb: HTMLImageElement | HTMLDivElement;
-    if (entry.thumbnail) {
-      const image = document.createElement("img");
-      image.className = "creation-thumb";
-      image.src = entry.thumbnail;
-      image.alt = "";
-      image.loading = "lazy";
-      image.decoding = "async";
-      image.addEventListener("error", () => {
-        image.classList.add("is-missing");
-        image.alt = `${entry.name ?? "Template"} thumbnail unavailable`;
-      });
-      thumb = image;
-    } else {
-      const placeholder = document.createElement("div");
-      placeholder.className = "creation-thumb is-missing";
-      thumb = placeholder;
-    }
-
-    const name = document.createElement("span");
-    name.className = "creation-name";
-    name.textContent = entry.name ?? entry.id ?? "Creation";
-    const meta = document.createElement("span");
-    meta.className = "creation-meta";
-    meta.textContent = entry.audio ?? entry.description ?? "";
-    row.append(thumb, name, meta);
-
-    const item = document.createElement("div");
-    item.className = "creation-item";
-    item.dataset.search = [entry.name, entry.description, entry.audio, entry.id]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    item.append(row);
-    list.append(item);
-  }
-}
-
-/** Confirmation popup shown when a template tile is clicked. */
-function confirmCreationLoad(entry: CreationEntry, closeParent?: () => void): void {
-  closeParent?.();
-  document.querySelector(".modal-backdrop")?.remove();
-
-  const backdrop = document.createElement("div");
-  backdrop.className = "modal-backdrop";
-  backdrop.addEventListener("pointerdown", (event) => {
-    if (event.target === backdrop) backdrop.remove();
-  });
-
-  const modal = document.createElement("div");
-  modal.className = "modal";
-  modal.setAttribute("role", "dialog");
-  modal.setAttribute("aria-label", `Load ${entry.name ?? "template"}`);
-
-  const head = document.createElement("div");
-  head.className = "modal-head";
-  head.textContent = "Load template";
-  const body = document.createElement("div");
-  body.className = "modal-body";
-  const name = document.createElement("strong");
-  name.textContent = entry.name ?? entry.id ?? "Template";
-  const detail = document.createElement("p");
-  detail.className = "modal-note";
-  detail.textContent = [entry.audio, entry.description].filter(Boolean).join(" · ");
-  body.append(name, detail);
-
-  const foot = document.createElement("div");
-  foot.className = "modal-foot";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "mini";
-  cancel.textContent = "Cancel";
-  cancel.addEventListener("click", () => backdrop.remove());
-  const load = document.createElement("button");
-  load.type = "button";
-  load.className = "mini accent";
-  load.textContent = "Load template";
-  load.addEventListener("click", () => {
-    backdrop.remove();
-    void loadCreationEntry(entry);
-  });
-  foot.append(cancel, load);
-
-  modal.append(head, body, foot);
-  backdrop.append(modal);
-  document.body.append(backdrop);
-}
-
-/** Left-rail Templates panel: same catalogue as the modal, inline. */
-async function renderTemplatesPanel(): Promise<void> {
-  const root = treeRoot;
-  root.textContent = "";
-
-  const intro = document.createElement("p");
-  intro.className = "panel-note";
-  intro.textContent =
-    "Decompiled reference projects. Loading a template replaces the current project and its audio.";
-  root.append(intro);
-
-  const list = document.createElement("div");
-  list.className = "creation-list";
-  root.append(list);
-
-  const status = document.createElement("div");
-  status.className = "empty";
-  status.textContent = "Loading templates…";
-  root.append(status);
-
-  try {
-    const entries = await fetchCreationEntries();
-    status.remove();
-    intro.textContent = `Decompiled reference projects (${entries.length}). Loading a template replaces the current project and its audio.`;
-    root.insertBefore(createCreationFilter(entries.length), list);
-    appendCreationRows(list, entries);
-  } catch (error) {
-    status.textContent = `Could not load templates: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
-
-async function loadCreationEntry(
-  entry: { name?: string; file?: string },
-  backdrop?: HTMLElement,
-): Promise<void> {
-  if (!entry.file) return;
-  try {
-    setStatus(`Loading ${entry.name ?? entry.file}…`);
-    const response = await fetch(entry.file, { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const raw = (await response.json()) as {
-      values?: { Audio?: { src?: string } };
-    };
-    const report = await importProjectJson(raw);
-    backdrop?.remove();
-    // importProjectJson already fetched and installed the project's own track
-    // (keeping the imported clip spans). Re-loading it here fetched/decoded the
-    // file a second time and reset every item's span to the full track.
-    setLeftPanel("composition");
-    setStatus(`Loaded "${entry.name ?? report.name}": ${report.nodes} items, ${report.layers} layers.`);
-  } catch (error) {
-    setStatus(`Creation failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
 }
 
 let lyricLines: string[] = [];
@@ -6302,11 +6025,6 @@ function setLeftPanel(panel: string): void {
   if (panel === "projects") {
     if (title) title.textContent = "Projects";
     renderProjectsPanel();
-    return;
-  }
-  if (panel === "templates") {
-    if (title) title.textContent = "Templates";
-    void renderTemplatesPanel();
     return;
   }
   if (panel === "media") {
@@ -10465,8 +10183,6 @@ const MENU_ITEMS: Record<string, MenuEntry[]> = {
     },
   ],
   Project: [
-    { label: "Explore creations", action: openCommunity },
-    { separator: true },
     { label: "Rename project", action: renameProject },
     { label: "Publish to community", action: openCommunity },
     { label: "Update project thumbnail", action: updateProjectThumbnail },
@@ -10514,7 +10230,6 @@ const MENU_ITEMS: Record<string, MenuEntry[]> = {
  */
 const EXTRA_COMMANDS: MenuEntry[] = [
   { label: "Import project JSON", action: importProjectFile },
-  { label: "Templates", action: () => setLeftPanel("templates") },
   { label: "Lock layout", action: toggleLayoutLock },
   { label: "Toggle 3D mode", shortcut: "Ctrl+F", action: toggle3D },
   { label: "Hide keyframes", action: toggleKeyframes },
@@ -12071,7 +11786,6 @@ Object.assign(globalThis, {
   editorAudioImpactReady: () => impactScanPromise ?? Promise.resolve(),
   // Exercises the real import path, media fetching included.
   editorImportProject: importProjectJson,
-  editorOpenCreations: openCreationsBrowser,
   editorOpenExportDialog: openExportDialog,
   editorNewProject: (force = false) => newProject(force),
   // Direct export for the E2E harness, without driving the modal.

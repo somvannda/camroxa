@@ -23,8 +23,6 @@ import {
 export interface VizzyProtocolOptions {
   /** Absolute directory that contains `index.html`. */
   root: string;
-  /** Optional staged template library; `/creations/*` is served from here. */
-  libraryRoot?: string | null;
   /** Optional stable AI asset store; `/ai-assets/*` is served from here. */
   aiAssetsRoot?: string | null;
   /** Optional hook for diagnostics; never used for auth. */
@@ -76,7 +74,6 @@ export function createVizzyProtocolHandler(
   options: VizzyProtocolOptions,
 ): (request: Request) => Promise<Response> {
   const root = path.resolve(options.root);
-  const libraryRoot = options.libraryRoot ? path.resolve(options.libraryRoot) : null;
   const aiAssetsRoot = options.aiAssetsRoot
     ? path.resolve(options.aiAssetsRoot)
     : null;
@@ -103,7 +100,6 @@ export function createVizzyProtocolHandler(
 
       const lookup = resolveVizzyRequest(
         root,
-        libraryRoot,
         aiAssetsRoot,
         url.pathname,
       );

@@ -922,18 +922,6 @@ export class VizzyHost {
     return { name };
   }
 
-  /** Open the editor's own Creations browser (all 91 staged templates). */
-  async openCreationsBrowser(): Promise<boolean> {
-    const contents = this.view?.webContents;
-    if (!contents || contents.isDestroyed()) throw new Error("Open the Vizzy editor first.");
-    const opened: unknown = await contents.executeJavaScript(
-      "typeof window.editorOpenCreations === 'function' ? (window.editorOpenCreations(), true) : false",
-      true,
-    );
-    if (opened !== true) throw new Error("The editor does not expose its Creations browser.");
-    return true;
-  }
-
   /** Native Open dialog, defaulting to the managed projects directory. */
   async openFromDialog(): Promise<VizzyOpenResult | null> {
     if (!this.hasView()) throw new Error("Open the Vizzy editor first.");

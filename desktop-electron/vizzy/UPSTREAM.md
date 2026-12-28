@@ -31,6 +31,7 @@ Applied by the sync script, with anchors that fail loudly when Rea moves:
 | Native save | `src/main.ts` | `saveProjectLocally()` routes to the host when the bridge exists |
 | Native export hooks | `src/main.ts` | `runExport()` reports progress and honours the host's cancel flag |
 | Native export runner | `src/main.ts` | host `export-run` drives `runExport()` with a chunk-streaming save handle |
+| No project library | `src/main.ts`, `src/styles.css` | removes the captured project browser, its Templates panel and menu entries |
 | AI Studio source | `src/ai/**` | Camxora-owned registry, commands and AI panel; **preserved**, never overwritten |
 | AI Studio styles | `index.html` | links `/src/ai/ai.css` after the base stylesheet |
 | AI Studio layout | `index.html` + `src/ai/ai.css` | full-height left column and timeline spanning preview + inspector |

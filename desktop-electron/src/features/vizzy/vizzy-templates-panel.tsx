@@ -23,7 +23,7 @@ export interface VizzyTemplatesPanelProps {
   onPreview: (id: string) => void;
   onRender: (id: string) => void;
   onDelete: (id: string) => Promise<boolean>;
-  onLibrary: () => void;
+  onMarketplace: () => void;
 }
 
 /**
@@ -47,7 +47,7 @@ export function VizzyTemplatesPanel({
   onPreview,
   onRender,
   onDelete,
-  onLibrary,
+  onMarketplace,
 }: VizzyTemplatesPanelProps) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -107,11 +107,11 @@ export function VizzyTemplatesPanel({
         <Button
           variant="secondary"
           className="h-8 px-2"
-          onClick={onLibrary}
-          data-testid="vizzy-library-open"
+          onClick={onMarketplace}
+          data-testid="vizzy-marketplace-open"
         >
           <Icon name="fa-images" size={12} />
-          Library
+          Marketplace
         </Button>
       </div>
 

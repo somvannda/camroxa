@@ -15,8 +15,6 @@ publish:
 extraResources:
   - from: vizzy-dist
     to: vizzy-dist
-  - from: vizzy-library
-    to: vizzy-library
   - from: starter-templates
     to: starter-templates
 win:
