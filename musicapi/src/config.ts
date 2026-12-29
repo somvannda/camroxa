@@ -240,10 +240,10 @@ export const config = {
     /**
      * Use-it-or-lose-it window (see `resetsSoon` in `src/pool.ts`). Suno resets
      * a paid plan's monthly allowance on the renewal date, so any credits still
-     * on the account that morning are gone. Accounts renewing inside this many
-     * days are therefore selected ahead of richer accounts, draining the
-     * soon-to-be-wiped balance first. 0 disables the preference (the configured
-     * credit strategy alone decides, as before). A NaN from a typo collapses to
+     * on the account that morning are gone. Paid accounts are always
+     * drained earliest-renewal-first; inside this many days they also go ahead
+     * of free accounts on `prefer_free` models. 0 disables both preferences (the
+     * configured credit strategy alone decides). A NaN from a typo collapses to
      * the default.
      */
     renewalWindowDays: (() => {

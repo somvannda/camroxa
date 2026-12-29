@@ -160,7 +160,7 @@ export const INTEGRATION_GROUPS: GroupDef[] = [
         type: "string",
         env: "SUNO_CREDIT_STRATEGY",
         def: SUNO_CONCURRENCY_DEFAULTS.creditStrategy,
-        help: "off = least-loaded only (legacy). balanced = prefer the account with the most credits and reserve each in-flight job's spend against its balance, so concurrent jobs spread across the pool and the accounts drain together (default). max_first = always drain the single highest-credit account first. The renewal-window preference below applies on top of whichever strategy is set.",
+        help: "off = least-loaded only (legacy). balanced = prefer the account with the most credits and reserve each in-flight job's spend against its balance, so concurrent jobs spread across the pool and the accounts drain together (default). max_first = always drain the single highest-credit account first. Renewal date is compared first (see below), so this decides between accounts with the same or no renewal date.",
       },
       {
         key: "creditReserve",
@@ -176,7 +176,7 @@ export const INTEGRATION_GROUPS: GroupDef[] = [
         type: "number",
         env: "SUNO_RENEWAL_WINDOW_DAYS",
         def: SUNO_CONCURRENCY_DEFAULTS.renewalWindowDays,
-        help: "Suno replaces a paid plan's monthly allowance on the renewal date, so leftover credits are lost. Accounts renewing within this many days are picked before richer ones to spend that balance first. Higher-credit-first still applies inside the window. 0 disables it.",
+        help: "Suno replaces a paid plan's monthly allowance on the renewal date, so leftover credits are lost. Paid accounts are always used in renewal-date order, soonest first. Within this many days of renewal they are also used before free accounts. 0 turns off both rules and goes back to highest-credit-first.",
       },
     ],
   },

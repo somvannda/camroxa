@@ -80,8 +80,8 @@ export function daysUntilRenewal(
  * Whether an account's monthly allowance is about to reset, making the credits
  * still on it use-it-or-lose-it: Suno replaces the period's allowance on the
  * renewal date instead of carrying the leftover forward. Accounts in this window
- * are dispatched ahead of richer ones so the soonest-expiring balance is spent
- * first.
+ * are dispatched ahead of everything else, including free accounts under
+ * `prefer_free`. Outside it, `spendDeadline` still orders by renewal date.
  *
  * Only whole days ahead count (`1..withinDays`). A date at or past `now` has
  * already billed, so the balance is fresh for the new period and must not keep
@@ -194,37 +194,57 @@ export interface AccountStatus {
   monthlyUsage: number | null;
 }
 
+/** Spend-order key for accounts with no known upcoming renewal: always last. */
+const NO_SPEND_DEADLINE = Number.POSITIVE_INFINITY;
+
+/**
+ * When an account's credits must be spent by, as a sort key (lower = sooner).
+ *
+ * - Live plan: the renewal instant, when Suno replaces the leftover allowance.
+ * - Past due: 0, i.e. before every dated account outside the renewal window
+ *   (`expiringSoon` ranks higher in dispatch). Suno may drop the balance at any time while the payment is failing. On a retry (`isRetry`) it goes last
+ *   instead: these accounts tend to be captcha-gated, and three of them in a row
+ *   would use up a job's three attempts while a healthy account sat idle.
+ * - Free, paused, pause-scheduled, unknown, or already-billed date: no deadline.
+ *
+ * Pure and exported so it can be unit-tested without a live pool.
+ */
+export function spendDeadline(
+  health: Pick<AccountHealth, "renewsOn" | "pastDue" | "paused" | "pauseScheduled">,
+  opts: { now?: number; isRetry?: boolean } = {},
+): number {
+  if (health.pastDue) return opts.isRetry ? NO_SPEND_DEADLINE : 0;
+  if (health.paused || health.pauseScheduled || !health.renewsOn) return NO_SPEND_DEADLINE;
+  const at = Date.parse(health.renewsOn);
+  return Number.isFinite(at) && at > (opts.now ?? Date.now()) ? at : NO_SPEND_DEADLINE;
+}
+
 /**
  * Order eligible clients for dispatch. The ranking is, in order:
- *   1. accounts still below `maxPerAccount` (an over-cap account is a last
+ *   1. accounts whose balance is not already committed to in-flight jobs
+ *      (`depleted`), so a burst moves on instead of overdrawing a nearly-empty
+ *      account and failing with 402s;
+ *   2. accounts still below `maxPerAccount` (an over-cap account is a last
  *      resort, so a burst can never pile onto one account);
- *   2. accounts whose monthly allowance resets inside `renewalWindowDays` —
- *      their leftover credits are wiped at renewal, so spend them first
- *      (`resetsSoon`);
- *   3. `prefer_free` routing preference (free before paid when set);
- *   4. credit balance, highest first — skipped entirely for `off`;
- *   5. least in-flight.
+ *   3. accounts whose monthly allowance resets inside `renewalWindowDays`
+ *      (`resetsSoon`) — this is the only term that lets a paid account overtake
+ *      a free one under `prefer_free`;
+ *   4. `prefer_free` routing preference (free before paid when set);
+ *   5. earliest spend deadline (`spendDeadline`), at any distance: the account
+ *      renewing soonest is drained first and later renewals are kept for later;
+ *   6. credit balance, highest first — skipped entirely for `off`;
+ *   7. least in-flight.
  *
- * The expiring term ranks above both `prefer_free` and the balance term on
- * purpose: those credits cannot be saved, because Suno replaces the allowance
- * on the renewal date instead of carrying the remainder forward. Preserving a
- * cheaper account's balance is worth less than spending a paid balance that is
- * about to vanish. It is driven by its own window (`renewalWindowDays`), so it
- * still applies when the credit strategy is `off`.
- *
- * The final tiebreak is what spreads a burst across the pool instead of
- * hammering whichever account happens to be first — with a global cap of
- * `size × K`, no account ends up with more than `K` in flight. The credit term
- * sits *above* load so a burst draws down the funded accounts rather than merely
- * equalising job counts (equal counts would preserve an existing balance gap).
+ * The deadline ranks above the balance on purpose: Suno replaces the allowance
+ * on the renewal date instead of carrying the remainder forward, so preferring
+ * the richest account spends credits that would have survived while the
+ * soonest-expiring ones are lost. Concurrency still spreads through the
+ * per-account cap. Both renewal terms are independent of the credit strategy.
  *
  * `credits` must already be the *effective* balance (live credits minus the
  * credits reserved by in-flight jobs). The strategy does not change this sort —
  * `balanced` and `max_first` order identically here; what separates them is
- * `AccountPool.reserveCredits`, which only `balanced` applies. Reserving makes
- * concurrent picks see the richest account's balance fall as it is used, so
- * dispatch converges on a common level; `max_first` reserves nothing and keeps
- * drawing from the single highest-balance account until a fresh read.
+ * `AccountPool.reserveCredits`, which only `balanced` applies.
  *
  * Pure and exported so it can be unit-tested without a live pool.
  */
@@ -238,16 +258,24 @@ export function orderForDispatch<T extends { account: { id: string; type?: strin
     strategy?: CreditStrategy;
     /** True when the account's leftover credits expire at its next renewal. */
     expiringSoon?: (id: string) => boolean;
+    /** Sort key for when the balance must be spent by (see `spendDeadline`). */
+    deadline?: (id: string) => number;
+    /** True when in-flight jobs already account for the remaining balance. */
+    depleted?: (id: string) => boolean;
   } = {},
 ): T[] {
   const load = opts.load ?? (() => 0);
   const credits = opts.credits ?? (() => 0);
   const expiringSoon = opts.expiringSoon ?? (() => false);
+  const deadline = opts.deadline ?? (() => NO_SPEND_DEADLINE);
+  const depleted = opts.depleted ?? (() => false);
   const creditAware = (opts.strategy ?? "off") !== "off";
-  const rank = (c: T): [number, number, number, number, number] => [
+  const rank = (c: T): number[] => [
+    depleted(c.account.id) ? 1 : 0,
     opts.maxPerAccount != null && load(c.account.id) >= opts.maxPerAccount ? 1 : 0,
     expiringSoon(c.account.id) ? 0 : 1,
     opts.preferFree && c.account.type === "paid" ? 1 : 0,
+    deadline(c.account.id),
     creditAware ? -credits(c.account.id) : 0,
     load(c.account.id),
   ];
@@ -255,7 +283,8 @@ export function orderForDispatch<T extends { account: { id: string; type?: strin
     const ra = rank(a);
     const rb = rank(b);
     for (let i = 0; i < ra.length; i += 1) {
-      if (ra[i] !== rb[i]) return ra[i] - rb[i];
+      // Compared, not subtracted: two missing deadlines are both Infinity.
+      if (ra[i] !== rb[i]) return ra[i] < rb[i] ? -1 : 1;
     }
     return 0;
   });
@@ -687,7 +716,7 @@ export class AccountPool {
     candidates: SunoClient[],
     healths: Map<string, { health: AccountHealth } | { error: string }>,
     policy: RoutingPolicy,
-    opts: { load?: (id: string) => number; maxPerAccount?: number },
+    opts: { load?: (id: string) => number; maxPerAccount?: number; isRetry?: boolean },
   ): SunoClient[] {
     return orderForDispatch(candidates, {
       load: opts.load ?? (() => 0),
@@ -708,6 +737,19 @@ export class AccountPool {
         if (health.pastDue || health.paused || health.pauseScheduled) return false;
         return resetsSoon(health.renewsOn, { withinDays: config.suno.renewalWindowDays });
       },
+      // Earliest renewal first at any distance. A window of 0 is the operator's
+      // off switch for every renewal preference, restoring balance-first.
+      deadline: (id) => {
+        const probed = healths.get(id);
+        if (!(config.suno.renewalWindowDays > 0)) return NO_SPEND_DEADLINE;
+        if (!probed || !("health" in probed)) return NO_SPEND_DEADLINE;
+        return spendDeadline(probed.health, { isRetry: opts.isRetry });
+      },
+      depleted: (id) => {
+        const probed = healths.get(id);
+        if (!probed || !("health" in probed)) return false;
+        return belowCreditFloor(this.effectiveCredits(id, probed.health.credits));
+      },
     });
   }
 
@@ -720,7 +762,7 @@ export class AccountPool {
     candidates: SunoClient[],
     model: string | undefined,
     policy: RoutingPolicy,
-    opts: { load?: (id: string) => number; maxPerAccount?: number },
+    opts: { load?: (id: string) => number; maxPerAccount?: number; isRetry?: boolean },
   ): Promise<SunoClient> {
     // Retired keys are folded onto the current model first, so an old client's
     // request still matches the account catalog instead of falling through.
@@ -824,7 +866,10 @@ export class AccountPool {
         (policy !== "paid_only" || (c.account.type ?? "free") === "paid"),
     );
     const healths = await this.probeHealth(candidates);
-    const ordered = this.orderCandidates(candidates, healths, policy, opts);
+    const ordered = this.orderCandidates(candidates, healths, policy, {
+      ...opts,
+      isRetry: excludeIds.length > 0,
+    });
     for (const client of this.prioritizeCooling(ordered)) {
       const probed = healths.get(client.account.id);
       if (!probed || "error" in probed) continue;
@@ -867,6 +912,6 @@ export class AccountPool {
       }
       throw new Error("No Suno accounts available after excluding attempted ones.");
     }
-    return this.pickFrom(filtered, model, policy, opts);
+    return this.pickFrom(filtered, model, policy, { ...opts, isRetry: excludeIds.length > 0 });
   }
 }
