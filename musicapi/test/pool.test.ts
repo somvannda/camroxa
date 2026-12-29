@@ -14,9 +14,12 @@ const {
   parseRenewsOn,
   daysUntilRenewal,
   resetsSoon,
+  spendDeadline,
+  AccountPool,
   forecastRenewals,
   monthlyPlanPriceUsd,
 } = await import("../src/pool.js");
+const { config } = await import("../src/config.js");
 
 type Client = { account: { id: string; type?: string } };
 
@@ -277,7 +280,7 @@ test("an account resetting inside the window is picked before a richer one", () 
   assert.deepEqual(ids(ordered), ["a", "b", "c"]);
 });
 
-test("inside the renewal window the highest balance still goes first", () => {
+test("inside the renewal window equal deadlines fall back to the highest balance", () => {
   // Both a and b expire; higher-credit-first still decides between them.
   const credits: Record<string, number> = { a: 300, b: 900, c: 10 };
   const ordered = orderForDispatch(clients, {
@@ -311,4 +314,140 @@ test("an over-cap account stays last even when its credits expire soon", () => {
     strategy: "balanced",
   });
   assert.equal(ordered[ordered.length - 1]?.account.id, "b");
+});
+
+const DAY = 86_400_000;
+const inDays = (days: number): string => new Date(Date.now() + days * DAY).toISOString();
+
+test("spendDeadline orders by renewal date and handles plans that will not renew", () => {
+  const now = Date.parse("2026-12-29T00:00:00Z");
+  const live = { renewsOn: "2027-01-04T00:00:00Z", pastDue: false, paused: false, pauseScheduled: false };
+  assert.equal(spendDeadline(live, { now }), Date.parse("2027-01-04T00:00:00Z"));
+  assert.equal(spendDeadline({ ...live, pastDue: true }, { now }), 0);
+  assert.equal(spendDeadline({ ...live, pastDue: true }, { now, isRetry: true }), Infinity);
+  assert.equal(spendDeadline({ ...live, paused: true }, { now }), Infinity);
+  assert.equal(spendDeadline({ ...live, pauseScheduled: true }, { now }), Infinity);
+  assert.equal(spendDeadline({ ...live, renewsOn: null }, { now }), Infinity);
+  assert.equal(spendDeadline({ ...live, renewsOn: "garbage" }, { now }), Infinity);
+  // Already billed: the balance is a fresh allowance, not an expiring one.
+  assert.equal(spendDeadline({ ...live, renewsOn: "2026-12-28T00:00:00Z" }, { now }), Infinity);
+});
+
+type Acct = {
+  id: string;
+  credits: number;
+  days?: number;
+  type?: "paid" | "free";
+  pastDue?: boolean;
+  features?: string[];
+};
+
+/** Real AccountPool over fake clients, so the pick paths themselves are tested. */
+function fakePool(accounts: Acct[]): InstanceType<typeof AccountPool> {
+  const pool = new AccountPool();
+  const internals = pool as unknown as {
+    clients: unknown[];
+    health: Map<string, { info: unknown; updatedAt: number }>;
+  };
+  internals.clients = accounts.map((a) => ({ account: { id: a.id, type: a.type ?? "paid" } }));
+  for (const a of accounts) {
+    internals.health.set(a.id, {
+      updatedAt: Date.now(),
+      info: {
+        credits: a.credits,
+        renewsOn: a.days === undefined ? null : inDays(a.days),
+        pastDue: a.pastDue ?? false,
+        paused: false,
+        pauseScheduled: false,
+        models: [],
+        features: a.features ?? [],
+      },
+    });
+  }
+  return pool;
+}
+
+const pickId = async (p: Promise<{ account: { id: string } }>): Promise<string> =>
+  (await p).account.id;
+
+test("the earliest renewal is picked outside the window, despite a richer account", async () => {
+  // The live pool on 2026-12-29: the 19-day account was drained first.
+  const pool = fakePool([
+    { id: "later", credits: 4490, days: 19 },
+    { id: "sooner", credits: 2290, days: 6 },
+  ]);
+  assert.equal(await pickId(pool.pick("m", "paid_only")), "sooner");
+  assert.equal(await pickId(pool.pickExcept(["sooner"], "m", "paid_only")), "later");
+});
+
+test("inside the window the earliest renewal beats the higher balance", async () => {
+  const pool = fakePool([
+    { id: "in4", credits: 9000, days: 4 },
+    { id: "in1", credits: 300, days: 1 },
+  ]);
+  assert.equal(await pickId(pool.pick("m", "paid_only")), "in1");
+});
+
+test("past-due credits go first, but a retry goes to a healthy account", async () => {
+  const pool = fakePool([
+    { id: "due1", credits: 1000, days: 30, pastDue: true, features: ["studio"] },
+    { id: "due2", credits: 900, days: 9, pastDue: true, features: ["studio"] },
+    { id: "ok", credits: 2000, days: 6, features: ["studio"] },
+  ]);
+  assert.equal(await pickId(pool.pickExcept([], "m", "paid_only")), "due1");
+  assert.equal(await pickId(pool.pickExcept(["due1"], "m", "paid_only")), "ok");
+  assert.equal(await pickId(pool.pickFeatureExcept("studio", ["due1"], "m", "paid_only")), "ok");
+  // A certain loss inside the window still outranks a possible one.
+  const closing = fakePool([
+    { id: "due", credits: 1000, days: 30, pastDue: true },
+    { id: "in3", credits: 500, days: 3 },
+  ]);
+  assert.equal(await pickId(closing.pickExcept([], "m", "paid_only")), "in3");
+  // Still usable when nothing healthy is left.
+  assert.equal(await pickId(pool.pickExcept(["due1", "ok"], "m", "paid_only")), "due2");
+});
+
+test("prefer_free keeps free accounts first until a paid one is inside the window", async () => {
+  const free: Acct = { id: "free", credits: 50, type: "free" };
+  const outside = fakePool([{ id: "paid", credits: 2000, days: 19 }, free]);
+  assert.equal(await pickId(outside.pick("m", "prefer_free")), "free");
+  const inside = fakePool([{ id: "paid", credits: 2000, days: 2 }, free]);
+  assert.equal(await pickId(inside.pick("m", "prefer_free")), "paid");
+});
+
+test("a burst moves on once in-flight jobs have committed the last credits", async () => {
+  const pool = fakePool([
+    { id: "sooner", credits: 25, days: 6 },
+    { id: "later", credits: 4000, days: 19 },
+  ]);
+  const picks: string[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const id = await pickId(pool.pick("m", "paid_only"));
+    picks.push(id);
+    pool.reserveCredits(id, 10);
+  }
+  assert.deepEqual(picks, ["sooner", "sooner", "later", "later"]);
+});
+
+test("an over-cap account yields to the next renewal date", async () => {
+  const pool = fakePool([
+    { id: "sooner", credits: 2000, days: 6 },
+    { id: "later", credits: 100, days: 19 },
+  ]);
+  const load = (id: string): number => (id === "sooner" ? 8 : 0);
+  assert.equal(await pickId(pool.pick("m", "paid_only", { load, maxPerAccount: 8 })), "later");
+});
+
+test("a renewal window of 0 restores highest-balance-first", async () => {
+  const saved = config.suno.renewalWindowDays;
+  config.suno.renewalWindowDays = 0;
+  try {
+    const pool = fakePool([
+      { id: "later", credits: 4490, days: 19 },
+      { id: "sooner", credits: 2290, days: 6 },
+    ]);
+    assert.equal(await pickId(pool.pick("m", "paid_only")), "later");
+  } finally {
+    config.suno.renewalWindowDays = saved;
+  }
 });
