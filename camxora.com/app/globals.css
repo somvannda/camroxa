@@ -4493,7 +4493,10 @@ html{color-scheme:dark}
 .sp-add-inline{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border:0;border-radius:999px;background:#1c1c1e;color:#f7f4ef;font:inherit;font-size:13px;cursor:pointer}
 .sp-add-inline:hover{background:#242427}
 .sp-slot{flex:0 0 auto;width:448px;padding:12px;border:1px solid rgba(255,255,255,.06);border-radius:12px;background:#141416}
-.sp-slot.is-popped{position:fixed;right:24px;bottom:88px;z-index:90;width:460px;max-height:calc(100dvh - 160px);overflow:auto;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+/* Floating cards sit side by side from the right edge (532px = widest card + gap) and close
+   up when the row runs out of room, so every header's right-hand tools stay reachable. */
+.sp-slot.is-popped{--pop-step:max(0px,min(532px,(100vw - 568px) / var(--pop-gaps,1)));position:fixed;right:calc(24px + var(--pop-index,0) * var(--pop-step));bottom:88px;z-index:89;width:460px;max-height:calc(100dvh - 160px);overflow:auto;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+.sp-slot.is-popped.is-front{z-index:90}
 .sp-slot.is-popped.sp-slot-eq{width:520px}
 .sp-slot-popped{width:180px;opacity:.8}
 .sp-slot.is-bypassed{opacity:.55}

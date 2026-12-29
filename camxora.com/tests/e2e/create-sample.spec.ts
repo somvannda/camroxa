@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { signIn } from "./studio-fixture";
+import { mockCreateQuota, signIn } from "./studio-fixture";
 
 /**
  * Song row → Sample this song.
@@ -13,6 +13,7 @@ import { signIn } from "./studio-fixture";
 test("sampling a song attaches a reference to the next generation", async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page);
+  await mockCreateQuota(page, 500);
   await page.route("**/api/v3/web-music/generations/gen-123", (route) =>
     route.fulfill({
       status: 200,
