@@ -5,6 +5,7 @@ Handles chat completion requests with configurable per-model timeouts.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -42,8 +43,13 @@ def _chat_completions_url(base_url: str) -> str:
 
 
 async def _aggregate_streaming_chat_response(response: httpx.Response) -> dict[str, Any]:
-    """Collect SSE chat completion chunks into a non-streaming response shape."""
+    """Collect SSE chat completion chunks into a non-streaming response shape.
+
+    Raises ExternalServiceError when the stream ends without any text, so callers
+    move on to the next provider instead of treating the reply as an answer.
+    """
     content_parts: list[str] = []
+    stream_error = ""
     async for line in response.aiter_lines():
         if not line.startswith("data:"):
             continue
@@ -54,7 +60,14 @@ async def _aggregate_streaming_chat_response(response: httpx.Response) -> dict[s
             chunk = json.loads(data)
         except json.JSONDecodeError:
             continue
-        for choice in chunk.get("choices") or []:
+        # A failing SLAI bridge has sent bare `data: null` events; valid JSON is
+        # not necessarily a chunk.
+        if not isinstance(chunk, dict):
+            continue
+        if chunk.get("error"):
+            stream_error = str(chunk["error"])[:500]
+        choices = chunk.get("choices")
+        for choice in choices if isinstance(choices, list) else []:
             if not isinstance(choice, dict):
                 continue
             delta = choice.get("delta") or {}
@@ -63,6 +76,12 @@ async def _aggregate_streaming_chat_response(response: httpx.Response) -> dict[s
             piece = delta.get("content")
             if piece:
                 content_parts.append(str(piece))
+    if not content_parts:
+        raise ExternalServiceError(
+            "LLM stream ended without any text.",
+            is_retryable=True,
+            details={"provider": "llm", "reason": stream_error or "empty_stream"},
+        )
     return {
         "choices": [
             {
@@ -81,7 +100,7 @@ def _classify_error(exc: Exception, *, context: str = "") -> ExternalServiceErro
     Retryable: timeouts, rate limits (429), 5xx server errors.
     Permanent: 4xx client errors (except 429).
     """
-    if isinstance(exc, httpx.TimeoutException):
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
         return ExternalServiceError(
             f"LLM timeout: {context}",
             is_retryable=True,
@@ -142,7 +161,27 @@ class LlmClient:
             await self._client.aclose()
             self._client = None
 
-    async def chat_completion(
+    async def chat_completion(self, **kwargs: Any) -> dict[str, Any]:
+        """Send a chat completion request, bounded by a total time limit.
+
+        Takes the arguments of ``_send_chat_completion``. httpx only limits the
+        gap between bytes, so a stalled stream that keeps sending keep-alives
+        would otherwise hold a worker forever.
+
+        Raises:
+            ExternalServiceError: On timeout, HTTP error, or connection failure.
+        """
+        limit = float(kwargs.get("timeout_seconds") or self._default_timeout_seconds)
+        try:
+            async with asyncio.timeout(limit):
+                return await self._send_chat_completion(**kwargs)
+        except TimeoutError as exc:
+            model = kwargs.get("model", "default")
+            raise _classify_error(
+                exc, context=f"chat_completion({model}) exceeded {limit:.0f}s"
+            ) from exc
+
+    async def _send_chat_completion(
         self,
         *,
         messages: list[dict[str, Any]],
