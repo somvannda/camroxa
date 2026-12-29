@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from contextvars import ContextVar
 from typing import Any, Protocol
 
@@ -14,13 +15,22 @@ from platform_api.ai.registry import (
     resolve_text_request_timeout,
     text_model_extra_payload,
 )
-from platform_api.exceptions import ExternalServiceError, NoAvailableKeysError, ValidationError
+from platform_api.exceptions import (
+    ExternalServiceError,
+    NoAvailableKeysError,
+    PlatformAPIError,
+    ValidationError,
+)
 
 logger = logging.getLogger(__name__)
 
 _OPENAI_BASE_URL = "https://api.openai.com"
 
 ProviderChain = list[tuple[str, str]]
+
+# After a timeout, a provider is tried last for this long, so the rest of a batch
+# does not wait out the full time limit on every call while it is down.
+_TIMEOUT_COOLDOWN_SECONDS = 300.0
 
 # (provider, model) of the last successful text call in the current async task.
 # Text charges happen before generation, so callers settle against this after
@@ -76,6 +86,22 @@ class TextProviderGateway:
         self._slai_pool = slai_pool
         self._slai_base_url = slai_base_url.rstrip("/")
         self._default_llm_timeout_seconds = float(default_llm_timeout_seconds)
+        self._slow_until: dict[str, float] = {}
+
+    def _slow_providers_last(self, chain: ProviderChain) -> ProviderChain:
+        """Move providers that recently timed out to the end, keeping order otherwise."""
+        now = time.monotonic()
+        return sorted(chain, key=lambda item: self._slow_until.get(item[0], 0.0) > now)
+
+    def _after_failure(
+        self, provider: str, exc: PlatformAPIError, remaining: ProviderChain
+    ) -> ProviderChain:
+        """Reorder what is left to try, given why ``provider`` just failed."""
+        if (exc.details or {}).get("reason") != "timeout":
+            return remaining
+        # Its other models share the outage: give other providers a turn first.
+        self._slow_until[provider] = time.monotonic() + _TIMEOUT_COOLDOWN_SECONDS
+        return self._slow_providers_last(remaining)
 
     async def chat_completion(
         self,
@@ -161,6 +187,7 @@ class TextProviderGateway:
                 "Unsupported LLM provider.",
                 details={"provider": provider, "model": canonical_model},
             )
+        self._slow_until.pop(provider, None)
         _EXECUTED_TEXT.set((provider, canonical_model))
         return result
 
@@ -177,6 +204,8 @@ class TextProviderGateway:
     ) -> dict[str, Any]:
         """Try models/providers in order; advance on any provider failure.
 
+        A provider that times out is moved behind the others for a few minutes.
+
         Chain order is expected to already expand sibling models within a
         provider before switching providers (see ``resolve_text_chain``).
         Invalid-model 400s and other permanent errors still advance so a
@@ -188,8 +217,9 @@ class TextProviderGateway:
                 details={"reason": "empty_chain"},
             )
 
-        last_error: ExternalServiceError | None = None
-        for index, (provider, model) in enumerate(provider_chain):
+        remaining = self._slow_providers_last(provider_chain)
+        while remaining:
+            (provider, model), remaining = remaining[0], remaining[1:]
             try:
                 return await self.chat_completion(
                     provider=provider,
@@ -201,9 +231,9 @@ class TextProviderGateway:
                     prefer_json=prefer_json,
                     draft=draft,
                 )
-            except ExternalServiceError as exc:
-                last_error = exc
-                if index >= len(provider_chain) - 1:
+            except (ExternalServiceError, NoAvailableKeysError) as exc:
+                remaining = self._after_failure(provider, exc, remaining)
+                if not remaining:
                     raise
                 logger.warning(
                     "Text provider %s/%s failed (%s); trying next fallback model/provider.",
@@ -211,8 +241,6 @@ class TextProviderGateway:
                     model,
                     exc,
                 )
-        if last_error is not None:
-            raise last_error
         raise ExternalServiceError(
             "All text providers in the fallback chain failed.",
             is_retryable=False,
@@ -241,8 +269,9 @@ class TextProviderGateway:
         if not chain:
             chain = [(provider, model)]
 
-        last_error: ExternalServiceError | None = None
-        for index, (chain_provider, chain_model) in enumerate(chain):
+        remaining = self._slow_providers_last(chain)
+        while remaining:
+            (chain_provider, chain_model), remaining = remaining[0], remaining[1:]
             try:
                 response = await self.chat_completion(
                     provider=chain_provider,
@@ -254,9 +283,9 @@ class TextProviderGateway:
                     prefer_json=prefer_json,
                     draft=draft or max_tokens >= 2048,
                 )
-            except ExternalServiceError as exc:
-                last_error = exc
-                if index >= len(chain) - 1:
+            except (ExternalServiceError, NoAvailableKeysError) as exc:
+                remaining = self._after_failure(chain_provider, exc, remaining)
+                if not remaining:
                     raise
                 logger.warning(
                     "Text provider %s/%s failed (%s); trying next fallback.",
@@ -292,8 +321,7 @@ class TextProviderGateway:
                     else [],
                 },
             )
-            last_error = empty_error
-            if index >= len(chain) - 1:
+            if not remaining:
                 raise empty_error
             logger.warning(
                 "Text provider %s/%s returned empty content; trying next fallback.",
@@ -301,8 +329,6 @@ class TextProviderGateway:
                 chain_model,
             )
 
-        if last_error is not None:
-            raise last_error
         raise ExternalServiceError(
             "LLM returned an unexpected response shape.",
             is_retryable=True,
