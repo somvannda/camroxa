@@ -348,14 +348,24 @@ test("B1 dock chrome and catalogue", async () => {
       await openProject(page, P1);
       await openDock(page);
     };
-    await setMode("panels");
-    expect(await page.locator(".sp-slot-tools button[aria-label^='Pop out']").count()).toBe(0);
-    expect(await page.locator("article.sp-slot.is-popped").count()).toBe(0);
-    await setMode("windows");
-    const popped = await page.locator("article.sp-slot.is-popped").count();
-    const slots = await page.locator("article.sp-slot").count();
-    expect(popped).toBe(slots);
-    await setMode("toggle");
+    let popped = 0;
+    let slots = 0;
+    try {
+      await setMode("panels");
+      expect(await page.locator(".sp-slot-tools button[aria-label^='Pop out']").count()).toBe(0);
+      expect(await page.locator("article.sp-slot.is-popped").count()).toBe(0);
+      await setMode("windows");
+      popped = await page.locator("article.sp-slot.is-popped").count();
+      // Each floating card leaves a placeholder in the rail; that is not a second slot.
+      slots = await page.locator("article.sp-slot:not(.sp-slot-popped)").count();
+      expect(popped).toBe(slots);
+      // Floating cards must not cover each other's tools (trial click = actionability only).
+      const removes = page.locator("article.sp-slot.is-popped button[aria-label^='Remove ']");
+      for (let i = 0; i < popped; i += 1) await removes.nth(i).click({ trial: true, timeout: 5000 });
+    } finally {
+      // The mode persists, so a failure here must not leave every later check floating.
+      await setMode("toggle");
+    }
     await expect(page.locator("button[aria-label='Pop out Compressor']")).toBeVisible();
     return `toggle=per-slot button; panels=0 popped; windows=${popped}/${slots} popped`;
   });

@@ -2827,12 +2827,13 @@ export function CreateStudio() {
     // Wait for the quota before submitting: otherwise a click can reach the provider
     // before the balance is known and bypass the S61 pre-flight modal.
     quota === null ||
-    // Batch sizes stay client-blocked; a single song opens the top-up modal.
+    // Batch sizes stay client-blocked; a single song opens the top-up modal. The server
+    // reports `requires_upgrade` for the same shortfall, so it must not disable the
+    // button either, or the modal can never open.
     (needsCredits && batchCount > 1) ||
     batchRequiresUpgrade ||
     queueFull ||
-    cooldownSeconds > 0 ||
-    Boolean(quota?.requires_upgrade);
+    cooldownSeconds > 0;
 
   const remixChip = remixSource ? (
     <div className="s-remix-chip">

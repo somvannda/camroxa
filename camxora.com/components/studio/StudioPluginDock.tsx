@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type CSSProperties,
   Fragment,
   useEffect,
   useMemo,
@@ -682,6 +683,7 @@ export function StudioPluginDock({
   const [presetMenu, setPresetMenu] = useState<string | null>(null);
   const [savePresetFor, setSavePresetFor] = useState<string | null>(null);
   const [savePresetName, setSavePresetName] = useState("");
+  const [frontId, setFrontId] = useState<string | null>(null);
   const [sidechainMenu, setSidechainMenu] = useState<{ id: string; left: number; top: number } | null>(
     null
   );
@@ -766,6 +768,11 @@ export function StudioPluginDock({
 
   const isPopped = (entry: PluginChainEntry): boolean =>
     windowMode === "windows" ? true : windowMode === "panels" ? false : Boolean(entry.poppedOut);
+  // Floating cards share one fixed anchor, so each needs its place in the row; without it
+  // they stack exactly and only the last one can be reached.
+  const poppedIds = chain
+    .filter((entry) => (entry.custom || getPlugin(entry.pluginId)) && isPopped(entry))
+    .map((entry) => entry.entryId);
 
   return (
     <section className="sp-dock" aria-label={trackName ? `Plugins for ${trackName}` : "Plugin chain"}>
@@ -812,7 +819,19 @@ export function StudioPluginDock({
               <article
                 className={`sp-slot${entry.bypassed ? " is-bypassed" : ""}${
                   plugin.id === "eq" ? " sp-slot-eq" : ""
-                }${isPopped(entry) ? " is-popped" : ""}`}
+                }${isPopped(entry) ? " is-popped" : ""}${
+                  isPopped(entry) && frontId === entry.entryId ? " is-front" : ""
+                }`}
+                style={
+                  isPopped(entry)
+                    ? ({
+                        "--pop-index": poppedIds.indexOf(entry.entryId),
+                        "--pop-gaps": Math.max(1, poppedIds.length - 1),
+                      } as CSSProperties)
+                    : undefined
+                }
+                onPointerDownCapture={isPopped(entry) ? () => setFrontId(entry.entryId) : undefined}
+                onFocusCapture={isPopped(entry) ? () => setFrontId(entry.entryId) : undefined}
                 aria-label={`${plugin.name} slot ${index + 1}`}
               >
               <header className="sp-slot-head">

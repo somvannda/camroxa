@@ -48,6 +48,31 @@ const DEFAULT_CLIPS: FixtureClip[] = [
   { id: "fixture-clip", title: "Fixture clip", start: 0, duration: 4 },
 ];
 
+/**
+ * Serve a fixed Create balance. The seeded sandbox account has no credits, so a spec that
+ * needs a submit to reach `/generate` must fund the page itself.
+ */
+export async function mockCreateQuota(page: Page, creditsRemaining: number): Promise<void> {
+  const perSong = 10;
+  await page.route("**/api/v3/web-music/quota", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        limit: creditsRemaining,
+        used: 0,
+        remaining: creditsRemaining,
+        is_pro: false,
+        requires_upgrade: creditsRemaining < perSong,
+        credits_remaining: creditsRemaining,
+        credits_per_song: perSong,
+        queue_limit: 20,
+        queue_used: 0,
+      }),
+    })
+  );
+}
+
 /** Sign in through the API and leave the browser holding the auth cookies. */
 export async function signIn(page: Page): Promise<void> {
   await page.goto("/studio");

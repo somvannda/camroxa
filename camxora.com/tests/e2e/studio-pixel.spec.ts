@@ -441,8 +441,10 @@ test("clip context menu matches the captured popover", async ({ page }) => {
     };
   });
   // S26: 158 px card on #1c1c1e, 12 px radius, 38 px icon rows, 11 px hints. The menu
-  // is state-built, so the captured verbs plus ours widen it to 163 px.
-  expect(info.width).toBe(163);
+  // is state-built, so the captured verbs plus ours widen it to about 163 px. The longest
+  // label sets the width, so font rendering moves it a pixel between machines.
+  expect(info.width).toBeGreaterThanOrEqual(161);
+  expect(info.width).toBeLessThanOrEqual(165);
   expect(info.radius).toBe("12px");
   expect(info.background).toBe("rgb(19, 24, 38)");
   // Captured rows first, in capture order; our additive rows follow a separator.
