@@ -10,7 +10,9 @@ import { AutomationCard } from "../components/automation-card";
 import { ChannelPairCard } from "../components/channel-pair-card";
 import { MusicErrorBanner } from "../components/music-error-banner";
 import { MusicHistoryCard } from "../components/music-history-card";
+import { MusicSessionsCard, type SessionView } from "../components/music-sessions-card";
 import { MusicSettingsStrip } from "../components/music-settings-strip";
+import { planBatchSlots, simpleModeIgnoredMessage, submitBatchSlots } from "../music-batches";
 import { SongEditorCard } from "../components/song-editor-card";
 import {
   costByType,
@@ -29,15 +31,10 @@ import {
   effectPreview,
   flattenHistory,
   historySummary,
-  inclusiveDateList,
   inclusiveDaySpan,
   isTerminalBatchStatus,
-  planManualRunDirectories,
-  manualChannelFolder,
   sanitizeSelection,
-  simpleModeWasIgnored,
   toggleSelection,
-  uniqueRunLabel,
   validatePairs,
   type HistoryRow,
 } from "../music-format";
@@ -45,15 +42,22 @@ import {
   buildMusicSettings,
   DEFAULT_MUSIC_SETTINGS,
   imageSourceMode,
-  manualOutputBase,
   type MusicSettings,
 } from "../music-settings";
+import {
+  ACTIVE_MUSIC_PRESET_KEY,
+  buildPreset,
+  presetIsModified,
+  readMusicPresets,
+  resolvePreset,
+  type MusicPreset,
+} from "../music-presets";
+import { activeBatches, useMusicSessionStore } from "../music-session-store";
 import type {
-  BatchCreatePayload,
-  BatchCreateResponse,
   BatchStatusResponse,
   ClaimPoolResponse,
   ClaimedPoolItem,
+  ChannelProfile,
   ComposerState,
   DraftResponse,
   DraftSeeds,
@@ -62,7 +66,13 @@ import type {
   PolishResponse,
   PromptOption,
 } from "../music-types";
-import { fetchMusicHistory, MUSIC_LOAD_ERROR_COPY, useMusicWorkspace } from "../use-music-workspace";
+import { useMusicPresets } from "../use-music-presets";
+import {
+  fetchMusicHistory,
+  MUSIC_LOAD_ERROR_COPY,
+  useMusicSettingsCache,
+  useMusicWorkspace,
+} from "../use-music-workspace";
 import { useMusicSettingsAutosave } from "../use-settings-autosave";
 import { todayYmd } from "../music-format";
 
@@ -87,6 +97,11 @@ function pickPromptId(
   if (current && options.some((option) => option.id === current)) return current;
   if (preferred && options.some((option) => option.id === preferred)) return preferred;
   return options[0]?.id ?? "";
+}
+
+/** Pairing follows the selection order, which is the order the lists number. */
+function profilesInOrder(ids: string[], profiles: ChannelProfile[]): ChannelProfile[] {
+  return ids.flatMap((id) => profiles.find((profile) => profile.id === id) ?? []);
 }
 
 function statusTone(status: string): "neutral" | "success" | "warning" | "danger" {
@@ -157,7 +172,24 @@ export function MusicPage() {
   const [batchStatusTone, setBatchStatusTone] = useState<"neutral" | "success" | "warning" | "danger">("neutral");
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [sessionToRun, setSessionToRun] = useState<MusicPreset | null>(null);
+
   const saveStatus = useMusicSettingsAutosave(settings, settingsReady);
+  const cacheSettings = useMusicSettingsCache();
+  const sessionsReady = Boolean(data) && query.isFetchedAfterMount && !query.isError;
+  const { presets, activeId, saving: savingPresets, save: savePresets } = useMusicPresets(
+    data,
+    sessionsReady,
+  );
+  const sessionRuns = useMusicSessionStore((state) => state.runs);
+  const startSession = useMusicSessionStore((state) => state.start);
+
+  // Separate from the bootstrap below: a settings change must not put an older
+  // history list back.
+  const loadedHistory = data?.history;
+  useEffect(() => {
+    if (loadedHistory) setHistory(loadedHistory);
+  }, [loadedHistory]);
 
   useEffect(() => {
     if (!data) return;
@@ -165,7 +197,6 @@ export function MusicPage() {
       setSettings(buildMusicSettings(data.settings));
       setSettingsReady(true);
     }
-    setHistory(data.history);
     const mergeOptions = (current: PromptOption[], next: PromptOption[]) => {
       if (next.length === 0) return current;
       const merged = new Map(next.map((option) => [option.id, option]));
@@ -177,10 +208,18 @@ export function MusicPage() {
     setDescriptions((current) => mergeOptions(current, data.descriptions));
     setStructures((current) => mergeOptions(current, data.structures));
     if (!promptTouched.current) {
+      const activePreset = readMusicPresets(data.settings)?.find(
+        (preset) => preset.id === data.settings[ACTIVE_MUSIC_PRESET_KEY],
+      );
+      // The channels and song count of the selected session are restored from
+      // the settings, so its description has to come back with them.
+      const sessionDescription = activePreset
+        ? resolvePreset(activePreset, data.profiles, data.descriptions).description?.id
+        : undefined;
       setDescriptionId((current) =>
         pickPromptId(
           current,
-          String(data.settings.defaultDescriptionId ?? ""),
+          sessionDescription ?? String(data.settings.defaultDescriptionId ?? ""),
           data.descriptions,
         ),
       );
@@ -222,11 +261,11 @@ export function MusicPage() {
   // the next app launch opens the same Primary/Secondary channels.
 
   const primaryProfiles = useMemo(
-    () => (data?.profiles ?? []).filter((profile) => composer.primaryIds.includes(profile.id)),
+    () => profilesInOrder(composer.primaryIds, data?.profiles ?? []),
     [composer.primaryIds, data?.profiles],
   );
   const secondaryProfiles = useMemo(
-    () => (data?.profiles ?? []).filter((profile) => composer.secondaryIds.includes(profile.id)),
+    () => profilesInOrder(composer.secondaryIds, data?.profiles ?? []),
     [composer.secondaryIds, data?.profiles],
   );
 
@@ -249,8 +288,13 @@ export function MusicPage() {
     allProfiles.length === 0
       ? "No profiles available yet."
       : "Nothing left to pair. Add another channel profile in Settings.";
-  const breakdown = useMemo(
-    () =>
+  const planCost = useCallback(
+    (plan: {
+      primary: ChannelProfile[];
+      secondary: ChannelProfile[];
+      songCount: number;
+      simpleMode: boolean;
+    }) =>
       planCostBreakdown({
         lyricCost: costs.get("lyric"),
         musicCost: costs.get("music"),
@@ -260,9 +304,9 @@ export function MusicPage() {
         videoCost: costs.get("video"),
         mergeCost: costs.get("video_merge"),
         publishCost: costs.get("publish"),
-        primary: primaryProfiles,
-        secondary: secondaryProfiles,
-        songCount: settings.songCount,
+        primary: plan.primary,
+        secondary: plan.secondary,
+        songCount: plan.songCount,
         autoGenImage: settings.autoGenImage,
         autoGSuno: settings.autoGSuno,
         autoVideo: settings.autoVideoAfterSuno,
@@ -276,9 +320,19 @@ export function MusicPage() {
         imageLongThumbnail: settings.imageLongThumbnail,
         imageReelBackground: settings.imageReelBackground,
         imageReelThumbnail: settings.imageReelThumbnail,
+        simpleMode: plan.simpleMode,
+      }),
+    [costs, data?.settings, dayCount, settings],
+  );
+  const breakdown = useMemo(
+    () =>
+      planCost({
+        primary: primaryProfiles,
+        secondary: secondaryProfiles,
+        songCount: settings.songCount,
         simpleMode,
       }),
-    [costs, data?.settings, dayCount, primaryProfiles, secondaryProfiles, settings, simpleMode],
+    [planCost, primaryProfiles, secondaryProfiles, settings.songCount, simpleMode],
   );
 
   const descriptionName = descriptions.find((option) => option.id === descriptionId)?.name ?? "";
@@ -304,6 +358,16 @@ export function MusicPage() {
       setHistoryLoading(false);
     }
   }, [historyLimit]);
+
+  const settledSessionBatches = Object.values(sessionRuns).reduce(
+    (total, run) => total + run.batches.length - activeBatches(run).length,
+    0,
+  );
+  const seenSettled = useRef(settledSessionBatches);
+  useEffect(() => {
+    if (settledSessionBatches > seenSettled.current) void refreshHistory();
+    seenSettled.current = settledSessionBatches;
+  }, [refreshHistory, settledSessionBatches]);
 
   useEffect(() => {
     if (!batchId) return;
@@ -352,12 +416,14 @@ export function MusicPage() {
     setComposer((current) => ({ ...current, ...patch }));
   };
 
-  const persistSelection = (primaryIds: string[], secondaryIds: string[]) => {
-    void apiRequest({
-      method: "PATCH",
-      path: "/settings",
-      body: { primaryProfileIds: primaryIds, secondaryProfileIds: secondaryIds },
-    }).catch(() => {
+  const persistSelection = (
+    primaryIds: string[],
+    secondaryIds: string[],
+    extra: Record<string, unknown> = {},
+  ) => {
+    const patch = { primaryProfileIds: primaryIds, secondaryProfileIds: secondaryIds, ...extra };
+    cacheSettings(patch);
+    void apiRequest({ method: "PATCH", path: "/settings", body: patch }).catch(() => {
       // Autosave will retry the same keys; a transient failure must not block UI.
     });
   };
@@ -623,160 +689,33 @@ export function MusicPage() {
     }
   };
 
-  const batchSlots = async () => {
-    const days = inclusiveDateList(composer.fromDate, composer.toDate);
-    const manualMode = imageSourceMode(data?.settings) === "manual";
-    const baseDir = manualOutputBase(data?.settings);
-    const slots: Array<{
-      date: string;
-      okName: string;
-      altName: string;
-      payload: BatchCreatePayload;
-      okRunDir: string;
-      altRunDir: string;
-    }> = [];
-
-    // Manual mode names the run folder on this machine, so collisions have to be
-    // resolved here: list each channel folder once, then hand out _02/_03.
-    const channelFolderKey = (profile: { folder_name?: string | null; name?: string | null }) =>
-      String(profile.folder_name || profile.name || "").trim();
-    const existingByFolder = new Map<string, Set<string>>();
-    if (manualMode && baseDir) {
-      const folders = new Set(
-        [...primaryProfiles, ...secondaryProfiles].map(channelFolderKey).filter(Boolean),
-      );
-      for (const folder of folders) {
-        const listing = window.camxora.files.listDirs
-          ? await window.camxora.files.listDirs(manualChannelFolder(baseDir, folder))
-          : null;
-        const names = listing?.ok ? listing.data : [];
-        existingByFolder.set(folder, new Set(names.map((name) => name.toLowerCase())));
-      }
-    }
-
-    for (const date of days) {
-      primaryProfiles.forEach((okProfile, index) => {
-        const altProfile = secondaryProfiles[index];
-        if (!altProfile) return;
-        const okFolder = channelFolderKey(okProfile);
-        const altFolder = channelFolderKey(altProfile);
-        const taken = new Set([
-          ...(existingByFolder.get(okFolder) ?? []),
-          ...(existingByFolder.get(altFolder) ?? []),
-        ]);
-        const runLabel = manualMode && baseDir ? uniqueRunLabel(date, taken) : date;
-        if (manualMode && baseDir) {
-          // Two slots in one submission must not pick the same folder either.
-          existingByFolder.get(okFolder)?.add(runLabel.toLowerCase());
-          existingByFolder.get(altFolder)?.add(runLabel.toLowerCase());
-        }
-        const planned =
-          manualMode && baseDir
-            ? planManualRunDirectories({
-                baseDir,
-                okProfileFolder: okFolder,
-                altProfileFolder: altFolder,
-                runLabel,
-              })
-            : { okRunDir: "", altRunDir: "", runFolderName: "" };
-        slots.push({
-          date,
-          okName: okProfile.name,
-          altName: altProfile.name,
-          okRunDir: planned.okRunDir,
-          altRunDir: planned.altRunDir,
-          payload: {
-            ok_profile_id: okProfile.id,
-            alt_profile_id: altProfile.id,
-            description_id: descriptionId || null,
-            // Simple mode: Suno picks the section layout, and only the
-            // description + song count shape the request.
-            structure_id: simpleMode ? null : structureId || null,
-            mood_id: null,
-            structure_mode: simpleMode ? "suno" : "template",
-            use_original_custom_mode: simpleMode ? false : settings.useOriginalCustomMode,
-            shuffle_structure: simpleMode ? false : settings.shuffleStructure,
-            shuffle_mood: simpleMode ? false : settings.shuffleMood,
-            auto_gen_image: settings.autoGenImage,
-            auto_gsuno: settings.autoGSuno,
-            auto_video_after_suno: settings.autoVideoAfterSuno,
-            auto_merge_after_video: settings.autoMergeAfterVideo,
-            auto_merge_reel_after_video: settings.autoMergeReelAfterVideo,
-            auto_reel_after_video: settings.autoReelAfterVideo,
-            auto_upload_youtube: false,
-            song_count: settings.songCount,
-            language: simpleMode ? DEFAULT_MUSIC_SETTINGS.language : settings.language,
-            secondary_language: simpleMode ? null : settings.secondaryLanguage || null,
-            creativity_level: simpleMode
-              ? DEFAULT_MUSIC_SETTINGS.creativity
-              : settings.creativity,
-            pairing_mode: "match_key",
-            from_date: date,
-            to_date: date,
-            ok_run_dir: planned.okRunDir || null,
-            alt_run_dir: planned.altRunDir || null,
-          },
-        });
-      });
-    }
-    return { slots, days: days.length, pairs: primaryProfiles.length };
-  };
-
-  const ensureRunDirs = async (dirs: Array<string | null | undefined>) => {
-    for (const dir of dirs) {
-      if (!dir) continue;
-      const result = await window.camxora.files.ensureDir(dir);
-      if (!result.ok) {
-        toast(`Unable to create ${dir}. ${result.error.message}`, "warning");
-      }
-    }
-  };
-
   const runGenerate = async () => {
     setConfirmOpen(false);
     if (generating) return;
     setGenerating(true);
     setError("");
-    const { slots, days, pairs: pairCount } = await batchSlots();
-    const outcome = {
-      planned: slots.length,
-      dayCount: days,
-      pairCount,
-      created: [] as Array<{ date: string; okName: string; altName: string }>,
-      failed: [] as Array<{ date: string; okName: string; altName: string; message: string }>,
-      simpleIgnored: 0,
-    };
     let lastBatchId = "";
-
-    for (const slot of slots) {
-      try {
-        const response = await apiRequest<BatchCreateResponse>({
-          method: "POST",
-          path: "/batches",
-          body: slot.payload,
-        });
+    const slots = await planBatchSlots({
+      primary: primaryProfiles,
+      secondary: secondaryProfiles,
+      descriptionId,
+      structureId,
+      songCount: settings.songCount,
+      simpleMode,
+      settings,
+      accountSettings: data?.settings,
+      fromDate: composer.fromDate,
+      toDate: composer.toDate,
+    });
+    const outcome = await submitBatchSlots(slots, {
+      dayCount: dayCount ?? 0,
+      pairCount: primaryProfiles.length,
+      simpleMode,
+      onCreated: (_slot, response) => {
         lastBatchId = response.batch_id;
-        // The server echoes the persisted mode. A build without the Simple-mode
-        // backend drops the field (Pydantic ignores unknown request fields), so
-        // the batch silently runs the template pipeline. Say so instead of
-        // letting local titles, lyrics and moods appear unexplained.
-        if (simpleModeWasIgnored(simpleMode, response)) {
-          outcome.simpleIgnored += 1;
-        }
-        outcome.created.push({ date: slot.date, okName: slot.okName, altName: slot.altName });
-        await ensureRunDirs([
-          response.ok_run_dir || slot.okRunDir,
-          response.alt_run_dir || slot.altRunDir,
-        ]);
-      } catch (cause) {
-        outcome.failed.push({
-          date: slot.date,
-          okName: slot.okName,
-          altName: slot.altName,
-          message: errorMessage(cause),
-        });
-      }
-    }
+      },
+      onFolderError: (message) => toast(message, "warning"),
+    });
 
     const summary = createBatchesSummary(outcome);
     setBatchSummary(summary);
@@ -786,11 +725,7 @@ export function MusicPage() {
       setBatchStatusTone("neutral");
     }
     if (outcome.simpleIgnored > 0) {
-      setError(
-        `The server did not apply Simple mode for ${outcome.simpleIgnored === 1 ? "this batch" : `${outcome.simpleIgnored} batches`}: ` +
-          "it runs an older build, so titles, lyrics and moods will be generated locally. " +
-          "Update the API before generating again.",
-      );
+      setError(simpleModeIgnoredMessage(outcome.simpleIgnored));
     } else if (outcome.created.length === 0) {
       setError(summary);
     } else if (outcome.failed.length > 0) {
@@ -803,13 +738,123 @@ export function MusicPage() {
     void query.refetch();
   };
 
-  const requestGenerate = async () => {
-    const { days, pairs: pairCount } = await batchSlots();
-    if (days > 1 || pairCount > 2) {
+  const requestGenerate = () => {
+    if ((dayCount ?? 0) > 1 || primaryProfiles.length > 2) {
       setConfirmOpen(true);
       return;
     }
     void runGenerate();
+  };
+
+  /** What a session would run right now, with this page's dates and automation. */
+  const sessionPlan = (preset: MusicPreset) => {
+    const resolved = resolvePreset(preset, allProfiles, descriptions);
+    // Per session: one description can be a full recipe while another is not.
+    const simple = settings.simpleMode && !resolved.description?.needs_custom_mode;
+    return { resolved, simple, cost: planCost({ ...resolved, simpleMode: simple }) };
+  };
+
+  const sessions: SessionView[] = presets.map((preset) => {
+    const { resolved, cost } = sessionPlan(preset);
+    return {
+      preset,
+      missing: resolved.missing,
+      active: preset.id === activeId,
+      modified: presetIsModified(resolved, {
+        primaryIds: composer.primaryIds,
+        secondaryIds: composer.secondaryIds,
+        descriptionId,
+        songCount: settings.songCount,
+      }),
+      cost: cost?.total ?? null,
+      run: sessionRuns[preset.id],
+    };
+  });
+
+  const selectPreset = (preset: MusicPreset) => {
+    const { resolved } = sessionPlan(preset);
+    const primaryIds = resolved.primary.map((profile) => profile.id);
+    const secondaryIds = resolved.secondary.map((profile) => profile.id);
+    selectionTouched.current = true;
+    updateComposer({ primaryIds, secondaryIds });
+    updateSettings({
+      primaryProfileIds: primaryIds,
+      secondaryProfileIds: secondaryIds,
+      songCount: resolved.songCount,
+    });
+    if (resolved.description) chooseDescription(resolved.description.id);
+    persistSelection(primaryIds, secondaryIds, {
+      defaultSongCount: resolved.songCount,
+      [ACTIVE_MUSIC_PRESET_KEY]: preset.id,
+    });
+  };
+
+  const storePresets = async (next: MusicPreset[], message: string, nextActiveId?: string) => {
+    try {
+      await savePresets(next, nextActiveId);
+      toast(message, "success");
+      return true;
+    } catch (cause) {
+      toast(`Unable to save the sessions. ${errorMessage(cause)}`, "danger");
+      return false;
+    }
+  };
+
+  const presetFromPage = (id: string, name: string): MusicPreset | null => {
+    const description = descriptions.find((option) => option.id === descriptionId);
+    if (!description || !pairs.canPair) return null;
+    return buildPreset(id, name, {
+      primary: primaryProfiles,
+      secondary: secondaryProfiles,
+      description,
+      songCount: settings.songCount,
+    });
+  };
+
+  const createPreset = async (name: string) => {
+    const preset = presetFromPage(crypto.randomUUID(), name);
+    if (!preset) return false;
+    return storePresets([...presets, preset], `${preset.name} saved.`, preset.id);
+  };
+
+  const updatePreset = async (preset: MusicPreset) => {
+    const next = presetFromPage(preset.id, preset.name);
+    if (!next) return false;
+    return storePresets(
+      presets.map((item) => (item.id === preset.id ? next : item)),
+      `${preset.name} saved.`,
+    );
+  };
+
+  const renamePreset = (preset: MusicPreset, name: string) =>
+    storePresets(
+      presets.map((item) => (item.id === preset.id ? { ...item, name: name.trim() } : item)),
+      "Session renamed.",
+    );
+
+  const deletePreset = (preset: MusicPreset) =>
+    storePresets(
+      presets.filter((item) => item.id !== preset.id),
+      `${preset.name} deleted.`,
+      preset.id === activeId ? "" : undefined,
+    );
+
+  const runSession = (preset: MusicPreset) => {
+    setSessionToRun(null);
+    const { resolved, simple } = sessionPlan(preset);
+    if (resolved.missing.length > 0 || !resolved.description) return;
+    void startSession(preset.id, {
+      primary: resolved.primary,
+      secondary: resolved.secondary,
+      descriptionId: resolved.description.id,
+      structureId,
+      songCount: resolved.songCount,
+      simpleMode: simple,
+      settings,
+      accountSettings: data?.settings,
+      fromDate: composer.fromDate,
+      toDate: composer.toDate,
+    });
   };
 
   const lyricUnit = operationUnitCost(costs.get("lyric"));
@@ -899,6 +944,27 @@ export function MusicPage() {
       />
       <div className="space-y-4 p-6">
         {error ? <MusicErrorBanner message={error} onDismiss={() => setError("")} /> : null}
+
+        <MusicSessionsCard
+          sessions={sessions}
+          ready={sessionsReady}
+          saving={savingPresets}
+          locked={generating}
+          saveBlockedReason={
+            !pairs.canPair
+              ? "Pair the same number of Primary and Secondary channels first."
+              : descriptionId
+                ? ""
+                : "Choose a description first."
+          }
+          runBlockedReason={invalidRange ? "Choose a valid date range first." : ""}
+          onSelect={selectPreset}
+          onRun={setSessionToRun}
+          onCreate={createPreset}
+          onUpdate={updatePreset}
+          onRename={renamePreset}
+          onDelete={deletePreset}
+        />
 
         <MusicSettingsStrip
               settings={settings}
@@ -1042,6 +1108,54 @@ export function MusicPage() {
             </Button>
           </div>
         </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={sessionToRun !== null}
+        onOpenChange={(open) => (open ? undefined : setSessionToRun(null))}
+      >
+        {sessionToRun ? (
+          <DialogContent
+            title={`Run ${sessionToRun.name}?`}
+            description={`${dayCount ?? 0} planned ${dayCount === 1 ? "day" : "days"} × ${
+              sessionToRun.primary.length
+            } ${sessionToRun.primary.length === 1 ? "channel pair" : "channel pairs"} × ${
+              sessionToRun.songCount
+            } ${sessionToRun.songCount === 1 ? "song" : "songs"}.`}
+          >
+            <ul className="space-y-0.5 text-body text-text-primary">
+              {sessionToRun.primary.map((ref, index) => (
+                <li key={`${ref.id}-${ref.name}`}>
+                  {ref.name} ↔ {sessionToRun.secondary[index].name}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-body text-text-secondary">
+              Description: {sessionToRun.description.name}. Cost:{" "}
+              {formatCredits(sessionPlan(sessionToRun).cost?.total)} credits.
+            </p>
+            {sessions.some((item) => item.preset.id === sessionToRun.id && item.active && item.modified) ? (
+              <p className="mt-2 text-body text-warning">
+                The changes on this page are not saved in this session and will not be used.
+              </p>
+            ) : null}
+            {activeBatches(sessionRuns[sessionToRun.id]).length > 0 ? (
+              <p className="mt-2 text-body text-warning">
+                This session is still running. This starts it a second time.
+              </p>
+            ) : null}
+            <div className="mt-4 flex justify-end gap-2">
+              <Button onClick={() => setSessionToRun(null)}>Cancel</Button>
+              <Button
+                variant="primary"
+                onClick={() => runSession(sessionToRun)}
+                data-testid="session-run-confirm"
+              >
+                Run session
+              </Button>
+            </div>
+          </DialogContent>
+        ) : null}
       </Dialog>
     </div>
   );

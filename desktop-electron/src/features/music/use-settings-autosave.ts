@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { musicSettingsPatch, musicSettingsSnapshot, type MusicSettings } from "./music-settings";
 import type { SaveStatus } from "./music-types";
+import { useMusicSettingsCache } from "./use-music-workspace";
 
 export const SETTINGS_DEBOUNCE_MS = 400;
 export const SAVED_STATUS_MS = 1800;
@@ -17,6 +18,7 @@ export const SAVED_STATUS_MS = 1800;
 export function useMusicSettingsAutosave(settings: MusicSettings, enabled: boolean) {
   const persistedRef = useRef<string | null>(null);
   const [status, setStatus] = useState<SaveStatus>("idle");
+  const cacheSettings = useMusicSettingsCache();
   const idleTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -31,11 +33,9 @@ export function useMusicSettingsAutosave(settings: MusicSettings, enabled: boole
     setStatus("saving");
     const timer = window.setTimeout(async () => {
       try {
-        await apiRequest({
-          method: "PATCH",
-          path: "/settings",
-          body: musicSettingsPatch(settings),
-        });
+        const patch = musicSettingsPatch(settings);
+        await apiRequest({ method: "PATCH", path: "/settings", body: patch });
+        cacheSettings(patch);
         persistedRef.current = snapshot;
         setStatus("saved");
         if (idleTimer.current !== null) window.clearTimeout(idleTimer.current);
@@ -46,7 +46,7 @@ export function useMusicSettingsAutosave(settings: MusicSettings, enabled: boole
     }, SETTINGS_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [enabled, settings]);
+  }, [cacheSettings, enabled, settings]);
 
   useEffect(
     () => () => {

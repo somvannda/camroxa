@@ -9,7 +9,8 @@ import { _electron as electron } from "playwright";
  * Covers: bootstrap, the settings strip and autosave, cost parity labels,
  * draft with content-pool seeds, polish + undo, history row load and filters,
  * Generate fan-out with manual run directories, partial failure, empty and
- * load-error states, and token/email hygiene.
+ * load-error states, saved sessions running in parallel, and token/email
+ * hygiene.
  */
 
 const root = process.cwd();
@@ -1012,6 +1013,162 @@ async function pairingScenario() {
   }
 }
 
+async function sessionsScenario() {
+  // Listed out of pair order on purpose: pairs must follow the saved session.
+  const names = [
+    "Bassvolt",
+    "Bass Nova",
+    "Bass Reactor",
+    "Beattok Remixes",
+    "Bass Vortex",
+    "Bass Ignition",
+    "Thunder Bass",
+    "Bass Prime",
+    "Bass Gravity",
+    "BASS DRIVE",
+  ];
+  const profiles = names.map((name, index) => ({
+    ...PROFILES[0],
+    id: `ch-${index}`,
+    name,
+    folder_name: name.toLowerCase().replaceAll(" ", "-"),
+    run_prefix: null,
+  }));
+  const nameOf = (id) => profiles.find((profile) => profile.id === id)?.name;
+  let saved = { ...settings(), simpleMode: true };
+  const batches = [];
+  const statuses = new Map();
+  const routes = {
+    ...baseRoutes,
+    "GET /settings": (_request, response) => json(response, 200, saved),
+    "PATCH /settings": (_request, response, _url, body) => {
+      saved = { ...saved, ...body };
+      return json(response, 200, saved);
+    },
+    "GET /profiles": (_request, response) => json(response, 200, profiles),
+    "GET /prompts/descriptions/public": (_request, response) =>
+      json(response, 200, [
+        { id: "desc-1", name: "Bedroom pop" },
+        { id: "desc-gym", name: "EDM / Workout Gym" },
+        { id: "desc-c", name: "Bass Recipe C", needs_custom_mode: true },
+      ]),
+    "POST /batches": (_request, response, _url, body) => {
+      batches.push(body);
+      const id = `run-${batches.length}`;
+      statuses.set(id, "processing");
+      routes[`GET /batches/${id}`] = (_req, res) =>
+        json(res, 200, {
+          batch_id: id,
+          status: statuses.get(id),
+          total_songs: body.song_count,
+          drafts_completed: 0,
+          drafts_failed: 0,
+          suno_submitted: 0,
+          suno_completed: 0,
+          suno_failed: 0,
+          audio_downloaded: 0,
+          images_completed: 0,
+        });
+      return json(response, 200, {
+        batch_id: id,
+        status: "queued",
+        structure_mode: body.structure_mode,
+      });
+    },
+  };
+  const { server, port } = await startApi(routes);
+  const { app, page } = await openApp("sessions", port);
+  const one = page.getByTestId("session-starter-session-1");
+  const two = page.getByTestId("session-starter-session-2");
+  try {
+    await two.waitFor({ timeout: 10_000 });
+    const card = await page.getByTestId("music-sessions").innerText();
+    assert(!/bass ?volt|bass ?nova/i.test(card), "Excluded channels must not be in a session");
+    assert(saved.musicPresets?.length === 2, "The first sessions must be stored");
+
+    // Selecting fills the page and is saved.
+    await page.getByTestId("session-select-starter-session-2").click();
+    await two.getByText("Selected", { exact: true }).waitFor();
+    assert((await page.inputValue('[data-testid="music-count"]')) === "10", "Song count");
+    assert(
+      (await readText(page, "automation-description")).includes("EDM / Workout Gym"),
+      "Description",
+    );
+    assert((await two.getByText("Modified").count()) === 0, "A fresh selection is not modified");
+
+    // Another page and back: the whole session is still selected.
+    await page.getByRole("link", { name: "Dashboard" }).click();
+    await page.getByRole("heading", { name: "Weekly Usage" }).waitFor();
+    await page.getByRole("link", { name: "Music" }).click();
+    await two.getByText("Selected", { exact: true }).waitFor();
+    await page.waitForTimeout(500);
+    assert((await two.getByText("Modified").count()) === 0, "Returning must restore the session");
+    assert((await page.inputValue('[data-testid="music-count"]')) === "10", "Restored song count");
+
+    // Both sessions run at once, whichever one is selected.
+    for (const id of ["starter-session-1", "starter-session-2"]) {
+      await page.getByTestId(`session-run-${id}`).click();
+      await page.getByTestId("session-run-confirm").click();
+    }
+    await page.getByTestId("sessions-running").getByText("2 running").waitFor({ timeout: 10_000 });
+    await one.getByText(/processing · 0\/20 drafts/).waitFor({ timeout: 10_000 });
+    await two.getByText(/processing · 0\/10 drafts/).first().waitFor({ timeout: 10_000 });
+    const sent = batches
+      .map((body) =>
+        [
+          `${nameOf(body.ok_profile_id)}+${nameOf(body.alt_profile_id)}`,
+          body.description_id,
+          body.song_count,
+          body.structure_mode,
+        ].join("|"),
+      )
+      .sort();
+    assert(
+      JSON.stringify(sent) ===
+        JSON.stringify([
+          "BASS DRIVE+Bass Reactor|desc-c|20|template",
+          "Bass Gravity+Bass Ignition|desc-gym|10|suno",
+          "Bass Prime+Bass Vortex|desc-gym|10|suno",
+          "Thunder Bass+Beattok Remixes|desc-gym|10|suno",
+        ]),
+      `Session batches: ${JSON.stringify(sent)}`,
+    );
+    await capture(app, page, "music-sessions");
+
+    // Runs keep being followed while the page is closed.
+    await page.getByRole("link", { name: "Dashboard" }).click();
+    await page.getByRole("heading", { name: "Weekly Usage" }).waitFor();
+    for (const id of statuses.keys()) statuses.set(id, "completed");
+    await page.waitForTimeout(3500);
+    await page.getByRole("link", { name: "Music" }).click();
+    await one.getByText(/completed/).waitFor({ timeout: 5000 });
+    assert((await page.getByTestId("sessions-running").count()) === 0, "All sessions are done");
+
+    // Change, save, save as new, rename, delete.
+    await page.locator('[data-testid="music-count"]').fill("12");
+    await two.getByText("Modified").waitFor();
+    await page.getByTestId("session-update-starter-session-2").click();
+    await two.getByText(/12 songs per batch/).waitFor();
+    await page.getByTestId("session-save-new").click();
+    assert((await page.inputValue('[data-testid="session-name"]')) === "Session 3", "Next name");
+    await page.getByTestId("session-dialog-confirm").click();
+    await page.getByRole("heading", { name: "Session 3", exact: true }).waitFor();
+    const third = saved.musicPresets[2].id;
+    await page.getByTestId(`session-rename-${third}`).click();
+    await page.getByTestId("session-name").fill("Night run");
+    await page.getByTestId("session-dialog-confirm").click();
+    await page.getByRole("heading", { name: "Night run", exact: true }).waitFor();
+    await page.getByTestId(`session-delete-${third}`).click();
+    await page.getByTestId("session-dialog-confirm").click();
+    await page.getByTestId(`session-${third}`).waitFor({ state: "detached" });
+    assert(saved.musicPresets.length === 2, "Delete must be stored");
+    assert(saved.musicPresets[1].songCount === 12, "Saved changes must be stored");
+  } finally {
+    await app.close();
+    server.close();
+  }
+}
+
 fs.rmSync(runRoot, { recursive: true, force: true });
 
 await workspaceScenario();
@@ -1020,4 +1177,5 @@ await emptyScenario();
 await errorScenario();
 await failureScenario();
 await pairingScenario();
+await sessionsScenario();
 console.log(JSON.stringify({ music: "ok", artifacts, runRoot }));
