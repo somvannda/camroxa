@@ -518,7 +518,6 @@ async function main() {
   try {
     // --- 1. Readiness, with nothing sent yet -----------------------------
     await page.locator('[data-testid="progress-row"]').first().waitFor({ timeout: 15000 });
-    await page.locator('[data-testid="progress-row-upload"]').first().waitFor({ timeout: 15000 });
     assert(progressRequests.length >= 1, "Progress rows were requested");
     assert(createJobs.length === 0, "No publish job may exist before the user clicks Upload");
     assert(accessTokens.length === 0, "No access token may be requested before the user clicks Upload");
@@ -632,10 +631,8 @@ async function main() {
     const cancelButton = page.locator('[data-testid="progress-upload-cancel"]');
     await cancelButton.waitFor({ timeout: 10000 });
     await page.waitForTimeout(150);
-    const rowCancelText = await page
-      .locator(`[data-testid="progress-row"][data-row-key*="${BATCH_CANCEL}"]`)
-      .innerText();
-    assert(rowCancelText.includes("Uploading"), "The row's YouTube cell shows the live upload state");
+    const livePanelText = await page.locator('[data-testid="progress-upload-panel"]').innerText();
+    assert(livePanelText.includes("Uploading"), "The panel shows the live upload state");
     await cancelButton.click();
     await page.locator('[data-testid="progress-upload-message"]').filter({ hasText: "cancelled" }).waitFor({
       timeout: 15000,

@@ -104,6 +104,8 @@ const VOLATILE_RUNTIME_PROPS = new Set([
   "currentData",
   "cumulativeData",
   "cumMult",
+  // Playback clock of the spectrum smoothing, set on the first rendered frame.
+  "lastSyncTime",
   // Rea's particle node adds a null texture cache slot when a project loads.
   "particleTexture",
 ]);
@@ -221,7 +223,13 @@ try {
     fixture,
   );
   if (!opened.ok) fail(`vizzy:open-path failed: ${opened.error.message}`);
-  const fixtureJson = fs.readFileSync(fixture, "utf8");
+  // The fixture is a version 1 project; opening it converts its spectrum scale
+  // (vizzy-spectrum-scale.test.ts), so compare against what the editor holds.
+  const openedJson = await inView(`window.__vizzyTest.readProjectJson()`);
+  const nodeIds = (json) => JSON.parse(json).nodes.map((node) => node.id).join();
+  if (nodeIds(openedJson) !== nodeIds(fs.readFileSync(fixture, "utf8"))) {
+    fail("The opened project does not hold the fixture's layers");
+  }
   step("fixture opened");
 
   // Choose Export settings first, then save them with the template.
@@ -306,7 +314,11 @@ try {
   await dialog.waitFor({ state: "detached", timeout: 30_000 });
   step("template saved");
 
-  const templateDirs = fs.readdirSync(templatesDir).filter((name) => !name.startsWith("."));
+  // A first launch also seeds the bundled starters; only the saved one counts.
+  const starterIds = new Set(["neon-spectrum", "neon-reel"]);
+  const savedTemplateIds = () =>
+    fs.readdirSync(templatesDir).filter((name) => !name.startsWith(".") && !starterIds.has(name));
+  const templateDirs = savedTemplateIds();
   if (templateDirs.length !== 1) fail(`Expected one template, got ${JSON.stringify(templateDirs)}`);
   const templateId = templateDirs[0];
   const templateDir = path.join(templatesDir, templateId);
@@ -320,8 +332,10 @@ try {
     fail("thumbnail.png is not a PNG");
   }
   if (thumbnail.byteLength < 1_000) fail(`thumbnail.png is suspiciously small: ${thumbnail.byteLength}`);
-  if (semantic(templateJson) !== semantic(fixtureJson)) {
-    fail("template.json is not semantically the project that was previewed");
+  if (semantic(templateJson) !== semantic(openedJson)) {
+    fail(
+      `template.json is not semantically the opened project: ${firstDifference(openedJson, templateJson)}`,
+    );
   }
   if (pipeline.kind !== "long" || pipeline.output.width !== 1920 || pipeline.output.height !== 1080) {
     fail(`Unexpected pipeline output: ${JSON.stringify(pipeline.output)}`);
@@ -385,7 +399,7 @@ try {
   await window.getByTestId("vizzy-template-export-bitrate").fill("60");
   await window.getByTestId("vizzy-template-save").click();
   await overwriteDialog.waitFor({ state: "detached", timeout: 30_000 });
-  const afterOverwrite = fs.readdirSync(templatesDir).filter((name) => !name.startsWith("."));
+  const afterOverwrite = savedTemplateIds();
   if (afterOverwrite.length !== 1 || afterOverwrite[0] !== templateId) {
     fail(`Overwrite must keep one template with id ${templateId}: ${JSON.stringify(afterOverwrite)}`);
   }
