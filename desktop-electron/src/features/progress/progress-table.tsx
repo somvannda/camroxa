@@ -330,7 +330,7 @@ const ProgressRowView = memo(
           )}
         </TD>
         <TD className="py-2 font-mono text-caption text-text-secondary">
-          <span title={view.updatedTitle ?? undefined}>{view.updatedPrimary}</span>
+          <span className="whitespace-normal" title={view.updatedTitle ?? undefined}>{view.updatedPrimary}</span>
         </TD>
       </TR>
     );
