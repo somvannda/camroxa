@@ -515,6 +515,7 @@ describe("row presentation", () => {
     const now = Date.parse("2026-11-19T10:05:00Z");
     expect(relativeTime("2026-11-19T10:04:40Z", now)).toBe("<1m ago");
     expect(relativeTime("2026-11-19T09:40:00Z", now)).toBe("25m ago");
+    expect(relativeTime("2026-10-02T12:00:00Z", now)).toBe("Oct 2, 2026");
     expect(relativeTime(null, now)).toBe("Not reported");
   });
 

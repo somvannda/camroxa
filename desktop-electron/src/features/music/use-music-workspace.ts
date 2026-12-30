@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "../../lib/api";
 import type {
   ChannelProfile,
@@ -9,6 +10,8 @@ import type {
   PromptOption,
   SettingsRecord,
 } from "./music-types";
+
+export const MUSIC_WORKSPACE_KEY = ["music-workspace"];
 
 export const MUSIC_LOAD_ERROR_COPY =
   "Unable to load the music workspace from the current backend contracts.";
@@ -75,13 +78,31 @@ export async function fetchMusicWorkspace(): Promise<MusicWorkspaceData> {
 
 export function useMusicWorkspace() {
   return useQuery<MusicWorkspaceData>({
-    queryKey: ["music-workspace"],
+    queryKey: MUSIC_WORKSPACE_KEY,
     queryFn: fetchMusicWorkspace,
     retry: 0,
     staleTime: 0,
     refetchInterval: false,
     refetchOnWindowFocus: false,
   });
+}
+
+/**
+ * Mirrors a stored settings patch into the cached workspace.
+ *
+ * The page seeds itself from this cache when it is opened again, so without the
+ * mirror it would show the values from before the change.
+ */
+export function useMusicSettingsCache() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (patch: SettingsRecord) => {
+      queryClient.setQueryData<MusicWorkspaceData>(MUSIC_WORKSPACE_KEY, (current) =>
+        current ? { ...current, settings: { ...current.settings, ...patch } } : current,
+      );
+    },
+    [queryClient],
+  );
 }
 
 export async function fetchMusicHistory(limit: number): Promise<MusicHistoryResponse> {

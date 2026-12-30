@@ -302,3 +302,8 @@ body {
   background: var(--accent-soft);
   color: var(--text);
 }
+
+/* `display: flex` on the controls outranks the browser's own [hidden] rule. */
+.layer-controls[hidden] {
+  display: none;
+}

@@ -1631,6 +1631,49 @@ function sync(sourceRoot) {
     "main.ts spectrum scale automation lookup",
   );
 
+  // The header had no click handler, so the group could not be closed.
+  replaceOnce(
+    path.join(target, "src", "ui", "inspector.ts"),
+    [
+      "    if (!this.open.has(\"layers\")) this.open.add(\"layers\");",
+      "",
+      "    const headRow = document.createElement(\"div\");",
+      "    headRow.className = \"group-head-row\";",
+      "",
+      "    const head = document.createElement(\"button\");",
+      "    head.className = \"group-head\";",
+      "    const twist = document.createElement(\"span\");",
+      "    twist.className = \"twist\";",
+      "    twist.append(icon(\"expand_more\", 14));",
+      "    head.append(twist, document.createTextNode(GROUP_LABELS.layers));",
+      "",
+    ].join("\n"),
+    [
+      "    // Open by default, so the set remembers a closed group instead.",
+      "    const closedKey = \"layers:closed\";",
+      "    const isClosed = () => this.open.has(closedKey);",
+      "    section.classList.toggle(\"collapsed\", isClosed());",
+      "",
+      "    const headRow = document.createElement(\"div\");",
+      "    headRow.className = \"group-head-row\";",
+      "",
+      "    const head = document.createElement(\"button\");",
+      "    head.className = \"group-head\";",
+      "    const twist = document.createElement(\"span\");",
+      "    twist.className = \"twist\";",
+      "    twist.append(icon(isClosed() ? \"chevron_right\" : \"expand_more\", 14));",
+      "    head.append(twist, document.createTextNode(GROUP_LABELS.layers));",
+      "    head.addEventListener(\"click\", () => {",
+      "      if (isClosed()) this.open.delete(closedKey);",
+      "      else this.open.add(closedKey);",
+      "      section.classList.toggle(\"collapsed\", isClosed());",
+      "      twist.replaceChildren(icon(isClosed() ? \"chevron_right\" : \"expand_more\", 14));",
+      "    });",
+      "",
+    ].join("\n"),
+    "inspector spectrum layers collapse",
+  );
+
   const themePatch = path.join(target, "patches", "theme.css");
   if (fs.existsSync(themePatch)) {
     fs.appendFileSync(

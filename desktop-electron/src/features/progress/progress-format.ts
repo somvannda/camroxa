@@ -584,7 +584,12 @@ export function relativeTime(value: string | null | undefined, now = Date.now())
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   if (days < 14) return `${days}d ago`;
-  return formatAbsoluteTime(value) ?? "Not reported";
+  // Date only: the full time does not fit the table and is in the tooltip.
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(parsed);
 }
 
 export function updatedCellText(row: ProgressRow, now = Date.now()): CellText {
