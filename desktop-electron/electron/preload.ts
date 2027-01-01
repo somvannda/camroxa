@@ -177,7 +177,6 @@ const bridge = {
     templateOptions: () => invoke("vizzy:template-options"),
     saveTemplate: (input: unknown) => invoke("vizzy:save-template", input),
     previewTemplate: (id: string) => invoke("vizzy:preview-template", { id }),
-    openLibrary: () => invoke("vizzy:open-library"),
     renderTemplate: (request: unknown) => invoke("vizzy:render-template", request),
     onState: (callback: (state: unknown) => void) => {
       const listener = (_event: unknown, state: unknown) => callback(state);

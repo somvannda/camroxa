@@ -44,7 +44,7 @@ export function VizzyPage() {
   const templates = useVizzyTemplates(panel === "templates");
   const { refresh: refreshRenders, reveal: revealRender, play: playRender, remove: removeRender } =
     renders;
-  const { refresh: refreshTemplates, preview: previewTemplateOpen, openLibrary } = templates;
+  const { refresh: refreshTemplates, preview: previewTemplateOpen } = templates;
 
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -234,11 +234,6 @@ export function VizzyPage() {
     },
     [previewTemplateOpen],
   );
-
-  const openTemplateLibrary = useCallback(async () => {
-    const opened = await openLibrary();
-    if (opened) toast("Creations browser opened in the editor.", "info");
-  }, [openLibrary]);
 
   const renderTemplate = useCallback(
     async (id: string) => {
@@ -513,7 +508,6 @@ export function VizzyPage() {
                 onPreview={(id) => void previewTemplate(id)}
                 onRender={(id) => void renderTemplate(id)}
                 onDelete={deleteTemplate}
-                onLibrary={() => void openTemplateLibrary()}
               />
             ) : (
               <VizzyRendersPanel

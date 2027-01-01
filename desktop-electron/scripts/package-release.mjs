@@ -112,7 +112,6 @@ esbuild("electron/preload.ts", "dist-electron/preload.cjs", define);
 esbuild("electron/vizzy-preload.ts", "dist-electron/vizzy-preload.cjs", define);
 
 run("npm", ["run", "vizzy:build"]);
-run("npm", ["run", "vizzy:library:check"]);
 
 run("npx", [
   "electron-builder",

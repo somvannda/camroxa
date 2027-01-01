@@ -217,7 +217,6 @@ export interface CamxoraBridge {
     templateOptions(): Promise<IpcResult<VizzyTemplateDraftInfo>>;
     saveTemplate(input: VizzySaveTemplateInput): Promise<IpcResult<VideoTemplateInfo>>;
     previewTemplate(id: string): Promise<IpcResult<VizzyOpenResult>>;
-    openLibrary(): Promise<IpcResult<{ opened: boolean }>>;
     renderTemplate(request: VizzyRenderTemplateRequest): Promise<IpcResult<VizzyExportOutcome>>;
     onState(callback: (state: VizzyState) => void): () => void;
     onExportProgress(callback: (progress: VizzyExportProgress) => void): () => void;

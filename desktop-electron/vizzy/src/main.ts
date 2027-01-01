@@ -5831,21 +5831,6 @@ function renderProjectsPanel(): void {
   signIn.addEventListener("click", openAccountDialog);
   root.append(signIn);
 
-  const creations = document.createElement("button");
-  creations.type = "button";
-  creations.className = "analyzer-user";
-  creations.textContent = "Creations (decompiled)";
-  creations.title = "Load a captured reference project";
-  creations.addEventListener("click", () => void openCreationsBrowser());
-  root.append(creations);
-
-  const templates = document.createElement("button");
-  templates.type = "button";
-  templates.className = "analyzer-user";
-  templates.textContent = "Templates";
-  templates.addEventListener("click", () => setLeftPanel("templates"));
-  root.append(templates);
-
   const explore = document.createElement("button");
   explore.type = "button";
   explore.className = "analyzer-user";
@@ -10514,7 +10499,6 @@ const MENU_ITEMS: Record<string, MenuEntry[]> = {
  */
 const EXTRA_COMMANDS: MenuEntry[] = [
   { label: "Import project JSON", action: importProjectFile },
-  { label: "Templates", action: () => setLeftPanel("templates") },
   { label: "Lock layout", action: toggleLayoutLock },
   { label: "Toggle 3D mode", shortcut: "Ctrl+F", action: toggle3D },
   { label: "Hide keyframes", action: toggleKeyframes },

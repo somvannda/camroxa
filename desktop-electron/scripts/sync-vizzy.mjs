@@ -1674,6 +1674,40 @@ function sync(sourceRoot) {
     "inspector spectrum layers collapse",
   );
 
+  // The captured reference projects are not shipped, so nothing may offer them.
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "  const creations = document.createElement(\"button\");",
+      "  creations.type = \"button\";",
+      "  creations.className = \"analyzer-user\";",
+      "  creations.textContent = \"Creations (decompiled)\";",
+      "  creations.title = \"Load a captured reference project\";",
+      "  creations.addEventListener(\"click\", () => void openCreationsBrowser());",
+      "  root.append(creations);",
+      "",
+      "  const templates = document.createElement(\"button\");",
+      "  templates.type = \"button\";",
+      "  templates.className = \"analyzer-user\";",
+      "  templates.textContent = \"Templates\";",
+      "  templates.addEventListener(\"click\", () => setLeftPanel(\"templates\"));",
+      "  root.append(templates);",
+      "",
+      "",
+    ].join("\n"),
+    "",
+    "main.ts projects panel reference project buttons",
+  );
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "  { label: \"Templates\", action: () => setLeftPanel(\"templates\") },",
+      "",
+    ].join("\n"),
+    "",
+    "main.ts command palette templates entry",
+  );
+
   const themePatch = path.join(target, "patches", "theme.css");
   if (fs.existsSync(themePatch)) {
     fs.appendFileSync(
