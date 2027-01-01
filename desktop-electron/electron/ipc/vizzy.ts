@@ -638,15 +638,6 @@ export function registerVizzyIpc(host: VizzyHost): void {
     }
   });
 
-  ipcMain.handle("vizzy:open-library", async (event) => {
-    if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
-    try {
-      return ok({ opened: await host.openCreationsBrowser() });
-    } catch (error) {
-      return fail("VIZZY_LIBRARY_FAILED", messageOf(error));
-    }
-  });
-
   ipcMain.handle("vizzy:render-template", async (event, payload: unknown) => {
     if (!shellOnly(event.sender)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     let request: z.infer<typeof renderTemplateSchema>;

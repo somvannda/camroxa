@@ -1,5 +1,7 @@
 # Vizzy Template Library — All 91 Templates
 
+> **Removed in 2.8.0 (2027-01-01).** The library is no longer staged, shipped or opened by the app.
+
 > **Document ID:** CAMXORA-ED-VZ-LIB
 > **Status:** Planning / port required
 > **Source:** `G:\Developments\Rea\editor\public\creations\templates` (91 ported projects, local `/creations/assets` paths)

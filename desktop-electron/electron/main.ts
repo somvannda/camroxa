@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, protocol, session, shell } from "electron";
 import { registerIpc } from "./ipc";
@@ -6,7 +5,6 @@ import { stopDownloadCoordinator } from "./ipc/downloads";
 import { logger } from "./services/logger";
 import { handleMediaRequest } from "./services/media";
 import { ensureAppDirs, getAppPaths } from "./services/paths";
-import { resolveLibraryRoot } from "./services/vizzy-library";
 import { closeStore, initStore } from "./services/store";
 import { seedStarterTemplates } from "./services/starter-templates";
 import { UpdateManager } from "./services/update-manager";
@@ -43,16 +41,6 @@ function vizzyBundleRoot(): string {
   return app.isPackaged
     ? path.join(process.resourcesPath, "vizzy-dist")
     : path.join(__dirname, "..", "vizzy-dist");
-}
-
-/**
- * `vizzy-library/` from the staged pack. `resolveLibraryRoot()` honours
- * `CAMXORA_VIZZY_LIBRARY_DIR`, then packaged resources, then the app directory,
- * so the same code path serves dev, E2E and the installer.
- */
-function vizzyLibraryRoot(): string | null {
-  const root = resolveLibraryRoot();
-  return fs.existsSync(path.join(root, "manifest.json")) ? root : null;
 }
 
 app.setName(APP_NAME);
@@ -144,11 +132,9 @@ app.whenReady().then(() => {
   protocol.handle("camxora-media", handleMediaRequest);
 
   const vizzyRoot = vizzyBundleRoot();
-  const vizzyLibrary = vizzyLibraryRoot();
   try {
     installVizzyProtocol({
       root: vizzyRoot,
-      libraryRoot: vizzyLibrary,
       aiAssetsRoot: getAppPaths().aiAssets,
       onError: (error) => logger.error("vizzy protocol", { error: String(error) }),
     });
@@ -163,7 +149,6 @@ app.whenReady().then(() => {
     renderSession.protocol.handle("camxora-media", handleMediaRequest);
     installVizzyProtocolForSession(renderSession, {
       root: vizzyRoot,
-      libraryRoot: vizzyLibrary,
       aiAssetsRoot: getAppPaths().aiAssets,
       onError: (error) => logger.error("vizzy render protocol", { error: String(error) }),
     });

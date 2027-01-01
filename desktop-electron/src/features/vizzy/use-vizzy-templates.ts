@@ -8,7 +8,6 @@ export interface VizzyTemplatesHandle {
   refresh: () => Promise<void>;
   remove: (id: string) => Promise<boolean>;
   preview: (id: string) => Promise<VizzyOpenResult | null>;
-  openLibrary: () => Promise<boolean>;
 }
 
 /**
@@ -79,14 +78,5 @@ export function useVizzyTemplates(open: boolean): VizzyTemplatesHandle {
     return response.data;
   }, []);
 
-  const openLibrary = useCallback(async () => {
-    const response = await window.camxora.vizzy.openLibrary();
-    if (!response.ok) {
-      setError(response.error.message);
-      return false;
-    }
-    return response.data.opened;
-  }, []);
-
-  return { items, loading, error, refresh, remove, preview, openLibrary };
+  return { items, loading, error, refresh, remove, preview };
 }
