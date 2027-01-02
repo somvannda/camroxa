@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useToastStore } from "../../src/components/toast-store";
 
 function reset(): void {
@@ -35,6 +35,24 @@ describe("toast store", () => {
     useToastStore.getState().clearHistory();
     expect(useToastStore.getState().history).toHaveLength(0);
     expect(useToastStore.getState().unread).toBe(0);
+  });
+
+  it("gives a replaced message its own full time and history entry", () => {
+    vi.useFakeTimers();
+    try {
+      const push = useToastStore.getState().push;
+      push("Working…", "info", 0, { key: "job" });
+      push("Almost…", "info", 1_000, { key: "job" });
+      vi.advanceTimersByTime(900);
+      push("Done.", "success", 1_000, { key: "job" });
+      vi.advanceTimersByTime(900);
+      expect(useToastStore.getState().items.map((item) => item.message)).toEqual(["Done."]);
+      vi.advanceTimersByTime(200);
+      expect(useToastStore.getState().items).toHaveLength(0);
+      expect(useToastStore.getState().history.map((item) => item.message)).toEqual(["Done."]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("caps the history so a long session stays bounded", () => {

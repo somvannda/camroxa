@@ -28,7 +28,7 @@ import type { ImageJobsRetryResponse, ImageJobsSyncManualResponse, ProgressRow }
 import { useDownloadQueue } from "../use-download-queue";
 import { useManualInspections } from "../use-manual-inspections";
 import { useProgressFeed } from "../use-progress-feed";
-import { useVideoPipeline } from "../use-video-pipeline";
+import { useVideoPipeline, type ForceRequest } from "../use-video-pipeline";
 import { useYoutubeUpload } from "../use-youtube-upload";
 import { YoutubeUploadDialog } from "../youtube-upload-dialog";
 import { YoutubeUploadPanel } from "../youtube-upload-panel";
@@ -58,6 +58,7 @@ export function ProgressPage() {
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProgressRow | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [forceTarget, setForceTarget] = useState<ForceRequest | null>(null);
   const [syncingBatch, setSyncingBatch] = useState<string | null>(null);
 
   const pipeline = useVideoPipeline();
@@ -250,6 +251,13 @@ export function ProgressPage() {
         if (!picked.ok || picked.data.length === 0) return;
         runDir = picked.data[0];
       }
+      // Copying can take a while; the result replaces this message.
+      toast(
+        mode === "change" ? "Moving this run to the new folder…" : "Checking this run's MP3s…",
+        "info",
+        0,
+        { key: "progress-action" },
+      );
       try {
         const result = await window.camxora.downloads.recoverRow({
           batchId,
@@ -268,7 +276,14 @@ export function ProgressPage() {
           tone: result.data.failed > 0 ? "danger" : "success",
           text:
             mode === "change"
-              ? `Run folder changed to ${result.data.runDir}. Downloaded ${result.data.downloaded} MP3s; ${result.data.failed} failed.`
+              ? [
+                  `Run folder changed to ${result.data.runDir}.`,
+                  `${result.data.copied} MP3s copied, ${result.data.downloaded} downloaded, ${result.data.failed} failed.`,
+                  result.data.moved > 0 ? `${result.data.moved} videos moved.` : "",
+                  result.data.resumed > 0 ? `${result.data.resumed} renders resumed.` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")
               : `Downloaded ${result.data.downloaded} missing MP3s; ${result.data.skipped} already present; ${result.data.failed} failed.`,
         });
         await feed.refresh();
@@ -282,6 +297,29 @@ export function ProgressPage() {
     [feed],
   );
 
+  const forcePipeline = pipeline.force;
+  const regenerate = useCallback(
+    async (request: ForceRequest) => {
+      setForceTarget(null);
+      try {
+        const result = await forcePipeline(request);
+        const count = `${result.enqueued} video${result.enqueued === 1 ? "" : "s"}`;
+        setNotice({
+          tone: "success",
+          text: result.waiting
+            ? `${count} queued. Rendering starts after the current run.`
+            : `Rendering ${count} again.`,
+        });
+      } catch (cause) {
+        setNotice({
+          tone: "danger",
+          text: cause instanceof Error ? cause.message : "Unable to regenerate these videos.",
+        });
+      }
+    },
+    [forcePipeline],
+  );
+
   const deleteBatch = useCallback(async () => {
     const row = deleteTarget;
     if (!row) return;
@@ -290,8 +328,12 @@ export function ProgressPage() {
     const label = row.album?.trim() || batchId;
     setDeleting(true);
     try {
-      if (pipeline.snapshot?.running) {
-        await pipeline.cancel();
+      // Renders stop first; only this batch's, and never after the server said no.
+      const merging = pipeline.snapshot?.batches.some(
+        (batch) => batch.batchId.startsWith(`${batchId}:`) && batch.status === "merging",
+      );
+      if (merging) {
+        throw new Error("This run is merging now. Delete it when the merge is finished.");
       }
       await apiRequest({
         method: "DELETE",
@@ -497,8 +539,8 @@ export function ProgressPage() {
                   });
                 });
               }}
-              onPipelineCancel={() => {
-                void pipeline.cancel();
+              onPipelineCancel={(jobIds) => {
+                void pipeline.cancel(jobIds);
               }}
               onPipelineClear={() => {
                 void pipeline.clear();
@@ -525,7 +567,8 @@ export function ProgressPage() {
                 void pipeline.start();
               }}
               onPipelineForce={(request) => {
-                void pipeline.force(request);
+                if (request.mode === "force") setForceTarget(request);
+                else void regenerate(request);
               }}
               onPipelineRetry={(batchId) => {
                 void pipeline.retry(batchId);
@@ -628,6 +671,34 @@ export function ProgressPage() {
                   data-testid="batch-delete-confirm"
                 >
                   Delete batch
+                </Button>
+              </div>
+            </DialogContent>
+          ) : null}
+        </Dialog>
+
+        <Dialog
+          open={Boolean(forceTarget)}
+          onOpenChange={(next) => {
+            if (!next) setForceTarget(null);
+          }}
+        >
+          {forceTarget ? (
+            <DialogContent
+              title="Regenerate all videos of this run?"
+              description="The MP4s of this run, including the merged video, are deleted and rendered again with the channel's current template. MP3s and images are kept."
+              className="max-w-md"
+            >
+              <div className="mt-5 flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setForceTarget(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => void regenerate(forceTarget)}
+                  data-testid="force-regenerate-confirm"
+                >
+                  Delete and regenerate
                 </Button>
               </div>
             </DialogContent>

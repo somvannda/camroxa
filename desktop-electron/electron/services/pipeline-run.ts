@@ -4,7 +4,7 @@ import {
   type PipelineRunInputs,
   type PipelineTemplate,
 } from "./pipeline-templates";
-import { defaultExportBitrate } from "../vizzy-host/renders";
+import { defaultExportBitrate } from "../shared/export-bitrate";
 
 /**
  * Builds the exact render request for one pipeline run.
@@ -97,7 +97,7 @@ export function buildPipelineRenderPlan(
       format: exported?.format === "webm" ? "webm" : "mp4",
       engine: exported?.engine === "webcodecs" ? "webcodecs" : "wasm",
       /** Mirror the Export rail saved with the template; defaults otherwise. */
-      bitrate: exported?.bitrate ?? defaultExportBitrate(exportHeight),
+      bitrate: exported?.bitrate ?? defaultExportBitrate(exportWidth, exportHeight),
       crf: exported?.crf ?? 20,
       preset: exported?.preset ?? "veryfast",
       profile: exported?.profile ?? "high",

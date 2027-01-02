@@ -1,3 +1,4 @@
+import { defaultExportBitrate, isLegacyDefaultBitrate } from "../shared/export-bitrate";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -33,19 +34,9 @@ export interface VideoTemplateDetail extends VideoTemplateSummary {
 const PIPELINE_FILE = "pipeline.json";
 const PROJECT_FILE = "template.json";
 const THUMBNAIL_FILE = "thumbnail.png";
-/** One-time cap applied to templates saved with the old 25 Mbps 1080p default. */
-const EXPORT_BITRATE_MIGRATION_MARKER = ".export-bitrate-cap-v2";
+/** One-time change for templates saved with an older, higher default bitrate. */
+const EXPORT_BITRATE_MIGRATION_MARKER = ".export-bitrate-cap-v3";
 
-/** Mirrors `defaultExportBitrate` in `src/features/vizzy/export-settings.ts`. */
-function defaultBitrateForHeight(height: number): number {
-  if (height <= 360) return 5;
-  if (height <= 480) return 5;
-  if (height <= 720) return 8;
-  if (height <= 1080) return 12;
-  if (height <= 1440) return 50;
-  if (height <= 2160) return 75;
-  return 75;
-}
 /**
  * Thumbnails that can sit next to a template. Marketplace bundles ship a
  * `preview.png`, saved templates use `thumbnail.png`, so the picker accepts
@@ -141,11 +132,12 @@ export function writeTemplatePipeline(
 }
 
 /**
- * Cap stored export bitrates at the new default, once per machine.
+ * Lower stored export bitrates to the current default, once per machine.
  *
- * Templates saved before 2.0.2 carry the old 25 Mbps 1080p default in their
- * pipeline, so lowering the default alone would not make existing renders any
- * faster. Runs once; a marker keeps user-chosen values after that.
+ * A template keeps the default it was saved with, so lowering the default alone
+ * would not make existing renders any smaller. Only values that match an old
+ * default are changed: a bitrate the user typed stays. A marker file keeps
+ * choices made after that.
  */
 export function migrateTemplateExportBitrates(root: string): number {
   const marker = path.join(root, EXPORT_BITRATE_MIGRATION_MARKER);
@@ -157,18 +149,18 @@ export function migrateTemplateExportBitrates(root: string): number {
       const file = path.join(root, entry.name, PIPELINE_FILE);
       try {
         const pipeline = JSON.parse(fs.readFileSync(file, "utf8")) as {
-          output?: { height?: unknown };
+          output?: { width?: unknown; height?: unknown };
           export?: Record<string, unknown>;
         };
         const output = pipeline?.output;
         const exported = pipeline?.export;
         // Only rewrite a complete export block; a partial one fails validation.
         if (!output || !exported || typeof exported !== "object") continue;
-        const height = Number(output.height ?? 1080);
-        const cap = defaultBitrateForHeight(Number.isFinite(height) ? height : 1080);
-        const current = Number(exported.bitrate ?? 0);
-        if (Number.isFinite(current) && current > cap) {
-          exported.bitrate = cap;
+        const width = Number(exported.width ?? output.width ?? 1920);
+        const height = Number(exported.height ?? output.height ?? 1080);
+        if (!Number.isFinite(width) || !Number.isFinite(height)) continue;
+        if (isLegacyDefaultBitrate(height, Number(exported.bitrate))) {
+          exported.bitrate = defaultExportBitrate(width, height);
           atomicWriteText(file, JSON.stringify(pipeline, null, 2) + "\n");
           changed += 1;
         }

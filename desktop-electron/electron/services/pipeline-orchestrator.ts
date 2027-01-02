@@ -14,6 +14,7 @@ import type { Store } from "./database";
 import {
   runPipelineQueue,
   PipelineCancelledError,
+  PipelineRestartError,
   type PipelineRunSummary,
 } from "./pipeline-batch";
 import {
@@ -26,6 +27,7 @@ import {
 import { buildPipelineRenderPlan, type PipelineRenderPlan } from "./pipeline-run";
 import type { PipelineTemplate } from "./pipeline-templates";
 import { uniqueOutputPath } from "./pipeline-sources";
+import { LARGE_MERGE_BYTES, estimateVideoBytes, type LargeMergeAlert } from "../shared/merge-size";
 
 export interface PipelineTemplateSource {
   id: string;
@@ -92,6 +94,8 @@ export interface PipelineOrchestratorDeps {
   /** `camxora-media://` URL for a run background/logo. */
   toMediaUrl?: (filePath: string) => string | null;
   onEvent?: (event: PipelineRunEvent) => void;
+  /** The album of a batch will be, or is, larger than 10 GB. */
+  onLargeMerge?: (alert: LargeMergeAlert) => void;
   now?: () => number;
   /** Queue progress is throttled to at most one write per interval. */
   progressIntervalMs?: number;
@@ -208,6 +212,11 @@ export class PipelineRunner {
   private running = false;
   private cancelled = false;
   private cancelRender: (() => void) | null = null;
+  private currentJobId: string | null = null;
+  private readonly restarts = new Map<string, "queued" | "cancelled">();
+  /** Batches rendered in this pass, including ones queued while it runs. */
+  private readonly passBatches = new Set<string>();
+  private readonly sizedBatches = new Set<string>();
   private readonly now: () => number;
 
   constructor(private readonly deps: PipelineOrchestratorDeps) {
@@ -216,6 +225,22 @@ export class PipelineRunner {
 
   isRunning(): boolean {
     return this.running;
+  }
+
+  /** Abort only the item that renders now: start it over, or cancel just it. */
+  restartCurrent(
+    jobIds: Iterable<string>,
+    next: "queued" | "cancelled" = "queued",
+  ): string | null {
+    const current = this.currentJobId;
+    if (!current || ![...jobIds].includes(current)) return null;
+    this.restarts.set(current, next);
+    try {
+      this.cancelRender?.();
+    } catch {
+      // The exporter may have settled already; the result is dropped below.
+    }
+    return current;
   }
 
   /**
@@ -276,7 +301,21 @@ export class PipelineRunner {
           return jobs.length > 0 && new Set(jobs.map((job) => job.branch)).size === 1;
         },
         onUpdate: (job) => this.deps.onEvent?.({ batchId: job.batchId, reason: "progress" }),
-        render: (job) => this.renderOne(job),
+        render: async (job) => {
+          this.currentJobId = job.id;
+          this.passBatches.add(job.batchId);
+          try {
+            return await this.renderOne(job);
+          } catch (error) {
+            const next = this.restarts.get(job.id);
+            if (next && !this.cancelled) throw new PipelineRestartError(next);
+            throw error;
+          } finally {
+            this.restarts.delete(job.id);
+            this.currentJobId = null;
+            this.cancelRender = null;
+          }
+        },
         merge: this.deps.merge
           ? (outputs, batchId) => this.mergeBatch(outputs, batchId)
           : undefined,
@@ -284,7 +323,11 @@ export class PipelineRunner {
     } finally {
       this.running = false;
       this.cancelRender = null;
-      this.finaliseBatches(startedBatches);
+      this.currentJobId = null;
+      this.restarts.clear();
+      this.finaliseBatches([...new Set([...startedBatches, ...this.passBatches])]);
+      this.passBatches.clear();
+      this.sizedBatches.clear();
     }
   }
 
@@ -372,6 +415,8 @@ export class PipelineRunner {
         { audioDurationSec, durationOverrideSec, inputs, expectedKind: job.branch },
       );
 
+      await this.warnLargeMerge(job, plan, durationOverrideSec);
+
       const throttle = createProgressThrottle(this.deps.progressIntervalMs ?? 500, this.now);
       const writeProgress = (percent: number, stage: PipelineJobStatus, force = false) => {
         if (!throttle.shouldWrite(percent, force)) return;
@@ -390,12 +435,12 @@ export class PipelineRunner {
         },
         registerCancel: (cancel) => {
           this.cancelRender = cancel;
-          if (this.cancelled) cancel?.();
+          if (this.cancelled || this.restarts.has(job.id)) cancel?.();
         },
-        isCancelled: () => this.cancelled,
+        isCancelled: () => this.cancelled || this.restarts.has(job.id),
       });
 
-      if (this.cancelled) {
+      if (this.cancelled || this.restarts.has(job.id)) {
         // A cancel that lands after the exporter settled still leaves no file.
         removeQuietly(result.output);
         throw new PipelineCancelledError();
@@ -440,6 +485,45 @@ export class PipelineRunner {
       } catch {
         // Temporary clip cleanup is best-effort.
       }
+    }
+  }
+
+  /** Before the first render of an album, tell the user when it will be huge. */
+  private async warnLargeMerge(
+    job: PipelineQueueItem,
+    plan: PipelineRenderPlan,
+    clipSec: number | undefined,
+  ): Promise<void> {
+    if (!this.deps.onLargeMerge || this.sizedBatches.has(job.batchId)) return;
+    this.sizedBatches.add(job.batchId);
+    if (this.deps.store.getBatch(job.batchId)?.merge !== true) return;
+    const jobs = latestPerWork(
+      listQueue(this.deps.store).filter((item) => item.batchId === job.batchId),
+    );
+    if (jobs.length < 2) return;
+    let seconds = 0;
+    for (const item of jobs) {
+      if (job.branch === "reel" && clipSec) {
+        seconds += clipSec;
+        continue;
+      }
+      try {
+        const length = await this.deps.probeDuration(item.audioPath);
+        seconds += Number.isFinite(length) && length > 0 ? length : plan.durationSec;
+      } catch {
+        // The missing file fails its own render; use this track's length here.
+        seconds += plan.durationSec;
+      }
+    }
+    const bytes = estimateVideoBytes(plan.settings.bitrate, plan.settings.audioBitrate, seconds);
+    if (bytes > LARGE_MERGE_BYTES) {
+      this.deps.onLargeMerge({
+        batchId: job.batchId,
+        album: job.album,
+        branch: job.branch,
+        bytes,
+        final: false,
+      });
     }
   }
 
@@ -569,6 +653,21 @@ export class PipelineRunner {
         updatedAt: this.now(),
       });
       this.deps.onEvent?.({ batchId, reason: "done" });
+      let bytes = 0;
+      try {
+        bytes = fs.statSync(merged.output).size;
+      } catch {
+        // The size is only needed for the alert.
+      }
+      if (bytes > LARGE_MERGE_BYTES) {
+        this.deps.onLargeMerge?.({
+          batchId,
+          album: ordered[0]?.album ?? "",
+          branch: ordered[0]?.branch ?? "long",
+          bytes,
+          final: true,
+        });
+      }
       return { output: merged.output };
     } catch (error) {
       store.upsertBatch({

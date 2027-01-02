@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createDatabase } from "../../electron/services/database";
 import {
   clearFinishedJobs,
+  forgetClearedBatches,
+  readClearedBatches,
   enqueuePipelineJobs,
   listQueue,
   nextQueuedJob,
@@ -121,17 +123,24 @@ describe("pipeline queue", () => {
     store.close();
   });
 
-  it("clears done and cancelled jobs only", () => {
+  it("clears finished runs as a whole and remembers them", () => {
     const store = createDatabase(":memory:");
     const jobs = enqueuePipelineJobs(store, [
-      item(),
-      item({ audioPath: "C:/runs/song-2.mp3" }),
-      item({ audioPath: "C:/runs/song-3.mp3" }),
+      item({ batchId: "finished" }),
+      item({ batchId: "finished", audioPath: "C:/runs/song-2.mp3" }),
+      item({ batchId: "open" }),
+      item({ batchId: "open", audioPath: "C:/runs/song-2.mp3" }),
     ]);
     updateQueueJob(store, jobs[0].id, { status: "done" });
     updateQueueJob(store, jobs[1].id, { status: "cancelled" });
+    updateQueueJob(store, jobs[2].id, { status: "done" });
+    updateQueueJob(store, jobs[3].id, { status: "failed" });
     expect(clearFinishedJobs(store)).toBe(2);
-    expect(listQueue(store).map((job) => job.id)).toEqual([jobs[2].id]);
+    // A half-cleared run would later merge only the tracks that were left.
+    expect(listQueue(store).map((job) => job.batchId)).toEqual(["open", "open"]);
+    expect(readClearedBatches(store)).toEqual(["finished"]);
+    forgetClearedBatches(store, ["finished"]);
+    expect(readClearedBatches(store)).toEqual([]);
     store.close();
   });
 

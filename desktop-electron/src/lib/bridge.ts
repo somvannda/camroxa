@@ -1,3 +1,4 @@
+import type { LargeMergeAlert } from "../../electron/shared/merge-size";
 import type {
   ApiRequest,
   ApiResponse,
@@ -158,7 +159,15 @@ export interface CamxoraBridge {
       expected?: number;
       currentRunDir?: string;
     }): Promise<
-      IpcResult<{ downloaded: number; skipped: number; failed: number; runDir: string }>
+      IpcResult<{
+        copied: number;
+        downloaded: number;
+        skipped: number;
+        failed: number;
+        moved: number;
+        resumed: number;
+        runDir: string;
+      }>
     >;
     onChange(callback: (payload: DownloadChangedEvent) => void): () => void;
   };
@@ -166,7 +175,8 @@ export interface CamxoraBridge {
     list(): Promise<IpcResult<PipelineSnapshot>>;
     enqueue(request: PipelineEnqueueRequest): Promise<IpcResult<PipelineEnqueueResult>>;
     start(): Promise<IpcResult<{ started: boolean; running: boolean }>>;
-    cancel(): Promise<IpcResult<{ cancelled: boolean; batchIds: string[] }>>;
+    /** Without ids everything stops; with ids only those renders. */
+    cancel(jobIds?: string[]): Promise<IpcResult<{ cancelled: boolean; batchIds: string[] }>>;
     retry(batchId?: string): Promise<IpcResult<{ enqueued: number; started: boolean }>>;
     /** Merge every completed track of one batch on demand. */
     merge(batchId: string): Promise<IpcResult<{ output: string }>>;
@@ -174,7 +184,9 @@ export interface CamxoraBridge {
       mode: "force" | "repair" | "single";
       batchId?: string;
       jobIds?: string[];
-    }): Promise<IpcResult<{ enqueued: number; started: boolean }>>;
+      row?: { batchId: string; profileId: string; role: string };
+    }): Promise<IpcResult<{ enqueued: number; started: boolean; waiting: boolean }>>;
+    onLargeMerge(callback: (payload: LargeMergeAlert) => void): () => void;
     deleteExternal(externalBatchId: string): Promise<IpcResult<{ removed: number }>>;
     clear(): Promise<IpcResult<{ removed: number }>>;
     reveal(path: string): Promise<IpcResult<boolean>>;

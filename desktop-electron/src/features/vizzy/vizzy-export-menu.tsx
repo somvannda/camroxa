@@ -9,7 +9,8 @@ import type {
   VizzyExportResult,
   VizzyExportSettingsInput,
 } from "../../../electron/shared/types";
-import { defaultExportBitrate, defaultExportFps } from "./export-settings";
+import { defaultExportBitrate } from "../../../electron/shared/export-bitrate";
+import { defaultExportFps } from "./export-settings";
 import {
   EXPORT_ENCODERS,
   EXPORT_FORMATS as FORMATS,
@@ -90,7 +91,7 @@ export function VizzyExportMenu({
     setFps(String(saved?.fps ?? defaultExportFps(project.fps)));
     setCodec(saved?.codec === "vp8" || saved?.codec === "vp9" ? saved.codec : "h264");
     setEngine(saved?.engine === "webcodecs" ? "webcodecs" : "wasm");
-    setBitrate(String(saved?.bitrate ?? defaultExportBitrate(nextHeight)));
+    setBitrate(String(saved?.bitrate ?? defaultExportBitrate(nextWidth, nextHeight)));
     setCrf(String(saved?.crf ?? 20));
     setPreset(saved?.preset ?? "veryfast");
     setProfile(saved?.profile ?? "high");
@@ -203,7 +204,7 @@ export function VizzyExportMenu({
     if (!Number.isFinite(nextWidth) || !Number.isFinite(nextHeight)) return;
     setWidth(String(nextWidth));
     setHeight(String(nextHeight));
-    setBitrate(String(defaultExportBitrate(nextHeight)));
+    setBitrate(String(defaultExportBitrate(nextWidth, nextHeight)));
   };
 
   return (

@@ -1239,8 +1239,13 @@ export class VizzyHost {
       this.nudgeView();
     });
 
+    const seenConsole = new Set<string>();
     contents.on("console-message", (_event, level, message, line, sourceId) => {
-      if (level >= 2) logger.warn("vizzy console", { message, line, sourceId });
+      // The editor repeats some warnings on every frame; log each one once.
+      const key = `${line}:${message.slice(0, 200)}`;
+      if (level < 2 || seenConsole.has(key)) return;
+      if (seenConsole.size < 500) seenConsole.add(key);
+      logger.warn("vizzy console", { message, line, sourceId });
     });
 
     this.bridge = createVizzyBridge({

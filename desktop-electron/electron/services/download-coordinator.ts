@@ -86,6 +86,8 @@ export interface DownloadCoordinatorOptions {
   fetchDownload: (url: string, signal: AbortSignal) => Promise<DownloadFetchResult>;
   io: DownloadIo;
   resolveRoot: () => DownloadRoot;
+  /** Redirects a target whose run folder was moved on this computer. */
+  mapTarget?: (targetPath: string) => string;
   /** Acknowledge finished targets so the server stops listing them as pending. */
   reportDownloads?: (items: DownloadSyncReport[]) => Promise<void>;
   /** Debounce for the sync call; tests shorten it. */
@@ -403,7 +405,7 @@ export class DownloadCoordinator {
         seen.add(key);
 
         const url = target.download_url?.trim() ? target.download_url : null;
-        const resolution = resolveDownloadTarget(
+        const planned = resolveDownloadTarget(
           {
             taskId: item.task_id,
             role,
@@ -417,6 +419,13 @@ export class DownloadCoordinator {
           },
           { root: root.root, allowLoopbackHttp: allowLoopback },
         );
+        const resolution =
+          planned.ok && this.options.mapTarget
+            ? {
+                ...planned,
+                target: { ...planned.target, path: this.options.mapTarget(planned.target.path) },
+              }
+            : planned;
 
         const existing = this.items.get(key);
         if (existing) {

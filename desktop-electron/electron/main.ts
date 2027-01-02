@@ -2,7 +2,7 @@ import path from "node:path";
 import { app, BrowserWindow, protocol, session, shell } from "electron";
 import { registerIpc } from "./ipc";
 import { stopDownloadCoordinator } from "./ipc/downloads";
-import { logger } from "./services/logger";
+import { logger, pruneLogs } from "./services/logger";
 import { handleMediaRequest } from "./services/media";
 import { ensureAppDirs, getAppPaths } from "./services/paths";
 import { closeStore, initStore } from "./services/store";
@@ -188,6 +188,7 @@ app.whenReady().then(() => {
 
   mainWindow = createWindow();
   void updates.start();
+  pruneLogs();
   logger.info("app ready", {
     version: APP_VERSION,
     build: process.env.CAMXORA_BUILD_ID ?? "",

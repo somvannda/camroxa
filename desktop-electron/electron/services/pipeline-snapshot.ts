@@ -25,22 +25,29 @@ import type {
  */
 export const SNAPSHOT_DONE_LIMIT = 200;
 
-/** Keep every non-done row plus the newest `doneLimit` finished renders. */
+/**
+ * Keep every non-done row plus the newest `doneLimit` finished renders.
+ *
+ * A batch is kept whole or dropped whole. Half a batch on screen looked
+ * complete and made actions such as "Merge" and "Force regenerate" work on
+ * only the visible tracks.
+ */
 export function capFinishedJobs(
   jobs: PipelineQueueItem[],
   doneLimit = SNAPSHOT_DONE_LIMIT,
 ): PipelineQueueItem[] {
   const limit = Math.max(0, Math.trunc(doneLimit));
   let done = 0;
-  const kept: PipelineQueueItem[] = [];
+  const batches = new Set<string>();
   for (const job of jobs) {
-    if (job.status === "done") {
-      if (done >= limit) continue;
+    if (job.status !== "done") {
+      batches.add(job.batchId);
+    } else if (done < limit) {
       done += 1;
+      batches.add(job.batchId);
     }
-    kept.push(job);
   }
-  return kept;
+  return jobs.filter((job) => batches.has(job.batchId));
 }
 
 export interface BatchCounts {

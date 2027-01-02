@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "../../components/toast-store";
 import type { PipelineSnapshot } from "../../../electron/shared/types";
+
+export interface ForceRequest {
+  mode: "force" | "repair" | "single";
+  batchId?: string;
+  jobIds?: string[];
+  /** The Progress row; lets a run without a local queue render again. */
+  row?: { batchId: string; profileId: string; role: string };
+}
 
 export interface VideoPipelineHandle {
   snapshot: PipelineSnapshot | null;
@@ -7,16 +16,13 @@ export interface VideoPipelineHandle {
   error: string | null;
   busy: boolean;
   refresh: () => Promise<void>;
-  cancel: () => Promise<boolean>;
+  cancel: (jobIds?: string[]) => Promise<boolean>;
   start: () => Promise<boolean>;
   retry: (batchId?: string) => Promise<boolean>;
   /** Explicit album merge; resolves with the output path. */
   merge: (batchId: string) => Promise<string>;
-  force: (request: {
-    mode: "force" | "repair" | "single";
-    batchId?: string;
-    jobIds?: string[];
-  }) => Promise<boolean>;
+  /** Rejects with the reason, so a refused request is never silent. */
+  force: (request: ForceRequest) => Promise<{ enqueued: number; waiting: boolean }>;
   deleteExternal: (externalBatchId: string) => Promise<boolean>;
   clear: () => Promise<boolean>;
   reveal: (filePath: string) => Promise<boolean>;
@@ -146,9 +152,9 @@ export function useVideoPipeline(): VideoPipelineHandle {
   );
 
   const cancel = useCallback(
-    () =>
+    (jobIds?: string[]) =>
       act(async () => {
-        const response = await window.camxora.pipeline.cancel();
+        const response = await window.camxora.pipeline.cancel(jobIds);
         if (!response.ok) {
           setError(response.error.message);
           return false;
@@ -163,7 +169,7 @@ export function useVideoPipeline(): VideoPipelineHandle {
       act(async () => {
         const response = await window.camxora.pipeline.retry(batchId);
         if (!response.ok) {
-          setError(response.error.message);
+          toast(response.error.message, "danger", 6_000, { key: "progress-action" });
           return false;
         }
         return response.data.enqueued > 0;
@@ -192,7 +198,7 @@ export function useVideoPipeline(): VideoPipelineHandle {
       act(async () => {
         const response = await window.camxora.pipeline.start();
         if (!response.ok) {
-          setError(response.error.message);
+          toast(response.error.message, "danger", 6_000, { key: "progress-action" });
           return false;
         }
         return response.data.started;
@@ -201,29 +207,29 @@ export function useVideoPipeline(): VideoPipelineHandle {
   );
 
   const force = useCallback(
-    (request: { mode: "force" | "repair" | "single"; batchId?: string; jobIds?: string[] }) =>
-      act(async () => {
+    async (request: ForceRequest) => {
+      setBusy(true);
+      try {
         const response = await window.camxora.pipeline.force(request);
-        if (!response.ok) {
-          setError(response.error.message);
-          return false;
-        }
-        return response.data.enqueued > 0;
-      }),
-    [act],
+        if (!response.ok) throw new Error(response.error.message);
+        setError(null);
+        return response.data;
+      } finally {
+        if (mounted.current) setBusy(false);
+        await refresh();
+      }
+    },
+    [refresh],
   );
 
   const deleteExternal = useCallback(
-    (externalBatchId: string) =>
-      act(async () => {
-        const response = await window.camxora.pipeline.deleteExternal(externalBatchId);
-        if (!response.ok) {
-          setError(response.error.message);
-          return false;
-        }
-        return response.data.removed >= 0;
-      }),
-    [act],
+    async (externalBatchId: string) => {
+      const response = await window.camxora.pipeline.deleteExternal(externalBatchId);
+      await refresh();
+      if (!response.ok) throw new Error(response.error.message);
+      return true;
+    },
+    [refresh],
   );
 
   const clear = useCallback(

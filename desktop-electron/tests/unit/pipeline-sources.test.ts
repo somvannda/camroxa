@@ -116,4 +116,9 @@ describe("pipeline sources", () => {
     const dir = folder("out", ["batch-merged.mp4"]);
     expect(path.basename(uniqueOutputPath(dir, "batch-merged"))).toBe("batch-merged (1).mp4");
   });
+
+  it("matches titles written in other alphabets", () => {
+    expect(normaliseSongName("3. ភ្នំពេញ រាត្រី_OK.mp3")).toBe(normaliseSongName("ភ្នំពេញ រាត្រី"));
+    expect(normaliseSongName("夜のドライブ")).not.toBe("");
+  });
 });

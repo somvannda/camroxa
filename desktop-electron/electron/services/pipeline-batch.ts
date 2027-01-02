@@ -25,6 +25,14 @@ export class PipelineCancelledError extends Error {
   }
 }
 
+/** Only the running item was stopped: start it over, or cancel just that one. */
+export class PipelineRestartError extends Error {
+  constructor(readonly next: "queued" | "cancelled" = "queued") {
+    super(next === "queued" ? "The render was restarted." : "The render was cancelled.");
+    this.name = "PipelineRestartError";
+  }
+}
+
 export interface PipelineRunnerDeps {
   store: Store;
   render: (job: PipelineQueueItem) => Promise<{ output: string }>;
@@ -108,6 +116,19 @@ export async function runPipelineQueue(deps: PipelineRunnerDeps): Promise<Pipeli
         output: result.output,
       });
     } catch (error) {
+      if (error instanceof PipelineRestartError) {
+        updateQueueJob(deps.store, job.id, {
+          status: error.next,
+          stage: error.next,
+          progress: 0,
+          error: error.next === "queued" ? null : error.message,
+          output: null,
+          startedAt: null,
+        });
+        if (error.next === "cancelled") summary.cancelled += 1;
+        deps.onUpdate?.({ ...job, status: error.next, stage: error.next, progress: 0 });
+        continue;
+      }
       if (error instanceof PipelineCancelledError) {
         updateQueueJob(deps.store, job.id, {
           status: "cancelled",

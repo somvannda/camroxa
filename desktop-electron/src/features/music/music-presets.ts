@@ -54,6 +54,18 @@ function findRef<T extends { id: string; name: string }>(ref: PresetRef, items: 
   return (key && items.find((item) => nameKey(item.name) === key)) || null;
 }
 
+/**
+ * Descriptions are often saved with a subtitle: "Bass Recipe C - Long Build".
+ * The short name finds one as long as only one description starts with it.
+ */
+function findDescription(ref: PresetRef, items: PromptOption[]): PromptOption | null {
+  const found = findRef(ref, items);
+  const key = nameKey(ref.name);
+  if (found || !key) return found;
+  const titled = items.filter((item) => nameKey(item.name.split(/\s[-–—:|]\s/u)[0]) === key);
+  return titled.length === 1 ? titled[0] : null;
+}
+
 function readRef(value: unknown): PresetRef | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
@@ -137,12 +149,16 @@ export function starterPresets(
     const found = findRef({ id: "", name }, items);
     return found ? { id: found.id, name: found.name } : { id: "", name };
   };
+  const descriptionTo = (name: string): PresetRef => {
+    const found = findDescription({ id: "", name }, descriptions);
+    return found ? { id: found.id, name: found.name } : { id: "", name };
+  };
   return STARTERS.map((starter) => ({
     id: starter.id,
     name: starter.name,
     primary: starter.pairs.map(([name]) => refTo(name, profiles)),
     secondary: starter.pairs.map(([, name]) => refTo(name, profiles)),
-    description: refTo(starter.description, descriptions),
+    description: descriptionTo(starter.description),
     songCount: starter.songCount,
   })).filter((preset) => [...preset.primary, ...preset.secondary].every((ref) => ref.id));
 }
@@ -168,7 +184,7 @@ export function resolvePreset(
     primary.push(ok);
     secondary.push(alt);
   });
-  const description = findRef(preset.description, descriptions);
+  const description = findDescription(preset.description, descriptions);
   if (!description) {
     missing.push(`description "${preset.description.name || preset.description.id || "none"}"`);
   }

@@ -6,6 +6,7 @@ import { protocol } from "electron";
 import { getAppPaths } from "./paths";
 import { getDevicePreferences } from "./device-settings";
 import { isPathInside, mimeFor, parseRange } from "./media-utils";
+import { getRunFolders } from "./run-folders";
 
 const allowedFiles = new Set<string>();
 const tokens = new Map<string, string>();
@@ -42,6 +43,7 @@ function managedRoots(): string[] {
   const roots = [paths.downloads, paths.renders, paths.images, paths.templates, paths.projects, paths.cache];
   const suno = getDevicePreferences().sunoOutputDir.trim();
   if (suno) roots.push(suno);
+  roots.push(...Object.values(getRunFolders()));
   return roots;
 }
 

@@ -44,6 +44,15 @@ interface ToastState {
 
 const HISTORY_LIMIT = 40;
 
+/** One dismiss timer per visible toast; a replaced message restarts it. */
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearTimer(id: string): void {
+  const timer = timers.get(id);
+  if (timer !== undefined) clearTimeout(timer);
+  timers.delete(id);
+}
+
 export const useToastStore = create<ToastState>((set, get) => ({
   items: [],
   history: [],
@@ -55,11 +64,33 @@ export const useToastStore = create<ToastState>((set, get) => ({
     if (key) {
       const existing = get().items.find((item) => item.key === key);
       if (existing) {
+        const changed = existing.message !== message;
+        const record: ToastRecord = {
+          id: existing.id,
+          message,
+          tone,
+          key,
+          action,
+          at: Date.now(),
+        };
         set({
           items: get().items.map((item) =>
             item.id === existing.id ? { ...item, message, tone, action } : item,
           ),
+          // The replaced message is old news; the result belongs in the history.
+          ...(changed
+            ? {
+                history: [
+                  record,
+                  ...get().history.filter((item) => item.id !== existing.id),
+                ].slice(0, HISTORY_LIMIT),
+                unread: get().history.some((item) => item.id === existing.id)
+                  ? Math.max(1, get().unread)
+                  : get().unread + 1,
+              }
+            : {}),
         });
+        arm(existing.id, durationMs);
         return existing.id;
       }
     }
@@ -70,15 +101,25 @@ export const useToastStore = create<ToastState>((set, get) => ({
       history: [record, ...get().history].slice(0, HISTORY_LIMIT),
       unread: get().unread + 1,
     });
-    if (durationMs > 0) {
-      setTimeout(() => get().dismiss(id), durationMs);
-    }
+    arm(id, durationMs);
     return id;
   },
-  dismiss: (id) => set({ items: get().items.filter((item) => item.id !== id) }),
+  dismiss: (id) => {
+    clearTimer(id);
+    set({ items: get().items.filter((item) => item.id !== id) });
+  },
   markAllRead: () => set({ unread: 0 }),
   clearHistory: () => set({ history: [], unread: 0 }),
 }));
+
+function arm(id: string, durationMs: number): void {
+  clearTimer(id);
+  if (durationMs <= 0) return;
+  timers.set(
+    id,
+    setTimeout(() => useToastStore.getState().dismiss(id), durationMs),
+  );
+}
 
 export function toast(
   message: string,

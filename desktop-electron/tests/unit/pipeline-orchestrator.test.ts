@@ -678,3 +678,87 @@ describe("pipeline orchestrator", () => {
     deps.store.close();
   });
 });
+
+describe("regenerate while rendering and large albums", () => {
+  it("starts the current track over without touching the rest of the queue", async () => {
+    const deps = baseDeps();
+    enqueuePipelineJobs(deps.store, [
+      item(),
+      item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+    ]);
+    const attempts: string[] = [];
+    let cancelRender: (() => void) | null = null;
+    const holder: { runner?: PipelineRunner } = {};
+    deps.render = async (input: PipelineRenderInput) => {
+      attempts.push(input.outputName);
+      if (attempts.length === 1) {
+        await new Promise<void>((resolve) => {
+          cancelRender = resolve;
+          input.registerCancel?.(() => cancelRender?.());
+          queueMicrotask(() => {
+            const active = listQueue(deps.store).find((job) => job.status === "rendering");
+            expect(holder.runner?.restartCurrent([active?.id ?? ""])).toBe(active?.id);
+          });
+        });
+        throw new PipelineCancelledError();
+      }
+      return { output: path.join(root, `${input.outputName}.mp4`) };
+    };
+    holder.runner = new PipelineRunner(deps);
+    const summary = await holder.runner.run();
+    expect(summary).toMatchObject({ done: 2, cancelled: 0, failed: 0, stopped: false });
+    expect(attempts).toHaveLength(3);
+    expect(listQueue(deps.store).every((job) => job.status === "done")).toBe(true);
+  });
+
+  it("renders and finishes a batch queued while another one runs", async () => {
+    const deps = baseDeps();
+    seedBatch(deps, "batch-1", false);
+    enqueuePipelineJobs(deps.store, [item()]);
+    let added = false;
+    deps.render = async (input) => {
+      if (!added) {
+        added = true;
+        seedBatch(deps, "batch-2", false);
+        enqueuePipelineJobs(deps.store, [item({ batchId: "batch-2" })]);
+      }
+      return { output: path.join(root, `${input.outputName}.mp4`) };
+    };
+    await new PipelineRunner(deps).run();
+    expect(deps.store.getBatch("batch-2")?.status).toBe("done");
+  });
+
+  it("warns once, before rendering, when the merged video will pass 10 GB", async () => {
+    const alerts: Array<{ bytes: number; final: boolean }> = [];
+    const order: string[] = [];
+    const run = async (seconds: number) => {
+      const deps = baseDeps({
+        probeDuration: async () => seconds,
+        onLargeMerge: (alert) => {
+          order.push("alert");
+          alerts.push(alert);
+        },
+        merge: async (_inputs, output) => ({ output }),
+      });
+      const render = deps.render;
+      deps.render = async (input) => {
+        order.push("render");
+        return render(input);
+      };
+      seedBatch(deps, "batch-1", true);
+      enqueuePipelineJobs(deps.store, [
+        item(),
+        item({ audioPath: path.join(root, "song-2.mp3"), title: "Song Two" }),
+      ]);
+      await new PipelineRunner(deps).run();
+    };
+    await run(200);
+    expect(alerts).toHaveLength(0);
+    order.length = 0;
+    await run(20_000);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].final).toBe(false);
+    expect(alerts[0].bytes).toBeGreaterThan(10 * 1024 ** 3);
+    expect(order).toEqual(["alert", "render", "render"]);
+  });
+});

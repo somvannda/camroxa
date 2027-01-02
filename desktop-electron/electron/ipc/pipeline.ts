@@ -8,7 +8,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
 import { z } from "zod";
 import { probe } from "../services/ffmpeg";
 import { logger } from "../services/logger";
@@ -18,7 +18,7 @@ import { AutoVideoCoordinator } from "../services/auto-video-coordinator";
 import {
   PipelineCancelledError,
 } from "../services/pipeline-batch";
-import { mergeVideos, planConcat } from "../services/pipeline-merge";
+import { assertMergeSpace, mergeVideos, planConcat } from "../services/pipeline-merge";
 import {
   measureTrack,
   mixTracks,
@@ -37,12 +37,14 @@ import {
 import {
   clearFinishedJobs,
   enqueuePipelineJobs,
+  forgetClearedBatches,
   jobsForBatch,
   listQueue,
   updateQueueJob,
   reconcileInterruptedJobs,
   requeueInterruptedFailures,
   retryableJobs,
+  rewriteQueueJob,
 } from "../services/pipeline-queue";
 import { uniqueOutputPath } from "../services/pipeline-sources";
 import { prepareReelClip } from "../services/reel-highlight";
@@ -58,6 +60,7 @@ import {
   type PipelineEnqueueResult,
   type PipelineSnapshot,
 } from "../shared/types";
+import { largeMergeMessage } from "../shared/merge-size";
 import { toError } from "./errors";
 import type { VizzyHost } from "../vizzy-host/host";
 
@@ -94,11 +97,23 @@ const enqueueSchema = z
   .strict();
 
 const retrySchema = z.object({ batchId: z.string().min(1).max(120).optional() }).strict();
+const cancelSchema = z
+  .object({ jobIds: z.array(z.string().min(1).max(100)).max(2_000).optional() })
+  .strict();
 const forceSchema = z
   .object({
     mode: z.enum(["force", "repair", "single"]),
     batchId: z.string().min(1).max(120).optional(),
-    jobIds: z.array(z.string().min(1).max(100)).max(200).optional(),
+    jobIds: z.array(z.string().min(1).max(100)).max(2_000).optional(),
+    /** The Progress row, used when the local queue no longer has its renders. */
+    row: z
+      .object({
+        batchId: z.string().min(1).max(120),
+        profileId: z.string().min(1).max(120),
+        role: z.string().min(1).max(20),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 const deleteExternalSchema = z
@@ -106,6 +121,24 @@ const deleteExternalSchema = z
   .strict();
 const revealSchema = z.object({ path: z.string().min(1).max(4096) }).strict();
 const mergeSchema = z.object({ batchId: z.string().min(1).max(500) }).strict();
+
+function isActive(status: string): boolean {
+  return ["queued", "rendering", "encoding", "merging"].includes(status);
+}
+
+/** What other main-process features may do with the render queue. */
+export interface PipelineControls {
+  /** A run that renders or merges now must not move. */
+  isRowBusy(externalBatchId: string, directory: string): boolean;
+  /** Continue failed, cancelled and waiting renders of these rows. */
+  resume(jobIds: string[]): number;
+}
+
+let controls: PipelineControls | null = null;
+
+export function getPipelineControls(): PipelineControls | null {
+  return controls;
+}
 
 function removeQuietly(filePath: string): void {
   try {
@@ -157,7 +190,7 @@ function removeTrackVariants(job: { outputDir: string; title: string; output: st
   }
 }
 
-function removeAllMp4(directory: string): void {
+function removeAllMp4(directory: string, keep: ReadonlySet<string> = new Set()): void {
   let entries: string[] = [];
   try {
     entries = fs.readdirSync(directory);
@@ -165,7 +198,8 @@ function removeAllMp4(directory: string): void {
     return;
   }
   for (const name of entries) {
-    if (/\.mp4$/i.test(name)) removeQuietly(path.join(directory, name));
+    const filePath = path.join(directory, name);
+    if (/\.mp4$/i.test(name) && !keep.has(path.resolve(filePath))) removeQuietly(filePath);
   }
 }
 
@@ -348,6 +382,16 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         return null;
       }
     },
+    onLargeMerge: (alert) => {
+      logger.warn("large merged video", alert);
+      const window = getShellWindow();
+      if (window && !window.webContents.isDestroyed()) {
+        window.webContents.send("pipeline:large-merge", alert);
+      }
+      if (!window?.isFocused() && Notification.isSupported()) {
+        new Notification({ title: "Large merged video", body: largeMergeMessage(alert) }).show();
+      }
+    },
     onEvent: (event) => {
       logger.info("pipeline event", { batchId: event.batchId, reason: event.reason });
       notify();
@@ -356,8 +400,12 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
 
   const startInBackground = (): void => {
     if (runner.isRunning()) return;
+    let completed = false;
     void runner
       .run()
+      .then((summary) => {
+        completed = !summary.stopped;
+      })
       .catch((error: unknown) => {
         lastError = error instanceof Error ? error.message : String(error);
         logger.error("pipeline run failed", { error: lastError });
@@ -368,6 +416,8 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         // Release the hidden window when nothing is left to render.
         const pending = listQueue(store).some((job) => job.status === "queued");
         if (!pending) options.host.disposeRenderer();
+        // Work queued while the last merge ran would otherwise wait forever.
+        else if (completed) startInBackground();
       });
   };
 
@@ -387,6 +437,67 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     (process.env.CAMXORA_E2E === "1" && process.env.CAMXORA_AUTO_VIDEO !== "1");
   if (!autoVideoDisabled) autoVideo.start();
   app.on("before-quit", () => autoVideo.stop());
+
+  const begin = (enqueued: number, restarted = false) => {
+    const waiting = runner.isRunning() && !restarted;
+    lastError = null;
+    startInBackground();
+    notify();
+    return { enqueued, started: true, waiting };
+  };
+
+  /** Regenerate a row whose local queue was cleared. */
+  const forceFromPlatform = async (row: { batchId: string; profileId: string; role: string }) => {
+    const created = await autoVideo.enqueueRow(row);
+    if (created.created === 0) {
+      return fail(
+        "PIPELINE_NOT_READY",
+        "This run cannot render yet. It needs all MP3s, a background image, a template for the channel, and Video (16:9) or Video (9:16) switched on. Nothing was deleted.",
+      );
+    }
+    for (const job of listQueue(store)) {
+      if (job.batchId.startsWith(`${row.batchId}:`) && job.status === "queued") {
+        removeTrackVariants(job);
+      }
+    }
+    logger.info("pipeline regenerate", { mode: "rebuild", renders: created.created });
+    return ok(begin(created.created));
+  };
+
+  controls = {
+    isRowBusy: (externalBatchId, directory) => {
+      const jobs = listQueue(store).filter(
+        (job) =>
+          job.batchId.startsWith(`${externalBatchId}:`) &&
+          path.resolve(job.outputDir) === path.resolve(directory),
+      );
+      return jobs.some(
+        (job) =>
+          ["rendering", "encoding", "merging"].includes(job.status) ||
+          store.getBatch(job.batchId)?.status === "merging",
+      );
+    },
+    resume: (jobIds) => {
+      const ids = new Set(jobIds);
+      let count = 0;
+      for (const job of listQueue(store)) {
+        if (!ids.has(job.id) || job.status === "done" || isActive(job.status)) continue;
+        updateQueueJob(store, job.id, {
+          status: "queued",
+          stage: "queued",
+          progress: 0,
+          error: null,
+        });
+        const batch = store.getBatch(job.batchId);
+        if (batch) store.upsertBatch({ ...batch, status: "idle", error: null, updatedAt: Date.now() });
+        count += 1;
+      }
+      const waiting = listQueue(store).some((job) => ids.has(job.id) && job.status === "queued");
+      if (waiting) startInBackground();
+      notify();
+      return count;
+    },
+  };
 
   ipcMain.handle("pipeline:list", (event) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
@@ -440,11 +551,36 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     return ok({ started: true, running: true });
   });
 
-  ipcMain.handle("pipeline:cancel", (event) => {
+  ipcMain.handle("pipeline:cancel", (event, payload: unknown) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
-    const outcome = runner.cancel();
+    let jobIds: string[] | undefined;
+    try {
+      jobIds = cancelSchema.parse(payload ?? {}).jobIds;
+    } catch {
+      return fail("INVALID_REQUEST", "The cancel request is not valid.");
+    }
+    if (!jobIds) {
+      const outcome = runner.cancel();
+      notify();
+      return ok(outcome);
+    }
+    // One run only: the other runs in the queue keep rendering.
+    const ids = new Set(jobIds);
+    const current = runner.restartCurrent(ids, "cancelled");
+    const batchIds = new Set<string>();
+    for (const job of listQueue(store)) {
+      if (!ids.has(job.id)) continue;
+      if (job.id === current) batchIds.add(job.batchId);
+      if (job.status !== "queued") continue;
+      updateQueueJob(store, job.id, {
+        status: "cancelled",
+        stage: "cancelled",
+        error: "Cancelled before it started.",
+      });
+      batchIds.add(job.batchId);
+    }
     notify();
-    return ok(outcome);
+    return ok({ cancelled: batchIds.size > 0, batchIds: [...batchIds] });
   });
 
   ipcMain.handle("pipeline:retry", (event, payload: unknown) => {
@@ -487,7 +623,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     return ok({ enqueued: created.length, started: true });
   });
 
-  ipcMain.handle("pipeline:force", (event, payload: unknown) => {
+  ipcMain.handle("pipeline:force", async (event, payload: unknown) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     let input: z.infer<typeof forceSchema>;
     try {
@@ -495,78 +631,141 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     } catch {
       return fail("INVALID_REQUEST", "The regenerate request is not valid.");
     }
-    if (runner.isRunning()) {
-      return fail("PIPELINE_BUSY", "Cancel the running batch before regenerating.");
-    }
-    const ids = new Set(input.jobIds ?? []);
-    const jobs = listQueue(store).filter(
-      (job) =>
-        (input.batchId ? job.batchId === input.batchId : true) &&
-        (ids.size === 0 || ids.has(job.id)),
-    );
-    const broken = (job: (typeof jobs)[number]): boolean => {
-      if (job.status === "failed" || job.status === "cancelled") return true;
-      if (!job.output) return true;
-      try {
-        return fs.statSync(job.output).size <= 0;
-      } catch {
-        return true;
+    try {
+      const ids = new Set(input.jobIds ?? []);
+      const queue = listQueue(store);
+      const named = queue.filter(
+        (job) =>
+          (input.batchId ? job.batchId === input.batchId : ids.size > 0) &&
+          (ids.size === 0 || ids.has(job.id)),
+      );
+      const namedBatches = new Set(named.map((job) => job.batchId));
+      const broken = (job: (typeof named)[number]): boolean => {
+        if (job.status === "failed" || job.status === "cancelled") return true;
+        if (isActive(job.status)) return false;
+        if (!job.output) return true;
+        try {
+          return fs.statSync(job.output).size <= 0;
+        } catch {
+          return true;
+        }
+      };
+      // Force empties the run folder, so it must always cover whole batches:
+      // a partial list would delete tracks that are not rendered again.
+      const selected =
+        input.mode === "force"
+          ? queue.filter((job) => namedBatches.has(job.batchId))
+          : input.mode === "repair"
+            ? named.filter(broken)
+            : named;
+
+      if (selected.length === 0) {
+        if (input.mode === "force" && input.row) return await forceFromPlatform(input.row);
+        return fail(
+          "PIPELINE_NOTHING_TO_RETRY",
+          input.mode === "repair"
+            ? "Every video of this run is already on disk."
+            : "There is no render to regenerate.",
+        );
       }
-    };
-    const selected =
-      input.mode === "force"
-        ? jobs
-        : input.mode === "repair"
-          ? jobs.filter(broken)
-          : jobs.filter((job) => ids.has(job.id));
-    if (selected.length === 0) {
-      return fail("PIPELINE_NOTHING_TO_RETRY", "There is no render to regenerate.");
-    }
-    const touchedBatches = new Set<string>();
-    const outputDirs = new Set(selected.map((job) => job.outputDir));
-    if (input.mode === "force") {
-      // A force rebuild owns the run folder: remove every previous MP4 so a
-      // regenerate can never leave an old take or a duplicate.
-      for (const directory of outputDirs) removeAllMp4(directory);
-    } else {
-      for (const job of selected) removeTrackVariants(job);
-    }
-    for (const job of selected) {
-      if (job.output) removeQuietly(job.output);
-      updateQueueJob(store, job.id, {
-        status: "queued",
-        stage: "queued",
-        progress: 0,
-        error: null,
-        output: null,
-      });
-      touchedBatches.add(job.batchId);
-    }
-    for (const batchId of touchedBatches) {
-      const batch = store.getBatch(batchId);
-      if (!batch) continue;
-      if (batch.mergedOutput) {
-        removeQuietly(batch.mergedOutput);
-        removeTrackList(batch.mergedOutput);
-        removeSiblings(batch.mergedOutput);
+      const merging = [...new Set(selected.map((job) => job.batchId))].some(
+        (batchId) => store.getBatch(batchId)?.status === "merging",
+      );
+      if (merging) {
+        return fail("PIPELINE_BUSY", "This run is merging now. Try again when the merge is finished.");
       }
-      const batchJobs = listQueue(store).filter((job) => job.batchId === batchId);
-      const singleBranch =
-        batchJobs.length === 0 ||
-        new Set(batchJobs.map((job) => job.branch)).size === 1;
-      store.upsertBatch({
-        ...batch,
-        // Keep auto-merge only for a single-orientation batch.
-        merge: singleBranch ? batch.merge : false,
-        status: "idle",
-        mergedOutput: null,
-        error: null,
-        updatedAt: Date.now(),
+      const missing = selected.filter((job) => !fs.existsSync(job.audioPath));
+      if (missing.length > 0) {
+        return fail(
+          "PIPELINE_AUDIO_MISSING",
+          `${missing.length} of ${selected.length} songs are not on disk. Use "Download missing MP3s" first. Nothing was deleted.`,
+        );
+      }
+
+      // "Force" follows the channel's current template, so a new choice applies.
+      const templates = new Map<string, string>();
+      if (input.mode === "force") {
+        for (const batchId of new Set(selected.map((job) => job.batchId))) {
+          const branch = selected.find((job) => job.batchId === batchId)?.branch ?? "long";
+          const current = await autoVideo.currentTemplate(batchId, branch).catch(() => null);
+          if (current) templates.set(batchId, current);
+        }
+      }
+      const installed = new Set(listVideoTemplates(paths.templates).map((item) => item.id));
+      const gone = selected.find(
+        (job) => !installed.has(templates.get(job.batchId) ?? job.templateId),
+      );
+      if (gone) {
+        return fail(
+          "PIPELINE_TEMPLATE_MISSING",
+          "The video template of this run is no longer installed. Choose a template for the channel, then try again. Nothing was deleted.",
+        );
+      }
+
+      // The item that renders now starts over; the runner re-queues it itself.
+      const restarted = runner.restartCurrent(selected.map((job) => job.id));
+      if (input.mode === "force") {
+        // Another run may share the folder; its videos are not ours to delete.
+        const others = new Set<string>();
+        for (const job of queue) {
+          if (job.output && !namedBatches.has(job.batchId)) others.add(path.resolve(job.output));
+        }
+        for (const batch of store.listBatches()) {
+          if (batch.mergedOutput && !namedBatches.has(batch.batchId)) {
+            others.add(path.resolve(batch.mergedOutput));
+          }
+        }
+        for (const directory of new Set(selected.map((job) => job.outputDir))) {
+          removeAllMp4(directory, others);
+        }
+      }
+      for (const job of selected) {
+        const templateId = templates.get(job.batchId);
+        if (templateId && templateId !== job.templateId) {
+          rewriteQueueJob(store, job.id, { templateId });
+        }
+        if (job.id === restarted) continue;
+        removeTrackVariants(job);
+        if (job.output) removeQuietly(job.output);
+        updateQueueJob(store, job.id, {
+          status: "queued",
+          stage: "queued",
+          progress: 0,
+          error: null,
+          output: null,
+        });
+      }
+      for (const batchId of new Set(selected.map((job) => job.batchId))) {
+        const batch = store.getBatch(batchId);
+        if (!batch) continue;
+        if (batch.mergedOutput) {
+          removeQuietly(batch.mergedOutput);
+          removeTrackList(batch.mergedOutput);
+          removeSiblings(batch.mergedOutput);
+        }
+        const batchJobs = listQueue(store).filter((job) => job.batchId === batchId);
+        const singleBranch = new Set(batchJobs.map((job) => job.branch)).size <= 1;
+        store.upsertBatch({
+          ...batch,
+          // Keep auto-merge only for a single-orientation batch.
+          merge: singleBranch ? batch.merge : false,
+          status: "idle",
+          mergedOutput: null,
+          error: null,
+          updatedAt: Date.now(),
+        });
+      }
+      logger.info("pipeline regenerate", {
+        mode: input.mode,
+        renders: selected.length,
+        restarted: restarted !== null,
+        waiting: runner.isRunning(),
       });
+      return ok(begin(selected.length, restarted !== null));
+    } catch (error) {
+      logger.error("pipeline regenerate failed", { error: String(error) });
+      return toError(error);
     }
-    lastError = null;
-    startInBackground();
-    return ok({ enqueued: selected.length, started: true });
   });
 
   ipcMain.handle("pipeline:delete-external", (event, payload: unknown) => {
@@ -577,13 +776,27 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     } catch {
       return fail("INVALID_REQUEST", "The delete request is not valid.");
     }
-    if (runner.isRunning()) {
-      return fail("PIPELINE_BUSY", "Cancel the running render before deleting its batch.");
-    }
     const prefix = `${input.externalBatchId}:`;
+    const merging = store
+      .listBatches()
+      .some((batch) => batch.batchId.startsWith(prefix) && batch.status === "merging");
+    if (merging) {
+      return fail("PIPELINE_BUSY", "This run is merging now. Delete it when the merge is finished.");
+    }
     const jobs = listQueue(store).filter((job) => job.batchId.startsWith(prefix));
+    // Stop only this batch's render; other runs keep going.
+    runner.restartCurrent(
+      jobs.map((job) => job.id),
+      "cancelled",
+    );
+    forgetClearedBatches(store, [...new Set(jobs.map((job) => job.batchId))]);
+    const others = new Set(
+      listQueue(store)
+        .filter((job) => job.output && !job.batchId.startsWith(prefix))
+        .map((job) => path.resolve(job.output ?? "")),
+    );
     const dirs = new Set(jobs.map((job) => job.outputDir));
-    for (const directory of dirs) removeAllMp4(directory);
+    for (const directory of dirs) removeAllMp4(directory, others);
     for (const job of jobs) {
       if (job.output) removeQuietly(job.output);
       store.deleteJob(job.id);
@@ -672,6 +885,7 @@ async function mergeAlbum(inputs: string[], output: string, titles: string[]): P
   let files = inputs;
   let names = titles;
   let measured: TrackMeasurement[] | null = null;
+  assertMergeSpace(inputs, output);
   // A stale list must never describe a new file.
   removeTrackList(output);
 

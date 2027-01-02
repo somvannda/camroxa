@@ -85,6 +85,18 @@ describe("starter presets", () => {
     expect(resolvePreset(first, profiles, []).missing).toEqual(['description "Bass Recipe C"']);
     expect(resolvePreset(first, profiles, descriptions).description?.id).toBe("d2");
   });
+
+  it("finds a description that was saved with a subtitle", () => {
+    const long = {
+      id: "d9",
+      name: "Bass Recipe C - Long Build Extended (140 BPM)",
+      needs_custom_mode: true,
+    };
+    const [first] = starterPresets(profiles, [long]);
+    expect(first.description).toEqual({ id: "d9", name: long.name });
+    const twin = { ...long, id: "d10", name: "Bass Recipe C - Short" };
+    expect(starterPresets(profiles, [long, twin])[0].description.id).toBe("");
+  });
 });
 
 describe("stored presets", () => {
