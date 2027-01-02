@@ -177,7 +177,9 @@ export interface CamxoraBridge {
     start(): Promise<IpcResult<{ started: boolean; running: boolean }>>;
     /** Without ids everything stops; with ids only those renders. */
     cancel(jobIds?: string[]): Promise<IpcResult<{ cancelled: boolean; batchIds: string[] }>>;
-    retry(batchId?: string): Promise<IpcResult<{ enqueued: number; started: boolean }>>;
+    retry(
+      batchId?: string,
+    ): Promise<IpcResult<{ enqueued: number; started: boolean; waiting: boolean }>>;
     /** Merge every completed track of one batch on demand. */
     merge(batchId: string): Promise<IpcResult<{ output: string }>>;
     force(request: {

@@ -38,6 +38,8 @@ const EXPORT_CANCEL_GRACE_MS = 5_000;
 const EXPORT_START_TIMEOUT_MS = 60_000;
 /** Hard ceiling for one export; a stuck encoder must not hold the file open. */
 const EXPORT_TIMEOUT_MS = 60 * 60_000;
+/** No frame and no byte for this long means the exporter is frozen. */
+const EXPORT_STALL_MS = 5 * 60_000;
 /**
  * Exporter progress arrives once per encoded frame (tens of messages a second).
  * The shell only needs a smooth strip, so emitted updates are coalesced; the
@@ -61,6 +63,7 @@ interface ExportJob {
   cancelTimer: NodeJS.Timeout | null;
   startTimer: NodeJS.Timeout | null;
   timeoutTimer: NodeJS.Timeout | null;
+  stallTimer: NodeJS.Timeout | null;
   /** Last progress event forwarded to the shell. */
   lastEmitAt: number;
   lastEmitStage: string;
@@ -102,6 +105,7 @@ function totalFramesFor(settings: ResolvedVizzyExportSettings): number {
 
 export class VizzyExportSession {
   private job: ExportJob | null = null;
+  private unresponsive = false;
 
   constructor(private readonly deps: VizzyExportSessionDeps) {}
 
@@ -185,6 +189,7 @@ export class VizzyExportSession {
       cancelTimer: null,
       startTimer: null,
       timeoutTimer: null,
+      stallTimer: null,
       lastEmitAt: 0,
       lastEmitStage: "",
     };
@@ -248,6 +253,7 @@ export class VizzyExportSession {
     const job = this.job;
     if (!job || job.id !== input.jobId) throw new Error("That export is no longer running.");
     if (job.cancelled) throw new Error("The export was cancelled.");
+    this.watchForStall(job);
     const write = job.writeChain.then(() => job.writer.write(input.position, input.data));
     job.writeChain = write.catch(() => undefined);
     await write;
@@ -262,9 +268,34 @@ export class VizzyExportSession {
     job.cancelled = true;
     this.deps.getBridge()?.send({ v: 1, type: "vizzy:export-cancel", jobId: job.id });
     job.cancelTimer = setTimeout(() => {
+      this.unresponsive = true;
       void this.settleWithoutFile(job, { status: "cancelled" });
     }, EXPORT_CANCEL_GRACE_MS);
     return true;
+  }
+
+  /** True once after the editor ignored a cancel or froze; reading resets it. */
+  takeUnresponsive(): boolean {
+    const value = this.unresponsive;
+    this.unresponsive = false;
+    return value;
+  }
+
+  private watchForStall(job: ExportJob): void {
+    if (job.settled) return;
+    // Progress arrives per frame: move the deadline, do not rebuild the timer.
+    if (job.stallTimer) {
+      job.stallTimer.refresh();
+      return;
+    }
+    job.stallTimer = setTimeout(() => {
+      this.unresponsive = true;
+      logger.warn("vizzy export stalled", { file: job.fileName, frames: job.frames });
+      void this.settleWithoutFile(job, {
+        status: "failed",
+        message: "The render stopped making progress.",
+      });
+    }, EXPORT_STALL_MS);
   }
 
   /** Cancel whatever this surface is running (used when it is closing). */
@@ -287,6 +318,7 @@ export class VizzyExportSession {
         });
       }, EXPORT_TIMEOUT_MS);
     }
+    this.watchForStall(job);
     const total = Math.max(1, Math.round(Number(payload.total) || totalFramesFor(job.settings)));
     const done = Math.min(total, Math.max(0, Math.round(Number(payload.done) || 0)));
     job.frames = Math.max(job.frames, done);
@@ -447,8 +479,10 @@ export class VizzyExportSession {
     if (job.cancelTimer) clearTimeout(job.cancelTimer);
     if (job.startTimer) clearTimeout(job.startTimer);
     if (job.timeoutTimer) clearTimeout(job.timeoutTimer);
+    if (job.stallTimer) clearTimeout(job.stallTimer);
     job.cancelTimer = null;
     job.startTimer = null;
     job.timeoutTimer = null;
+    job.stallTimer = null;
   }
 }

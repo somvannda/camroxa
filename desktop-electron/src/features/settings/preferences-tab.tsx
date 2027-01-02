@@ -202,7 +202,7 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
         return;
       }
       setDiagnosticsId(result.data.uploadId);
-      toast("Diagnostics bundle prepared.", "success");
+      toast("Your log file is selected in the folder that opened.", "success");
     } catch {
       setDiagnosticsError("Diagnostics could not be prepared.");
     } finally {
@@ -682,20 +682,20 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
             disabled={diagnosticsBusy}
             onClick={() => void sendDiagnostics()}
           >
-            <Icon name="fa-upload" size={14} />
-            Send diagnostics
+            <Icon name="fa-folder-open" size={14} />
+            Show log file
           </Button>
           {diagnosticsId ? (
             <span className="inline-flex items-center gap-1.5 text-meta text-success">
               <Icon name="fa-circle-check" size={14} />
-              Prepared · <span className="font-mono text-tabular">{diagnosticsId}</span>
+              Ready · <span className="font-mono text-tabular">{diagnosticsId}</span>
             </span>
           ) : null}
         </div>
         {diagnosticsError ? <ErrorBanner message={diagnosticsError} /> : null}
         <Note>
-          This build writes the diagnostics reference locally. Uploading the bundle to the support
-          service is not enabled yet.
+          This opens the folder with today's log file selected. Send that file to support when a
+          video does not render. Nothing is uploaded by itself.
         </Note>
       </Section>
 
