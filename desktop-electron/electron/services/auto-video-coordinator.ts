@@ -19,13 +19,16 @@ import { apiRequest, apiRequestBytes } from "./api-client";
 import { cachedImageMatches, writeCachedImage } from "./image-cache";
 import { isPathInside } from "./media-utils";
 import { getDevicePreferences } from "./device-settings";
+import { getRunFolders, isInMovedRunFolder } from "./run-folders";
+import { resolveRunPath, runKeyOf } from "../shared/run-folders";
 import { sessionStore } from "./session";
-import { listQueue } from "./pipeline-queue";
+import { forgetClearedBatches, listQueue, readClearedBatches } from "./pipeline-queue";
 import { enqueuePipelineRequest } from "./pipeline-enqueue";
 import { listVideoTemplates } from "./video-templates";
 import {
   selectAutoVideoCandidate,
   type AutoVideoBranch,
+  type AutoVideoCandidate,
   type AutoVideoHistoryBatch,
   type AutoVideoProfile,
   type AutoVideoProgressRow,
@@ -39,6 +42,12 @@ import type {
 
 const DEFAULT_INTERVAL_MS = 12_000;
 const DEFAULT_CACHE_MS = 15_000;
+/**
+ * Runs this close to the newest one still render by themselves. Saved sessions
+ * are often started hours apart, and one hour dropped the earlier session while
+ * its videos were still waiting. Yesterday's runs stay out.
+ */
+const ACTIVE_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 export interface AutoVideoCoordinatorDeps {
   store: Store;
@@ -192,8 +201,8 @@ export class AutoVideoCoordinator {
           ? rawRows
           : rawRows.map((row) => {
               const runDir = clean(row.meta.run_dir);
-              if (!runDir || path.isAbsolute(runDir)) return row;
-              return { ...row, meta: { ...row.meta, run_dir: path.resolve(sunoRoot, runDir) } };
+              if (!runDir) return row;
+              return { ...row, meta: { ...row.meta, run_dir: this.resolveRun(runDir) } };
             });
       const batches = asArray<AutoVideoHistoryBatch>(history.data);
       if (rows.length === 0 || batches.length === 0) {
@@ -215,7 +224,7 @@ export class AutoVideoCoordinator {
         latestGenerationAt > 0
           ? rows.filter((row) => {
               const at = startedAt(row);
-              return at > 0 && latestGenerationAt - at <= 60 * 60 * 1000;
+              return at > 0 && latestGenerationAt - at <= ACTIVE_WINDOW_MS;
             })
           : rows;
 
@@ -231,6 +240,7 @@ export class AutoVideoCoordinator {
         profiles,
         templates,
         localJobs: listQueue(this.deps.store),
+        clearedBatchIds: new Set(readClearedBatches(this.deps.store)),
         resolveBackground: (row, branch) => this.resolveBackground(row, branch),
       });
       if (!candidate) {
@@ -242,26 +252,7 @@ export class AutoVideoCoordinator {
         return;
       }
 
-      const outputDir =
-        sunoRoot && !path.isAbsolute(candidate.outputDir)
-          ? path.resolve(sunoRoot, candidate.outputDir)
-          : candidate.outputDir;
-      const result = enqueuePipelineRequest({
-        store: this.deps.store,
-        templatesRoot: this.deps.templatesRoot,
-        request: {
-          batchId: candidate.pipelineBatchId,
-          outputDir,
-          merge: candidate.merge,
-          mergeName: candidate.mergeName,
-          jobs: candidate.jobs.map((job) => ({
-            ...job,
-            audioDir: path.isAbsolute(job.audioDir)
-              ? job.audioDir
-              : path.resolve(sunoRoot || outputDir, job.audioDir),
-          })),
-        },
-      });
+      const result = this.enqueueCandidate(candidate);
 
       if (result.created > 0) {
         this.lastSkip = "";
@@ -306,6 +297,111 @@ export class AutoVideoCoordinator {
   }
 
   /* ------------------------------------------------------------------ */
+
+  private enqueueCandidate(candidate: AutoVideoCandidate) {
+    const outputDir = this.resolveRun(candidate.outputDir);
+    return enqueuePipelineRequest({
+      store: this.deps.store,
+      templatesRoot: this.deps.templatesRoot,
+      request: {
+        batchId: candidate.pipelineBatchId,
+        outputDir,
+        merge: candidate.merge,
+        mergeName: candidate.mergeName,
+        jobs: candidate.jobs.map((job) => ({
+          ...job,
+          audioDir: this.sunoOutputDir()
+            ? this.resolveRun(job.audioDir)
+            : path.resolve(outputDir, job.audioDir),
+        })),
+      },
+    });
+  }
+
+  /** The template the channel uses now, or null when it is not installed. */
+  async currentTemplate(pipelineBatchId: string, branch: AutoVideoBranch): Promise<string | null> {
+    const profileId = pipelineBatchId.split(":")[2] ?? "";
+    if (!profileId) return null;
+    this.profilesCache = null;
+    this.templatesCache = null;
+    const profile = (await this.profiles()).find((item) => clean(item.id) === profileId);
+    const templateId = clean(
+      branch === "long" ? profile?.video_template_id : profile?.reel_template_id,
+    );
+    if (!templateId) return null;
+    const installed = await this.templates();
+    return installed.some((item) => item.id === templateId && item.kind === branch)
+      ? templateId
+      : null;
+  }
+
+  /**
+   * Queue one Progress row again from the platform data.
+   *
+   * Used by "Force regenerate MP4s" when the local queue no longer has the row,
+   * for example after "Clear finished". It follows the same readiness rules.
+   */
+  async enqueueRow(target: {
+    batchId: string;
+    profileId: string;
+    role: string;
+  }): Promise<{ created: number; branches: AutoVideoBranch[]; outputDir: string }> {
+    this.profilesCache = null;
+    this.templatesCache = null;
+    const [settings, progress, history, profiles, templates] = await Promise.all([
+      this.settings(),
+      this.request({ method: "GET", path: "/progress", query: { limit: 100 } }),
+      this.request({ method: "GET", path: "/music/history", query: { limit: 100 } }),
+      this.profiles(),
+      this.templates(),
+    ]);
+    const row = asArray<AutoVideoProgressRow>(progress.data).find(
+      (item) =>
+        (clean(item?.meta?.batch_id) || clean(item?.batch)) === target.batchId &&
+        clean(item.meta.profile_id) === target.profileId &&
+        (clean(item.meta.role) || "OK").toUpperCase() === target.role.toUpperCase(),
+    );
+    const branches: AutoVideoBranch[] = [];
+    let created = 0;
+    let outputDir = "";
+    if (!row) return { created, branches, outputDir };
+    const ready: AutoVideoProgressRow = {
+      ...row,
+      meta: {
+        ...row.meta,
+        pipeline_complete: false,
+        run_dir: this.resolveRun(clean(row.meta.run_dir)),
+      },
+    };
+    for (const branch of ["long", "reel"] as const) {
+      if (!settings[branch]) continue;
+      const candidate = selectAutoVideoCandidate({
+        settings: { ...settings, long: branch === "long", reel: branch === "reel" },
+        rows: [ready],
+        batches: asArray<AutoVideoHistoryBatch>(history.data),
+        profiles,
+        templates,
+        localJobs: listQueue(this.deps.store),
+        resolveBackground: (item, side) => this.resolveBackground(item, side),
+      });
+      if (!candidate) continue;
+      const result = this.enqueueCandidate(candidate);
+      if (result.created === 0) continue;
+      forgetClearedBatches(this.deps.store, [candidate.pipelineBatchId]);
+      created += result.created;
+      branches.push(branch);
+      outputDir = this.resolveRun(candidate.outputDir);
+    }
+    return { created, branches, outputDir };
+  }
+
+  private resolveRun(value: string): string {
+    return resolveRunPath(value, this.sunoOutputDir(), getRunFolders(this.deps.store));
+  }
+
+  private isManaged(root: string, target: string): boolean {
+    return isPathInside(root, target) || isInMovedRunFolder(target, this.deps.store);
+  }
 
   private sunoOutputDir(): string {
     try {
@@ -465,10 +561,8 @@ export class AutoVideoCoordinator {
       const role = clean(meta.role) || "OK";
       const runDir = clean(meta.run_dir);
       if (!batchId || !profileId || !runDir) continue;
-      const absoluteRunDir = path.isAbsolute(runDir)
-        ? path.resolve(runDir)
-        : path.resolve(root, runDir);
-      if (!isPathInside(root, absoluteRunDir)) continue;
+      const absoluteRunDir = path.resolve(this.resolveRun(runDir));
+      if (!this.isManaged(root, absoluteRunDir)) continue;
 
       const found: Record<string, string> = {};
       for (const [key, stems] of assetStems) {
@@ -491,9 +585,9 @@ export class AutoVideoCoordinator {
       }
       if (Object.keys(found).length === 0) continue;
 
-      const relativeRunDir = path
-        .relative(path.resolve(root), absoluteRunDir)
-        .replace(/\//g, "\\");
+      const relativeRunDir = isPathInside(root, absoluteRunDir)
+        ? path.relative(path.resolve(root), absoluteRunDir).replace(/\//g, "\\")
+        : runKeyOf(absoluteRunDir);
       items.push({
         batch_id: batchId,
         profile_id: profileId,
@@ -548,7 +642,7 @@ export class AutoVideoCoordinator {
       const text = clean(value);
       if (!text) return;
       const absolute = path.isAbsolute(text) ? text : path.resolve(runDir, text);
-      if (!isPathInside(root, absolute)) return;
+      if (!this.isManaged(root, absolute)) return;
       wanted.set(absolute.toLowerCase(), absolute);
     };
     const branches: AutoVideoBranch[] = [];
@@ -598,7 +692,7 @@ export class AutoVideoCoordinator {
         typeof job.output_image_path === "string" ? job.output_image_path : "",
       );
       if (!target) continue;
-      const absolute = path.isAbsolute(target) ? target : path.resolve(root, target);
+      const absolute = this.resolveRun(target);
       const desired = wanted.get(absolute.toLowerCase());
       if (!desired) continue;
       const jobId = clean(typeof job.id === "string" ? job.id : "");

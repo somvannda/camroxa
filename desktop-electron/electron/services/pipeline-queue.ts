@@ -258,13 +258,69 @@ export function updateQueueJob(
   });
 }
 
+/** Change what a row renders (folder, files, template) and keep its id. */
+export function rewriteQueueJob(
+  store: Store,
+  id: string,
+  patch: Partial<
+    Pick<PipelineQueueInput, "audioPath" | "backgroundPath" | "logoPath" | "outputDir" | "templateId">
+  > & { output?: string | null },
+): void {
+  const record = store.listJobs().find((job) => job.id === id);
+  const payload = record ? parsePayload(record.payload) : null;
+  if (!record || !payload) return;
+  const { output, ...fields } = patch;
+  store.deleteJob(id);
+  store.createJob({
+    ...record,
+    payload: JSON.stringify({ ...payload, ...fields }),
+    outputPath: output === undefined ? record.outputPath : output,
+    updatedAt: Date.now(),
+  });
+}
+
+const CLEARED_KEY = "pipeline.clearedBatches";
+const CLEARED_LIMIT = 500;
+
+/** Runs the user cleared. Auto-video must not mistake them for new work. */
+export function readClearedBatches(store: Store): string[] {
+  try {
+    const value: unknown = JSON.parse(store.getMeta(CLEARED_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function forgetClearedBatches(store: Store, batchIds: string[]): void {
+  const drop = new Set(batchIds);
+  const kept = readClearedBatches(store).filter((id) => !drop.has(id));
+  store.setMeta(CLEARED_KEY, JSON.stringify(kept));
+}
+
+/**
+ * Remove finished runs from the list; files stay on disk.
+ *
+ * A run is cleared only as a whole. Removing just its finished tracks made a
+ * later merge contain only the tracks that were left.
+ */
 export function clearFinishedJobs(store: Store): number {
+  const open = new Set<string>();
+  const queue = listQueue(store);
+  for (const item of queue) {
+    if (item.status !== "done" && item.status !== "cancelled") open.add(item.batchId);
+  }
+  const cleared = new Set<string>();
   let removed = 0;
-  for (const item of listQueue(store)) {
-    if (item.status === "done" || item.status === "cancelled") {
-      store.deleteJob(item.id);
-      removed += 1;
-    }
+  for (const item of queue) {
+    if (open.has(item.batchId)) continue;
+    store.deleteJob(item.id);
+    cleared.add(item.batchId);
+    removed += 1;
+  }
+  if (cleared.size > 0) {
+    const ids = [...readClearedBatches(store).filter((id) => !cleared.has(id)), ...cleared];
+    store.setMeta(CLEARED_KEY, JSON.stringify(ids.slice(-CLEARED_LIMIT)));
   }
   return removed;
 }

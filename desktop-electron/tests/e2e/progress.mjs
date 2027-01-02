@@ -394,8 +394,8 @@ async function successWithManualRecovery() {
   let progressRequests = 0;
   const syncBodies = [];
   const menuCalls = [];
-  const recoveryDir = path.join(artifacts, "e2e-progress-success", "recovered");
-  fs.rmSync(recoveryDir, { recursive: true, force: true });
+  const planned = { runDir: "" };
+  const syncedRuns = [];
   let recoveryUrl = "";
   const rows = successRows();
   let pendingDownloads = { items: [] };
@@ -410,6 +410,7 @@ async function successWithManualRecovery() {
       });
     },
     "GET /music/downloads/pending": (_request, response) => json(response, 200, pendingDownloads),
+    "GET /music/history": (_request, response) => json(response, 200, { batches: [] }),
     "POST /music/downloads/sync": (_request, response) => json(response, 200, { updated: 0 }),
     "GET /downloads/1.mp3": (_request, response) => {
       response.writeHead(200, {
@@ -432,7 +433,10 @@ async function successWithManualRecovery() {
       menuCalls.push("image-retry");
       json(response, 200, { updated: 1 });
     },
-    "POST /music/downloads/batch-redownload-plan": (_request, response) => {
+    "POST /music/downloads/batch-redownload-plan": async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      planned.runDir = JSON.parse(body).run_dir;
       menuCalls.push("redownload-plan");
       json(response, 200, {
         items: [
@@ -441,7 +445,7 @@ async function successWithManualRecovery() {
             title: "Recovered",
             download_url: recoveryUrl,
             fallback_download_url: null,
-            target_path: path.join(recoveryDir, "1. Recovered.mp3"),
+            target_path: `${planned.runDir}\\1. Recovered.mp3`,
           },
         ],
       });
@@ -454,7 +458,10 @@ async function successWithManualRecovery() {
       menuCalls.push("retry-suno");
       json(response, 202, { batch_id: "NS-2601", song_id: "song-suno-1", status: "retrying" });
     },
-    "POST /progress/sync-local": (_request, response) => {
+    "POST /progress/sync-local": async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      syncedRuns.push(...JSON.parse(body).items);
       menuCalls.push("sync-local");
       json(response, 200, { updated: 1 });
     },
@@ -558,9 +565,47 @@ async function successWithManualRecovery() {
       menuCalls.includes("redownload-plan") && menuCalls.includes("sync-local"),
       "Download missing MP3s did not plan and persist the recovery",
     );
-    const recoveredFile = path.join(recoveryDir, "1. Recovered.mp3");
+    const rowDir = RUN_MISSING;
+    const recoveredFile = path.join(rowDir, "1. Recovered.mp3");
     assert(fs.existsSync(recoveredFile), "Download missing MP3s did not write the file");
     assert(fs.statSync(recoveredFile).size === MP3_BYTES.length, "Recovered MP3 has the wrong size");
+
+    // Change run folder: pick a folder outside the Suno folder, like a real drive.
+    const elsewhere = path.join(artifacts, "e2e-progress-success", "other-drive", "My Videos");
+    fs.rmSync(path.dirname(elsewhere), { recursive: true, force: true });
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, "holiday.mp4"), "mine");
+    await app.evaluate(({ dialog }, picked) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
+    }, elsewhere);
+    syncedRuns.length = 0;
+    await (await openRowMenu())
+      .getByRole("menuitem", { name: /Change run folder/ })
+      .click();
+    await page.getByText(/Run folder changed to/).first().waitFor({ timeout: 15_000 });
+    const movedDir = path.join(elsewhere, path.basename(rowDir));
+    assert(
+      fs.existsSync(path.join(movedDir, "1. Recovered.mp3")),
+      "Change run folder did not copy the song",
+    );
+    assert(fs.existsSync(path.join(elsewhere, "holiday.mp4")), "Unrelated files must stay");
+    const change = syncedRuns.find((item) => item.persist_batch_run_dir === true);
+    assert(
+      change?.run_dir === `My Videos\\${path.basename(rowDir)}`,
+      `The platform must get a portable key, got ${change?.run_dir}`,
+    );
+    const resolvedRun = await page.evaluate(
+      (key) => window.camxora.files.ensureDir(key),
+      change.run_dir,
+    );
+    assert(resolvedRun.ok && resolvedRun.data === movedDir, "The new folder is not remembered");
+
+    // Force regenerate asks first, then says why it cannot start.
+    await (await openRowMenu())
+      .getByRole("menuitem", { name: "Force regenerate MP4s" })
+      .click();
+    await page.getByTestId("force-regenerate-confirm").click();
+    await page.getByText(/cannot render yet/).first().waitFor({ timeout: 15_000 });
 
     assert((await rowsLocator.count()) === 7, "Expected seven operational rows");
 

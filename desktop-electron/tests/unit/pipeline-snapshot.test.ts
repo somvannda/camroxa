@@ -58,7 +58,7 @@ describe("pipeline snapshot", () => {
   it("keeps active, failed and cancelled rows but caps finished history", () => {
     const jobs = [
       ...Array.from({ length: 5 }, (_, index) =>
-        job({ id: `done-${index}`, status: "done" }),
+        job({ id: `done-${index}`, batchId: `old-${index}`, status: "done" }),
       ),
       job({ id: "failed", status: "failed" }),
       job({ id: "cancelled", status: "cancelled" }),
@@ -76,7 +76,7 @@ describe("pipeline snapshot", () => {
 
   it("never hides a non-done row, even with a zero limit", () => {
     const kept = capFinishedJobs(
-      [job({ status: "queued" }), job({ id: "failed", status: "failed" }), job()],
+      [job({ status: "queued" }), job({ id: "failed", status: "failed" }), job({ id: "old", batchId: "old" })],
       0,
     );
     expect(kept.map((item) => item.id)).toEqual(["job-1", "failed"]);
@@ -84,9 +84,18 @@ describe("pipeline snapshot", () => {
 
   it("caps a large finished history to the default limit", () => {
     const jobs = Array.from({ length: SNAPSHOT_DONE_LIMIT + 50 }, (_, index) =>
-      job({ id: `done-${index}` }),
+      job({ id: `done-${index}`, batchId: `old-${index}` }),
     );
     expect(capFinishedJobs(jobs)).toHaveLength(SNAPSHOT_DONE_LIMIT);
+  });
+
+  it("never shows half of a finished batch", () => {
+    const jobs = Array.from({ length: 30 }, (_, index) =>
+      job({ id: `done-${index}`, batchId: `run-${Math.floor(index / 10)}` }),
+    );
+    const kept = capFinishedJobs(jobs, 15);
+    expect(kept).toHaveLength(20);
+    expect(kept.some((item) => item.batchId === "run-2")).toBe(false);
   });
 
   it("counts every batch in one pass", () => {
@@ -139,7 +148,7 @@ describe("pipeline snapshot", () => {
       ...Array.from({ length: SNAPSHOT_DONE_LIMIT + 25 }, (_, index) =>
         job({
           id: `done-${index}`,
-          batchId: index % 2 === 0 ? "batch-1" : "batch-2",
+          batchId: `old-${index}`,
           status: "done",
         }),
       ),

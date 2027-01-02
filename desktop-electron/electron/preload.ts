@@ -104,7 +104,7 @@ const bridge = {
     list: () => invoke("pipeline:list"),
     enqueue: (request: unknown) => invoke("pipeline:enqueue", request),
     start: () => invoke("pipeline:start"),
-    cancel: () => invoke("pipeline:cancel"),
+    cancel: (jobIds?: string[]) => invoke("pipeline:cancel", jobIds ? { jobIds } : {}),
     retry: (batchId?: string) => invoke("pipeline:retry", batchId ? { batchId } : {}),
     merge: (batchId: string) => invoke("pipeline:merge", { batchId }),
     force: (request: unknown) => invoke("pipeline:force", request),
@@ -112,6 +112,11 @@ const bridge = {
       invoke("pipeline:delete-external", { externalBatchId }),
     clear: () => invoke("pipeline:clear"),
     reveal: (path: string) => invoke("pipeline:reveal", { path }),
+    onLargeMerge: (callback: (payload: unknown) => void) => {
+      const listener = (_event: unknown, payload: unknown) => callback(payload);
+      ipcRenderer.on("pipeline:large-merge", listener);
+      return () => ipcRenderer.removeListener("pipeline:large-merge", listener);
+    },
     onChange: (callback: (payload: unknown) => void) => {
       const listener = (_event: unknown, payload: unknown) => callback(payload);
       ipcRenderer.on("pipeline:changed", listener);

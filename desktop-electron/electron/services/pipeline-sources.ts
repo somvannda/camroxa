@@ -25,7 +25,8 @@ export function normaliseSongName(value: string): string {
     .replace(/^\s*\d+\s*[.)\-–]?\s*/, "")
     .replace(/[_\s-]+(alt|ok)\s*$/i, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
 }
 

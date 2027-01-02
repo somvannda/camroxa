@@ -511,8 +511,10 @@ try {
   if (fs.existsSync(path.join(outDir, "Dusk Between Us_2211.mp4"))) {
     fail("Force regenerate left a stale merged MP4 behind");
   }
-  if (mp4s(outDir).length !== 3) {
-    fail(`Force regenerate must leave exactly two tracks + one merge, got ${JSON.stringify(mp4s(outDir))}`);
+  // The other batch shares this folder; regenerating must not delete its video.
+  if (!fs.existsSync(forcedDone.output)) fail("Force regenerate deleted another batch's video");
+  if (mp4s(outDir).length !== 4) {
+    fail(`Force regenerate must leave two tracks, one merge and the other batch's track, got ${JSON.stringify(mp4s(outDir))}`);
   }
   fs.rmSync(repairTarget, { force: true });
   const repaired = await window.evaluate(async () =>

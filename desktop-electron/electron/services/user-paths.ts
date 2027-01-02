@@ -1,10 +1,11 @@
 /**
- * Electron-aware wrapper around `resolveUnderBase`: the configured Suno output
- * folder first, then the managed downloads folder.
+ * Electron-aware run path resolver: a run the user moved first, then the
+ * configured Suno output folder, then the managed downloads folder.
  */
 import { getDevicePreferences } from "./device-settings";
 import { getAppPaths } from "./paths";
-import { resolveUnderBase } from "../shared/user-paths";
+import { getRunFolders } from "./run-folders";
+import { resolveRunPath } from "../shared/run-folders";
 
 export function userDataRoot(): string {
   const configured = getDevicePreferences().sunoOutputDir.trim();
@@ -12,5 +13,5 @@ export function userDataRoot(): string {
 }
 
 export function resolveUserPath(value: string): string {
-  return resolveUnderBase(value, userDataRoot());
+  return resolveRunPath(value, userDataRoot(), getRunFolders());
 }

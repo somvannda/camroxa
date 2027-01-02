@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { formatGigabytes } from "../shared/merge-size";
 import { ffmpegExecutable } from "./ffmpeg";
 
 export type MergeMode = "copy" | "reencode";
@@ -81,11 +82,45 @@ export function writeConcatList(plan: MergePlan): void {
   fs.writeFileSync(plan.listFile, plan.inputs.map(concatListLine).join("\n") + "\n", "utf8");
 }
 
-export function mergeVideos(plan: MergePlan, timeoutMs = 60 * 60 * 1000): Promise<MergeResult> {
+const HOUR_MS = 60 * 60 * 1000;
+
+/** Fail early, with the numbers, instead of after writing until the disk is full. */
+export function assertMergeSpace(
+  inputs: string[],
+  output: string,
+  freeBytes: (directory: string) => number = (directory) => {
+    const stats = fs.statfsSync(directory);
+    return stats.bavail * stats.bsize;
+  },
+): void {
+  let needed = 0;
+  let free = Number.POSITIVE_INFINITY;
+  try {
+    for (const input of inputs) needed += fs.statSync(input).size;
+    free = freeBytes(path.dirname(path.resolve(output)));
+  } catch {
+    return;
+  }
+  if (free >= needed * 1.02) return;
+  throw new Error(
+    `Not enough free space on ${path.parse(path.resolve(output)).root} to merge: ${formatGigabytes(needed)} needed, ${formatGigabytes(free)} free.`,
+  );
+}
+
+/**
+ * The file appears under its real name only when it is complete. A merge that
+ * fails, times out or is killed can therefore never be mistaken for an album.
+ */
+export function mergeVideos(
+  plan: MergePlan,
+  timeoutMs = plan.mode === "reencode" ? 12 * HOUR_MS : 2 * HOUR_MS,
+): Promise<MergeResult> {
   writeConcatList(plan);
+  const partial = `${plan.output}.merging`;
+  const args = [...plan.args.slice(0, -1), "-f", /\.webm$/i.test(plan.output) ? "webm" : "mp4", partial];
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const child = spawn(ffmpegExecutable(), plan.args, { windowsHide: true });
+    const child = spawn(ffmpegExecutable(), args, { windowsHide: true });
     let stderr = "";
     const timer = setTimeout(() => {
       child.kill();
@@ -100,9 +135,7 @@ export function mergeVideos(plan: MergePlan, timeoutMs = 60 * 60 * 1000): Promis
         /* best effort */
       }
       try {
-        if (fs.existsSync(plan.output) && fs.statSync(plan.output).size === 0) {
-          fs.rmSync(plan.output, { force: true });
-        }
+        fs.rmSync(partial, { force: true });
       } catch {
         /* best effort */
       }
@@ -116,22 +149,32 @@ export function mergeVideos(plan: MergePlan, timeoutMs = 60 * 60 * 1000): Promis
       reject(error);
     });
     child.on("close", (code) => {
-      cleanup();
       if (code !== 0) {
+        cleanup();
         reject(new Error(stderr.trim() || `FFmpeg merge exited with ${code}`));
         return;
       }
       let bytes = 0;
       try {
-        bytes = fs.statSync(plan.output).size;
+        bytes = fs.statSync(partial).size;
       } catch {
+        cleanup();
         reject(new Error("The merged file was not written."));
         return;
       }
       if (bytes === 0) {
+        cleanup();
         reject(new Error("The merged file is empty."));
         return;
       }
+      try {
+        fs.renameSync(partial, plan.output);
+      } catch (error) {
+        cleanup();
+        reject(new Error(`The merged file could not be saved: ${String(error)}`));
+        return;
+      }
+      cleanup();
       resolve({ output: plan.output, bytes, elapsedMs: Date.now() - started });
     });
   });

@@ -18,7 +18,19 @@ import { createNodeDownloadIo } from "../services/download-io";
 import { getDevicePreferences } from "../services/device-settings";
 import { getAppPaths } from "../services/paths";
 import { isPathInside } from "../services/media-utils";
+import { getRunFolders, saveRunFolders } from "../services/run-folders";
+import {
+  assertWritable,
+  chooseRunFolder,
+  moveRunVideos,
+  prepareRunFolder,
+  retargetRunJobs,
+  type RedownloadItem,
+} from "../services/run-folder-change";
+import { getStore } from "../services/store";
 import { resolveUserPath } from "../services/user-paths";
+import { runKeyOf, withMovedRun } from "../shared/run-folders";
+import { getPipelineControls } from "./pipeline";
 import { logger } from "../services/logger";
 import { fail, ok } from "../shared/types";
 import { toError } from "./errors";
@@ -41,8 +53,10 @@ const recoverSchema = z
 function runKeyFor(absoluteDir: string, root: string): string {
   const resolved = path.resolve(absoluteDir);
   const base = path.resolve(root);
-  if (!isPathInside(base, resolved)) return resolved;
-  return path.relative(base, resolved).replace(/\//g, "\\");
+  if (!isPathInside(base, resolved)) return runKeyOf(resolved);
+  // The platform keeps two names; a deeper folder is found through the local map.
+  const relative = path.relative(base, resolved).replace(/\//g, "\\");
+  return relative.split("\\").length === 2 ? relative : runKeyOf(resolved);
 }
 
 async function downloadToFile(url: string, target: string): Promise<void> {
@@ -120,6 +134,7 @@ export function registerDownloadsIpc(options: DownloadsIpcOptions): void {
     fetchDownload,
     io: createNodeDownloadIo(),
     resolveRoot: resolveDownloadRoot,
+    mapTarget: resolveUserPath,
     reportDownloads: async (items) => {
       const grouped = new Map<
         string,
@@ -256,94 +271,75 @@ export function registerDownloadsIpc(options: DownloadsIpcOptions): void {
     } catch {
       return fail("INVALID_REQUEST", "The recovery request is not valid.");
     }
+    const change = input.mode === "change";
     try {
       const { root } = resolveDownloadRoot();
       const currentRunDir = resolveUserPath(input.currentRunDir || "");
-      const newDir =
-        input.mode === "change" && input.runDir
-          ? path.resolve(input.runDir)
-          : currentRunDir;
-      if (!newDir) return fail("RUN_DIR_MISSING", "This row has no run folder.");
+      if (!currentRunDir) return fail("RUN_DIR_MISSING", "This row has no run folder.");
+      if (change && !input.runDir) return fail("RUN_DIR_MISSING", "Choose a folder first.");
+      const newDir = change
+        ? chooseRunFolder({ picked: input.runDir ?? "", currentDir: currentRunDir, root })
+        : currentRunDir;
+      if (change) {
+        if (path.relative(currentRunDir, newDir) === "") {
+          return fail("RUN_DIR_SAME", "That is already the folder of this run.");
+        }
+        if (getPipelineControls()?.isRowBusy(input.batchId, currentRunDir)) {
+          return fail(
+            "PIPELINE_BUSY",
+            "This run is rendering now. Cancel the video render first, then change the folder.",
+          );
+        }
+      }
+      assertWritable(newDir);
       const runKey = runKeyFor(newDir, root);
 
       const plan = await apiRequest({
         method: "POST",
         path: "/music/downloads/batch-redownload-plan",
-        body: {
-          batch_id: input.batchId,
-          role: input.role || "OK",
-          run_dir: runKey,
-        },
+        body: { batch_id: input.batchId, role: input.role, run_dir: runKey },
       });
-      const planData = (plan.data ?? {}) as {
-        items?: Array<{
-          task_id: string;
-          title?: string | null;
-          download_url: string;
-          fallback_download_url?: string | null;
-          target_path: string;
-        }>;
-      };
+      const items = ((plan.data ?? {}) as { items?: RedownloadItem[] }).items ?? [];
+      const prepared = await prepareRunFolder({
+        currentDir: change ? currentRunDir : "",
+        newDir,
+        items,
+        download: downloadToFile,
+      });
 
-      let downloaded = 0;
-      let skipped = 0;
-      let failed = 0;
-      for (const item of planData.items ?? []) {
-        const target = path.isAbsolute(item.target_path)
-          ? path.resolve(item.target_path)
-          : path.resolve(root, item.target_path);
-        if (input.mode === "missing") {
-          try {
-            if (fs.statSync(target).size > 0) {
-              skipped += 1;
-              continue;
-            }
-          } catch {
-            // Missing: download it.
-          }
-        }
-        try {
-          await downloadToFile(item.download_url, target);
-          downloaded += 1;
-        } catch {
-          if (item.fallback_download_url) {
-            try {
-              await downloadToFile(item.fallback_download_url, target);
-              downloaded += 1;
-              continue;
-            } catch {
-              // fall through
-            }
-          }
-          failed += 1;
-        }
+      const files = fs.readdirSync(newDir);
+      const localMp3Count = files.filter((name) => /\.mp3$/i.test(name)).length;
+      if (change && items.length > 0 && localMp3Count === 0) {
+        return fail(
+          "RUN_DIR_NO_SONGS",
+          `The run folder was not changed: no song could be saved in ${newDir}. ${prepared.reason ?? ""}`.trim(),
+        );
       }
 
-      if (input.mode === "change" && currentRunDir && currentRunDir !== newDir) {
-        try {
-          fs.mkdirSync(newDir, { recursive: true });
-          for (const entry of fs.readdirSync(currentRunDir, { withFileTypes: true })) {
-            if (!entry.isFile()) continue;
-            if (!/\.(png|jpe?g|webp)$/i.test(entry.name)) continue;
-            fs.copyFileSync(
-              path.join(currentRunDir, entry.name),
-              path.join(newDir, entry.name),
-            );
-          }
-        } catch {
-          // Artwork is best effort; MP3 recovery still succeeds.
+      if (prepared.readyTaskIds.length > 0) {
+        const primary = ["OK", "PRIMARY"].includes(input.role.toUpperCase());
+        await apiRequest({
+          method: "POST",
+          path: "/music/downloads/sync",
+          body: {
+            items: prepared.readyTaskIds.map((taskId) => ({
+              task_id: taskId,
+              ...(primary
+                ? { downloaded_primary: true, output_dir_primary: runKey }
+                : { downloaded_secondary: true, output_dir_secondary: runKey }),
+            })),
+          },
+        });
+      }
+      const artwork: Record<string, string> = {};
+      for (const kind of ["background", "thumbnail"]) {
+        for (const ratio of ["16x9", "9x16"]) {
+          const found = files.find((name) =>
+            new RegExp(`^${kind}[-_]${ratio}\\.(png|jpe?g|webp)$`, "i").test(name),
+          );
+          if (found) artwork[`${kind}_${ratio}_path`] = found;
         }
       }
-
-      let localMp3Count = 0;
-      try {
-        localMp3Count = fs
-          .readdirSync(newDir)
-          .filter((name) => /\.mp3$/i.test(name)).length;
-      } catch {
-        localMp3Count = downloaded;
-      }
-
       await apiRequest({
         method: "POST",
         path: "/progress/sync-local",
@@ -352,25 +348,66 @@ export function registerDownloadsIpc(options: DownloadsIpcOptions): void {
             {
               batch_id: input.batchId,
               profile_id: input.profileId,
-              role: input.role || "OK",
+              role: input.role,
               run_dir: runKey,
-              persist_batch_run_dir: input.mode === "change",
+              persist_batch_run_dir: change,
               local_mp3_count: localMp3Count,
               expected: input.expected ?? localMp3Count,
+              ...artwork,
             },
           ],
         },
       });
 
+      let moved = 0;
+      let resumed = 0;
+      if (change) {
+        // From here on every lookup of this run uses the new folder.
+        saveRunFolders(
+          withMovedRun(getRunFolders(), {
+            root,
+            currentDir: currentRunDir,
+            currentKey: input.currentRunDir,
+            newDir,
+          }),
+        );
+        const videos = await moveRunVideos(currentRunDir, newDir);
+        moved = videos.size;
+        const jobIds = retargetRunJobs(getStore(), {
+          externalBatchId: input.batchId,
+          currentDir: currentRunDir,
+          newDir,
+          moved: videos,
+        });
+        resumed = getPipelineControls()?.resume(jobIds) ?? 0;
+      }
+
+      const outcome = {
+        copied: prepared.copied,
+        downloaded: prepared.downloaded,
+        skipped: prepared.skipped,
+        failed: prepared.failed,
+        moved,
+        resumed,
+        runDir: newDir,
+      };
       logger.info("row recovery finished", {
         batchId: input.batchId,
         mode: input.mode,
-        downloaded,
-        skipped,
-        failed,
+        ...outcome,
+        ...(prepared.reason ? { reason: prepared.reason } : {}),
       });
-      return ok({ downloaded, skipped, failed, runDir: runKey });
+      return ok(outcome);
     } catch (error) {
+      logger.warn("row recovery failed", {
+        batchId: input.batchId,
+        mode: input.mode,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      // A folder problem carries a useful message; `toError` would hide it.
+      if (error instanceof Error && error.message.startsWith("Camxora cannot write")) {
+        return fail("RUN_DIR_NOT_WRITABLE", error.message);
+      }
       return toError(error);
     }
   });

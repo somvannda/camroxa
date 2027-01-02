@@ -107,6 +107,11 @@ describe("auto-video candidate selection", () => {
     });
   });
 
+  it("does not render a run again after the user cleared it", () => {
+    const input = baseInput({ clearedBatchIds: new Set(["b1:long:p1:ok"]) });
+    expect(selectAutoVideoCandidate(input)).toBeNull();
+  });
+
   it("uses the alt run folder and album for the secondary side", () => {
     const input = baseInput();
     input.rows[0].meta.role = "alt";

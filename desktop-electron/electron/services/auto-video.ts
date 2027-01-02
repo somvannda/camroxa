@@ -126,6 +126,8 @@ export interface AutoVideoSelectInput {
   profiles: AutoVideoProfile[];
   templates: AutoVideoTemplate[];
   localJobs: AutoVideoLocalJob[];
+  /** Finished runs the user cleared from the list; they stay finished. */
+  clearedBatchIds?: ReadonlySet<string>;
   /** Returns a readable absolute background file, or null when it is not ready. */
   resolveBackground: (row: AutoVideoProgressRow, branch: AutoVideoBranch) => string | null;
 }
@@ -274,6 +276,7 @@ export function selectAutoVideoCandidate(
         clean(meta.profile_id),
         clean(meta.role),
       );
+      if (input.clearedBatchIds?.has(pipelineBatchId)) continue;
       const state = localBranchState(
         input.localJobs,
         pipelineBatchId,

@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../components/icon";
 import { Button } from "../../components/button";
@@ -24,6 +32,7 @@ import {
 } from "./progress-format";
 import type { ProgressRow } from "./progress-types";
 import type { PipelineSnapshot } from "../../../electron/shared/types";
+import type { ForceRequest } from "./use-video-pipeline";
 import { localVideoForRow, type LocalVideoSummary } from "./progress-local-video";
 
 const COLUMNS = [
@@ -60,16 +69,12 @@ interface ProgressTableProps {
   onChangeRunFolder?: (row: ProgressRow) => void;
   onUpload?: (row: ProgressRow) => void;
   onDeleteBatch?: (row: ProgressRow) => void;
-  onPipelineCancel?: () => void;
+  onPipelineCancel?: (jobIds: string[]) => void;
   onPipelineClear?: () => void;
   onPipelineMerge?: (batchId: string) => void;
   onPipelineRetry?: (batchId: string) => void;
   onPipelineStart?: () => void;
-  onPipelineForce?: (request: {
-    mode: "force" | "repair" | "single";
-    batchId?: string;
-    jobIds?: string[];
-  }) => void;
+  onPipelineForce?: (request: ForceRequest) => void;
   manualFolderFor?: (row: ProgressRow) => string | null;
 }
 
@@ -404,26 +409,43 @@ export function ProgressTable({
   manualFolderFor,
 }: ProgressTableProps) {
   const [menu, setMenu] = useState<RowMenuState | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const hasUnreportedVideo = rows.some((row) => localVideoState(row).source === "none");
 
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
+    // Scrolling inside the menu must not close it: a run with many tracks has
+    // more actions than fit on a small window.
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      close();
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
     };
     window.addEventListener("click", close);
     window.addEventListener("contextmenu", close);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("click", close);
       window.removeEventListener("contextmenu", close);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("keydown", onKey);
     };
+  }, [menu]);
+
+  // Keep the whole menu on screen whatever its real height is.
+  useLayoutEffect(() => {
+    const element = menuRef.current;
+    if (!menu || !element) return;
+    const top = Math.max(8, Math.min(menu.y, window.innerHeight - element.offsetHeight - 8));
+    const left = Math.max(8, Math.min(menu.x, window.innerWidth - element.offsetWidth - 8));
+    element.style.top = `${top}px`;
+    element.style.left = `${left}px`;
   }, [menu]);
 
   const openMenu = useCallback(
@@ -590,6 +612,7 @@ export function ProgressTable({
     {menu
       ? createPortal(
           <div
+            ref={menuRef}
             role="menu"
             aria-label="Progress row actions"
             className="fixed z-[100] max-h-[calc(100vh-16px)] w-[300px] overflow-y-auto rounded-card border border-border bg-surface-1 p-1 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
@@ -666,14 +689,24 @@ export function ProgressTable({
             </ContextItem>
             <ContextItem
               disabled={!menuLocal?.running || !onPipelineCancel}
-              onClick={() => run(() => onPipelineCancel?.())}
+              onClick={() => run(() => onPipelineCancel?.(rowForceJobIds))}
             >
               <Icon name="fa-stop" size={11} className="mr-2" />
               Cancel video render
             </ContextItem>
             <ContextItem
               disabled={!onPipelineStart}
-              onClick={() => run(() => onPipelineStart?.())}
+              onClick={() =>
+                run(() => {
+                  // A cancelled render is no longer queued, so "start" alone
+                  // could never continue it.
+                  if (menuLocal && (menuLocal.cancelled > 0 || menuLocal.failed > 0)) {
+                    onPipelineForce?.({ mode: "repair", jobIds: rowForceJobIds });
+                  } else {
+                    onPipelineStart?.();
+                  }
+                })
+              }
             >
               <Icon name="fa-play" size={11} className="mr-2" />
               Continue video render
@@ -696,12 +729,17 @@ export function ProgressTable({
               {menuLocal?.mergedPath ? "Merge videos again" : "Merge videos"}
             </ContextItem>
             <ContextItem
-              disabled={!menuLocal || menuLocal.total === 0 || !onPipelineForce}
+              disabled={!onPipelineForce || !menu.row.meta.batch_id || !menu.row.meta.profile_id}
               onClick={() =>
                 run(() =>
                   onPipelineForce?.({
                     mode: "force",
                     jobIds: rowForceJobIds,
+                    row: {
+                      batchId: menu.row.meta.batch_id ?? "",
+                      profileId: menu.row.meta.profile_id ?? "",
+                      role: menu.row.meta.role || "OK",
+                    },
                   }),
                 )
               }

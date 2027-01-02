@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ffmpegExecutable, probe } from "../../electron/services/ffmpeg";
-import { mergeVideos, planConcat } from "../../electron/services/pipeline-merge";
+import { assertMergeSpace, mergeVideos, planConcat } from "../../electron/services/pipeline-merge";
 
 const hasFfmpeg = spawnSync(ffmpegExecutable(), ["-version"], { windowsHide: true }).status === 0;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "camxora-merge-real-"));
@@ -55,6 +55,22 @@ describe.skipIf(!hasFfmpeg)("real ffmpeg merge", () => {
     expect(metadata.durationSec).toBeGreaterThan(0.8);
     expect(metadata.durationSec).toBeLessThan(1.4);
   }, 60_000);
+
+  it("leaves no file behind when the merge fails", async () => {
+    const first = makeVideo("ok.mp4", "red");
+    const broken = path.join(root, "broken.mp4");
+    fs.writeFileSync(broken, "not a video");
+    const output = path.join(root, "failed-merge.mp4");
+    await expect(mergeVideos(planConcat([broken, first], output))).rejects.toThrow();
+    expect(fs.readdirSync(root).filter((name) => name.startsWith("failed-merge"))).toEqual([]);
+  }, 60_000);
+
+  it("says how much space is missing before it starts", () => {
+    const first = makeVideo("space.mp4", "red");
+    const output = path.join(root, "space-merged.mp4");
+    expect(() => assertMergeSpace([first], output, () => 10)).toThrow(/Not enough free space/);
+    expect(() => assertMergeSpace([first], output, () => 1e12)).not.toThrow();
+  });
 
   it("reports the decoded length of an MP3 whose header has no Xing duration", async () => {
     const file = path.join(root, "no-xing.mp3");

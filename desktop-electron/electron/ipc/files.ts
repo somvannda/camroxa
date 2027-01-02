@@ -9,6 +9,7 @@ import {
   cachedImageMatches,
   writeCachedImage,
 } from "../services/image-cache";
+import { isInMovedRunFolder } from "../services/run-folders";
 import { resolveUserPath, userDataRoot } from "../services/user-paths";
 import { fail, ok } from "../shared/types";
 import { toError } from "./errors";
@@ -177,7 +178,10 @@ export function registerFilesIpc(): void {
           path: `/image-jobs/${encodeURIComponent(input.jobId)}/output`,
         });
         if (response.bytes.byteLength > 0) {
-          if (target && isPathInside(userDataRoot(), target)) {
+          if (
+            target &&
+            (isPathInside(userDataRoot(), target) || isInMovedRunFolder(target))
+          ) {
             // A regenerated job writes the same run-folder filename. Refresh
             // the cached bytes and record the job version so preview/video
             // never keep showing the pre-regeneration image.
