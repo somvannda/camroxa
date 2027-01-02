@@ -6,15 +6,17 @@ on:
 permissions:
   contents: read
 jobs:
-  update:
+  render:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        from: ["2.8.0", "2.8.1"]
+        version: ["2.8.0", "2.8.2"]
+        ffmpeg: [with, without]
     env:
-      FROM: ${{ matrix.from }}
+      VERSION: ${{ matrix.version }}
+      ROOT: ${{ github.workspace }}
     defaults:
       run:
         shell: pwsh
@@ -25,15 +27,10 @@ jobs:
         with: { node-version: 24 }
       - run: npm init -y; npm i playwright@1 --no-audit --no-fund
         env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
-      - name: Fresh install of the old version, then update through the live feed
+      - if: matrix.ffmpeg == 'with'
+        run: choco install ffmpeg --yes --no-progress | Select-Object -Last 2
+      - name: Render with the installed app
         run: |
-          curl.exe -sfLo old.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-${{ matrix.from }}.exe
-          Start-Process .\old.exe -ArgumentList '/S' -Wait
-          node update.mjs
-      - name: Fresh install of 2.8.2
-        run: |
-          Get-Process Camxora -ErrorAction SilentlyContinue | Stop-Process -Force
-          curl.exe -sfLo new.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-2.8.2.exe
-          (Get-FileHash new.exe -Algorithm SHA256).Hash
-          Start-Process .\new.exe -ArgumentList '/S' -Wait
-          node open.mjs
+          curl.exe -sfLo app.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-${{ matrix.version }}.exe
+          Start-Process .\app.exe -ArgumentList '/S' -Wait
+          node render.mjs
