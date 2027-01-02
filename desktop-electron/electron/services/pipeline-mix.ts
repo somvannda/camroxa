@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ffmpegExecutable, probe } from "./ffmpeg";
+import { readableToolError, trackTool } from "./ffmpeg-tools";
 import type { MergePlan } from "./pipeline-merge";
 
 /** Long enough to hear the first drop of a slow-building song. */
@@ -119,9 +120,9 @@ export function parseIntegratedLoudness(stderr: string): number | null {
 
 function measureWithFfmpeg(args: string[]): Promise<{ stderr: string; stdout: Buffer }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(ffmpegExecutable(), ["-hide_banner", "-nostats", ...args], {
-      windowsHide: true,
-    });
+    const child = trackTool(
+      spawn(ffmpegExecutable(), ["-hide_banner", "-nostats", ...args], { windowsHide: true }),
+    );
     let stderr = "";
     const stdout: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
@@ -135,7 +136,7 @@ function measureWithFfmpeg(args: string[]): Promise<{ stderr: string; stdout: Bu
     });
     child.on("error", (error) => {
       clearTimeout(timer);
-      reject(error);
+      reject(readableToolError(error));
     });
     child.on("close", (code) => {
       clearTimeout(timer);

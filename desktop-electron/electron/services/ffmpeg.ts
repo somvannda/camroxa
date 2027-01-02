@@ -6,6 +6,7 @@ import { app } from "electron";
 import { logger } from "./logger";
 import { parseProgressLine, progressPercent } from "./ffmpeg-utils";
 import { getDevicePreferences } from "./device-settings";
+import { customTool, readableToolError, toolStarts, trackTool } from "./ffmpeg-tools";
 
 export interface ProbeResult {
   durationSec: number;
@@ -54,21 +55,10 @@ function bundledTool(name: string): string | null {
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
 
-function deviceTool(name: "ffmpeg" | "ffprobe"): string | null {
-  const custom = getDevicePreferences().ffmpegPath;
-  if (!custom || !path.isAbsolute(custom) || !fs.existsSync(custom)) return null;
-  if (name === "ffmpeg") return custom;
-  const sibling = path.join(
-    path.dirname(custom),
-    process.platform === "win32" ? "ffprobe.exe" : "ffprobe",
-  );
-  return fs.existsSync(sibling) ? sibling : null;
-}
-
 function resolveTool(name: "ffmpeg" | "ffprobe"): string {
   const fromEnv = process.env[name === "ffmpeg" ? "CAMXORA_FFMPEG_PATH" : "CAMXORA_FFPROBE_PATH"];
   if (fromEnv) return fromEnv;
-  return deviceTool(name) ?? bundledTool(name) ?? name;
+  return customTool(getDevicePreferences().ffmpegPath, name) ?? bundledTool(name) ?? name;
 }
 
 /** Public resolver for modules that spawn FFmpeg/FFprobe directly. */
@@ -83,23 +73,25 @@ export function decodeAudioMonoPcm(filePath: string, sampleRate = 16_000): Promi
       reject(new Error(`Audio file does not exist: ${filePath}`));
       return;
     }
-    const child = spawn(
-      resolveTool("ffmpeg"),
-      [
-        "-v",
-        "error",
-        "-i",
-        filePath,
-        "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        String(Math.max(1, Math.round(sampleRate))),
-        "-f",
-        "s16le",
-        "-",
-      ],
-      { windowsHide: true },
+    const child = trackTool(
+      spawn(
+        resolveTool("ffmpeg"),
+        [
+          "-v",
+          "error",
+          "-i",
+          filePath,
+          "-vn",
+          "-ac",
+          "1",
+          "-ar",
+          String(Math.max(1, Math.round(sampleRate))),
+          "-f",
+          "s16le",
+          "-",
+        ],
+        { windowsHide: true },
+      ),
     );
     const chunks: Buffer[] = [];
     let stderr = "";
@@ -116,7 +108,7 @@ export function decodeAudioMonoPcm(filePath: string, sampleRate = 16_000): Promi
     });
     child.on("error", (error) => {
       clearTimeout(timer);
-      reject(error);
+      reject(readableToolError(error));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -150,28 +142,30 @@ export function extractAudioClip(
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     const start = Math.max(0, Number(startSec) || 0);
     const duration = Math.max(0.05, Number(durationSec) || 0);
-    const child = spawn(
-      resolveTool("ffmpeg"),
-      [
-        "-y",
-        "-v",
-        "error",
-        "-i",
-        inputPath,
-        "-ss",
-        start.toFixed(3),
-        "-t",
-        duration.toFixed(3),
-        "-vn",
-        "-acodec",
-        "pcm_s16le",
-        "-ar",
-        "44100",
-        "-ac",
-        "2",
-        outputPath,
-      ],
-      { windowsHide: true },
+    const child = trackTool(
+      spawn(
+        resolveTool("ffmpeg"),
+        [
+          "-y",
+          "-v",
+          "error",
+          "-i",
+          inputPath,
+          "-ss",
+          start.toFixed(3),
+          "-t",
+          duration.toFixed(3),
+          "-vn",
+          "-acodec",
+          "pcm_s16le",
+          "-ar",
+          "44100",
+          "-ac",
+          "2",
+          outputPath,
+        ],
+        { windowsHide: true },
+      ),
     );
     let stderr = "";
     const timer = setTimeout(() => {
@@ -184,7 +178,7 @@ export function extractAudioClip(
     });
     child.on("error", (error) => {
       clearTimeout(timer);
-      reject(error);
+      reject(readableToolError(error));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -208,7 +202,7 @@ export function extractAudioClip(
 
 function runCapture(command: string, args: string[], timeoutMs = 30_000): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { windowsHide: true });
+    const child = trackTool(spawn(command, args, { windowsHide: true }));
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -223,7 +217,7 @@ function runCapture(command: string, args: string[], timeoutMs = 30_000): Promis
     });
     child.on("error", (error) => {
       clearTimeout(timer);
-      reject(error);
+      reject(readableToolError(error));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -325,10 +319,7 @@ export interface TranscodeCallbacks {
   onError?: (message: string) => void;
 }
 
-export function runTranscode(
-  request: TranscodeRequest,
-  callbacks: TranscodeCallbacks,
-): string {
+export function runTranscode(request: TranscodeRequest, callbacks: TranscodeCallbacks): string {
   if (!fs.existsSync(request.input)) throw new Error("Input file does not exist");
   fs.mkdirSync(path.dirname(request.output), { recursive: true });
 
@@ -364,7 +355,7 @@ export function runTranscode(
     request.output,
   ];
 
-  const child = spawn(resolveTool("ffmpeg"), args, { windowsHide: true });
+  const child = trackTool(spawn(resolveTool("ffmpeg"), args, { windowsHide: true }));
   jobs.set(jobId, child);
 
   let frame = 0;
@@ -438,21 +429,11 @@ export function ffmpegExecutable(): string {
   return resolveTool("ffmpeg");
 }
 
-export function checkFfmpeg(): Promise<boolean> {  const tool = resolveTool("ffmpeg");
-  if (path.isAbsolute(tool) && !fs.existsSync(tool)) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const child = spawn(tool, ["-version"], { windowsHide: true });
-    const timer = setTimeout(() => {
-      child.kill();
-      resolve(false);
-    }, 3000);
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolve(false);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve(code === 0);
-    });
-  });
+/** Every render needs both tools: ffprobe reads the song, ffmpeg joins the videos. */
+export async function checkFfmpeg(): Promise<boolean> {
+  const tools = [resolveTool("ffmpeg"), resolveTool("ffprobe")];
+  const started = await Promise.all(tools.map((tool) => toolStarts(tool)));
+  const available = started.every(Boolean);
+  if (!available) logger.warn("ffmpeg is not available", { tools, started });
+  return available;
 }

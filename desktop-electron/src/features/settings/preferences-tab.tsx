@@ -266,7 +266,7 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
           label="FFmpeg path"
           value={draft.ffmpegPath}
           kind="file"
-          hint="Leave empty to use the FFmpeg bundled with the desktop app."
+          hint="Leave empty (recommended). Camxora has its own FFmpeg."
           disabled={busy}
           onChange={(value) => ws.updatePreferences({ ffmpegPath: value })}
         />
@@ -304,8 +304,8 @@ export function PreferencesTab({ workspace }: { workspace: SettingsWorkspace }) 
           </div>
         </div>
         <p className="text-caption text-text-muted">
-          Paths stay on this computer. The app uses this FFmpeg when it exists and falls back to
-          the bundled copy otherwise.
+          Paths stay on this computer. Camxora uses this FFmpeg when it exists and its own
+          copy otherwise.
         </p>
 
         <PathRow

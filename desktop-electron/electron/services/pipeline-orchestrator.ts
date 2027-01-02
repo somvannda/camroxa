@@ -596,7 +596,12 @@ export class PipelineRunner {
       store.upsertBatch({
         ...batch,
         status: "failed",
-        error: `Merge skipped: ${failed.length} of ${jobs.length} renders failed. Retry them, then merge again.`,
+        error: [
+          `Merge skipped: ${failed.length} of ${jobs.length} renders failed. Retry them, then merge again.`,
+          failed.find((job) => job.error)?.error ?? "",
+        ]
+          .filter(Boolean)
+          .join(" Reason: "),
         updatedAt: this.now(),
       });
       this.deps.onEvent?.({ batchId, reason: "failed" });

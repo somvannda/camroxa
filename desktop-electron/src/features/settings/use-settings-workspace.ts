@@ -500,7 +500,7 @@ export function useSettingsWorkspace() {
       } else {
         setFfmpegStatus({
           state: "missing",
-          message: "FFmpeg was not found. Set a path below or use Download FFmpeg.",
+          message: "FFmpeg does not start. Clear the FFmpeg path, save, then check again.",
         });
       }
     } catch {
