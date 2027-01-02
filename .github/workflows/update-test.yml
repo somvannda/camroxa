@@ -1,0 +1,31 @@
+name: Update test 2.8.1
+on:
+  push:
+    branches: [fix/desktop-export-bitrate]
+    paths: [".github/update-test/**", ".github/workflows/update-test.yml"]
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: .github/update-test
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm init -y; npm i playwright@1 --no-audit --no-fund
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
+      - name: Fresh install of 2.8.0, then update through the live feed
+        run: |
+          curl.exe -sfLo old.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-2.8.0.exe
+          Start-Process .\old.exe -ArgumentList '/S' -Wait
+          node update.mjs
+      - name: Fresh install of 2.8.1
+        run: |
+          Get-Process Camxora -ErrorAction SilentlyContinue | Stop-Process -Force
+          curl.exe -sfLo new.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-2.8.1.exe
+          (Get-FileHash new.exe -Algorithm SHA256).Hash
+          Start-Process .\new.exe -ArgumentList '/S' -Wait
+          node open.mjs
