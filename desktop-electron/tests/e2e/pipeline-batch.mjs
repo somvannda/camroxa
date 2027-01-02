@@ -175,7 +175,7 @@ const apiServer = http.createServer((request, response) => {
 await new Promise((resolve) => apiServer.listen(0, "127.0.0.1", resolve));
 const apiPort = apiServer.address().port;
 
-const app = await electron.launch({
+const launchOptions = {
   args: ["dist-electron/main.cjs"],
   cwd: root,
   env: {
@@ -185,7 +185,8 @@ const app = await electron.launch({
     CAMXORA_USER_DATA_DIR: userData,
     CAMXORA_API_BASE_URL: `http://127.0.0.1:${apiPort}/api/v3`,
   },
-});
+};
+let app = await electron.launch(launchOptions);
 
 async function poll(fn, label, timeoutMs = 120_000, intervalMs = 300) {
   const deadline = Date.now() + timeoutMs;
@@ -538,6 +539,36 @@ try {
   );
   if (!repairDone.output) fail("Repair did not restore the missing output");
   step("force batch and repair verified");
+
+  // --- The app closes in the middle of a merge ----------------------------
+  await app.close();
+  const stuckMerge = batchForced.batch.mergedOutput;
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(userData, "camxora.db"));
+  db.prepare("UPDATE pipeline_batches SET status = 'merging' WHERE batch_id = ?").run("batch-main");
+  db.close();
+  fs.rmSync(stuckMerge, { force: true });
+  app = await electron.launch(launchOptions);
+  const reopened = await app.firstWindow();
+  await reopened.waitForLoadState("domcontentloaded");
+  await poll(
+    async () => {
+      const response = await snapshot(reopened);
+      const batch = response.ok
+        ? response.data.batches.find((item) => item.batchId === "batch-main")
+        : null;
+      return batch?.status === "done" && batch.mergedOutput && fs.existsSync(batch.mergedOutput);
+    },
+    "the interrupted merge to finish after a restart",
+    60_000,
+  );
+  const afterRestart = await reopened.evaluate(async () =>
+    window.camxora.pipeline.force({ mode: "force", batchId: "batch-main" }),
+  );
+  if (!afterRestart.ok || afterRestart.data.enqueued !== 2) {
+    fail(`A run cut off while merging stays stuck: ${JSON.stringify(afterRestart)}`);
+  }
+  step("interrupted merge recovered and regenerates");
 
   for (const name of ["batch-progress.png", "batch-complete.png"]) {
     if (!fs.existsSync(path.join(artifacts, name))) fail(`Missing screenshot ${name}`);

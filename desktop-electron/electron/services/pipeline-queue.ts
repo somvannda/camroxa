@@ -383,6 +383,26 @@ export function reconcileInterruptedJobs(store: Store): number {
   return stale.length;
 }
 
+/**
+ * A merge cannot survive the app closing either. Without this the batch said
+ * "merging" forever, and every retry, regenerate or delete was refused.
+ * Returns the runs whose merge has to start again.
+ */
+export function reconcileInterruptedMerges(store: Store): string[] {
+  const interrupted: string[] = [];
+  for (const batch of store.listBatches()) {
+    if (batch.status !== "merging") continue;
+    store.upsertBatch({
+      ...batch,
+      status: "failed",
+      error: "The app closed while this run was merging. Choose Merge videos to try again.",
+      updatedAt: Date.now(),
+    });
+    interrupted.push(batch.batchId);
+  }
+  return interrupted;
+}
+
 /** Failures that mean "the process went away", not "the render is broken". */
 const INTERRUPTED_FAILURE_MARKERS = [
   "The app closed before this render finished",

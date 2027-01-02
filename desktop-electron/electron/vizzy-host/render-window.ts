@@ -140,11 +140,17 @@ export class OffscreenVizzyRenderer {
 
   /** Prepare and export one render. */
   async render(request: OffscreenRenderRequest): Promise<VizzyExportOutcome> {
-    await this.prepare({
-      projectJson: request.projectJson,
-      name: request.name,
-      audioPath: request.audioPath,
-    });
+    try {
+      await this.prepare({
+        projectJson: request.projectJson,
+        name: request.name,
+        audioPath: request.audioPath,
+      });
+    } catch (error) {
+      // A frozen window would fail every following render as well.
+      this.resetWindow("prepare failed");
+      throw error;
+    }
     // A cancel during loading must not start an export that would leave a file.
     if (request.shouldAbort?.()) return { status: "cancelled" };
     const previous = this.progressListener;
@@ -153,12 +159,16 @@ export class OffscreenVizzyRenderer {
     // window; run it below normal priority so dragging the app stays smooth.
     this.setRenderPriority(true);
     try {
-      return await this.session.start(request.settings, {
+      const outcome = await this.session.start(request.settings, {
         outputName: request.outputName,
         outputDir: request.outputDir,
         fileStem: request.fileStem,
         onStarted: request.onStarted,
       });
+      if (this.session.takeUnresponsive() || outcome.status === "failed") {
+        this.resetWindow("export did not finish");
+      }
+      return outcome;
     } finally {
       this.setRenderPriority(false);
       this.progressListener = previous;
@@ -201,6 +211,14 @@ export class OffscreenVizzyRenderer {
 
   /* ------------------------------------------------------------------ */
 
+  /** The next render opens a new editor window instead of a broken one. */
+  private resetWindow(reason: string): void {
+    if (!this.window) return;
+    logger.warn("vizzy render host reset", { reason });
+    this.clearPendingAcks("The batch renderer was restarted.");
+    this.destroyWindow();
+  }
+
   private emitProgress(progress: VizzyExportProgress): void {
     this.deps.onExportProgress?.(progress);
     this.progressListener?.(progress);
@@ -234,7 +252,12 @@ export class OffscreenVizzyRenderer {
   private async startWindow(): Promise<void> {
     const window = this.createWindow();
     try {
-      await contentsLoad(window.webContents);
+      await Promise.race([
+        contentsLoad(window.webContents),
+        delay(READY_TIMEOUT_MS).then(() => {
+          throw new Error("The batch renderer did not load.");
+        }),
+      ]);
       await this.waitForReady();
     } catch (error) {
       this.lastError = error instanceof Error ? error.message : String(error);
@@ -341,9 +364,13 @@ export class OffscreenVizzyRenderer {
       if (this.disposed) throw new Error("The batch renderer was closed.");
       const contents = this.contents();
       if (!contents) throw new Error(this.lastError ?? "The batch renderer window closed.");
-      const value: unknown = await contents
-        .executeJavaScript("Boolean(window.__vizzyTest && window.__vizzyTest.ready)", true)
-        .catch(() => false);
+      // A frozen page never answers, so the question needs its own limit.
+      const value: unknown = await Promise.race([
+        contents
+          .executeJavaScript("Boolean(window.__vizzyTest && window.__vizzyTest.ready)", true)
+          .catch(() => false),
+        delay(5_000).then(() => false),
+      ]);
       if (value === true) {
         this.ready = true;
         return;
