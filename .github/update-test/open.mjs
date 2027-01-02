@@ -1,1 +1,1 @@
-import { open } from "./lib.mjs"; const a = await open(); console.log("fresh install", a.info); if (a.info.version !== "2.8.1") throw new Error("wrong"); await a.app.close(); console.log("FRESH INSTALL PASSED");
+import { open } from "./lib.mjs"; const a = await open(); console.log("fresh install", a.info); if (a.info.version !== "2.8.2") throw new Error("wrong"); await a.app.close(); console.log("FRESH INSTALL PASSED");

@@ -1,4 +1,4 @@
-name: Update test 2.8.1
+name: Update test 2.8.2
 on:
   push:
     branches: [fix/desktop-export-bitrate]
@@ -9,23 +9,31 @@ jobs:
   update:
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["2.8.0", "2.8.1"]
+    env:
+      FROM: ${{ matrix.from }}
     defaults:
       run:
         shell: pwsh
         working-directory: .github/update-test
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
       - run: npm init -y; npm i playwright@1 --no-audit --no-fund
         env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
-      - name: Fresh install of 2.8.0, then update through the live feed
+      - name: Fresh install of the old version, then update through the live feed
         run: |
-          curl.exe -sfLo old.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-2.8.0.exe
+          curl.exe -sfLo old.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-${{ matrix.from }}.exe
           Start-Process .\old.exe -ArgumentList '/S' -Wait
           node update.mjs
-      - name: Fresh install of 2.8.1
+      - name: Fresh install of 2.8.2
         run: |
           Get-Process Camxora -ErrorAction SilentlyContinue | Stop-Process -Force
-          curl.exe -sfLo new.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-2.8.1.exe
+          curl.exe -sfLo new.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-2.8.2.exe
           (Get-FileHash new.exe -Algorithm SHA256).Hash
           Start-Process .\new.exe -ArgumentList '/S' -Wait
           node open.mjs
