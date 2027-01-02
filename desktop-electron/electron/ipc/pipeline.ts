@@ -10,7 +10,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
 import { z } from "zod";
-import { probe } from "../services/ffmpeg";
+import { checkFfmpeg, probe } from "../services/ffmpeg";
+import { FFMPEG_MISSING_MESSAGE } from "../services/ffmpeg-tools";
 import { logger } from "../services/logger";
 import { allowPickedFile, createMediaUrl } from "../services/media";
 import { getAppPaths } from "../services/paths";
@@ -566,13 +567,14 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     return ok(result);
   });
 
-  ipcMain.handle("pipeline:start", (event) => {
+  ipcMain.handle("pipeline:start", async (event) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     if (runner.isRunning()) return ok({ started: false, running: true });
     const queued = listQueue(store).filter((job) => job.status === "queued");
     if (queued.length === 0) {
       return refuse("PIPELINE_EMPTY", "There is no queued render to start.");
     }
+    if (!(await checkFfmpeg())) return refuse("FFMPEG_MISSING", FFMPEG_MISSING_MESSAGE);
     lastError = null;
     startInBackground();
     return ok({ started: true, running: true });
@@ -610,7 +612,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     return ok({ cancelled: batchIds.size > 0, batchIds: [...batchIds] });
   });
 
-  ipcMain.handle("pipeline:retry", (event, payload: unknown) => {
+  ipcMain.handle("pipeline:retry", async (event, payload: unknown) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     let batchId: string | undefined;
     try {
@@ -618,10 +620,12 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     } catch {
       return fail("INVALID_REQUEST", "The retry request is not valid.");
     }
+    const canRender = await checkFfmpeg();
     const failed = retryableJobs(store, batchId);
     if (failed.length === 0) {
       return refuse("PIPELINE_NOTHING_TO_RETRY", "There is no failed render to retry.");
     }
+    if (!canRender) return refuse("FFMPEG_MISSING", FFMPEG_MISSING_MESSAGE);
     const created = enqueuePipelineJobs(
       store,
       failed.map((job) => ({
@@ -687,7 +691,12 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
             : named;
 
       if (selected.length === 0) {
-        if (input.mode === "force" && input.row) return await forceFromPlatform(input.row);
+        if (input.mode === "force" && input.row) {
+          if (!(await checkFfmpeg())) {
+            return refuse("FFMPEG_MISSING", `${FFMPEG_MISSING_MESSAGE} Nothing was deleted.`);
+          }
+          return await forceFromPlatform(input.row);
+        }
         return refuse(
           "PIPELINE_NOTHING_TO_RETRY",
           input.mode === "repair"
@@ -700,6 +709,10 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       );
       if (merging) {
         return refuse("PIPELINE_BUSY", "This run is merging now. Try again when the merge is finished.");
+      }
+      // Checked before anything is deleted: without FFmpeg every render fails at once.
+      if (!(await checkFfmpeg())) {
+        return refuse("FFMPEG_MISSING", `${FFMPEG_MISSING_MESSAGE} Nothing was deleted.`);
       }
       const missing = selected.filter((job) => !fs.existsSync(job.audioPath));
       if (missing.length > 0) {

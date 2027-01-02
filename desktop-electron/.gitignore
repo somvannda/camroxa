@@ -14,3 +14,4 @@ release-next/
 release-production/
 release-sandbox/
 release-fix*/
+resources/ffmpeg/

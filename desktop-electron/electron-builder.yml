@@ -17,6 +17,9 @@ extraResources:
     to: vizzy-dist
   - from: starter-templates
     to: starter-templates
+  # Downloaded by scripts/fetch-ffmpeg.mjs; a user's computer may not have FFmpeg.
+  - from: resources/ffmpeg
+    to: ffmpeg
 win:
   icon: resources/icon.ico
   target:
