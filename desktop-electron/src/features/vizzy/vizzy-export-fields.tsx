@@ -10,7 +10,7 @@ import {
   EXPORT_RESOLUTIONS,
   resolutionValue,
 } from "./export-options";
-import { defaultExportBitrate } from "./export-settings";
+import { defaultExportBitrate } from "../../../electron/shared/export-bitrate";
 
 export interface ExportSettingsFieldsProps {
   value: VizzyExportSettingsInput;
@@ -29,7 +29,7 @@ export function ExportSettingsFields({ value, onChange }: ExportSettingsFieldsPr
   const fps = value.fps ?? 30;
   const codec = value.codec === "vp8" || value.codec === "vp9" ? value.codec : "h264";
   const engine = value.engine === "webcodecs" ? "webcodecs" : "wasm";
-  const bitrate = value.bitrate ?? defaultExportBitrate(height);
+  const bitrate = value.bitrate ?? defaultExportBitrate(width, height);
   const crf = value.crf ?? 20;
   const preset = value.preset ?? "veryfast";
   const profile = value.profile ?? "high";
@@ -51,7 +51,7 @@ export function ExportSettingsFields({ value, onChange }: ExportSettingsFieldsPr
     patch({
       width: nextWidth,
       height: nextHeight,
-      bitrate: defaultExportBitrate(nextHeight),
+      bitrate: defaultExportBitrate(nextWidth, nextHeight),
     });
   };
 

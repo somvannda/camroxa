@@ -38,6 +38,25 @@ describe("template export bitrate migration", () => {
     expect(readPipeline(root, "old").export?.bitrate).toBe(12);
   });
 
+  it("lowers the old 75 Mbps default for 4K videos and reels", () => {
+    const root = tempRoot();
+    const long = { width: 3840, height: 2160, fps: 30 };
+    const reel = { width: 1080, height: 1920, fps: 30 };
+    writePipeline(root, "long", { output: long, export: { ...long, bitrate: 75 } });
+    writePipeline(root, "reel", { output: reel, export: { ...reel, bitrate: 75 } });
+    expect(migrateTemplateExportBitrates(root)).toBe(2);
+    expect(readPipeline(root, "long").export?.bitrate).toBe(40);
+    expect(readPipeline(root, "reel").export?.bitrate).toBe(12);
+  });
+
+  it("keeps a bitrate that the user typed", () => {
+    const root = tempRoot();
+    const size = { width: 3840, height: 2160, fps: 30 };
+    writePipeline(root, "own", { output: size, export: { ...size, bitrate: 60 } });
+    expect(migrateTemplateExportBitrates(root)).toBe(0);
+    expect(readPipeline(root, "own").export?.bitrate).toBe(60);
+  });
+
   it("leaves a lower bitrate alone", () => {
     const root = tempRoot();
     writePipeline(root, "fine", {

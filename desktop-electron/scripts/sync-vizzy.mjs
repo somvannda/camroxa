@@ -1708,6 +1708,68 @@ function sync(sourceRoot) {
     "main.ts command palette templates entry",
   );
 
+  // 75 Mbps at 4K made hour-long mixes of 40 GB and more.
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "/** Reference defaults: bitrate tracks the chosen resolution. */",
+      "function defaultExportBitrate(height: number): number {",
+      "  if (height <= 360) return 5;",
+      "  if (height <= 480) return 5;",
+      "  if (height <= 720) return 15;",
+      "  if (height <= 1080) return 25;",
+      "  if (height <= 1440) return 50;",
+      "  if (height <= 2160) return 75;",
+      "  return 16;",
+      "}",
+    ].join("\n"),
+    [
+      "/** Default bitrate by the short side; mirrors electron/shared/export-bitrate.ts. */",
+      "function defaultExportBitrate(width: number, height: number): number {",
+      "  const side = Math.min(width, height);",
+      "  if (side <= 480) return 5;",
+      "  if (side <= 720) return 8;",
+      "  if (side <= 1080) return 12;",
+      "  if (side <= 1440) return 20;",
+      "  if (side <= 2160) return 40;",
+      "  return 80;",
+      "}",
+    ].join("\n"),
+    "main.ts default export bitrate",
+  );
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "bitrate: defaultExportBitrate(720),",
+    ].join("\n"),
+    [
+      "bitrate: defaultExportBitrate(1280, 720),",
+    ].join("\n"),
+    "main.ts default export settings bitrate",
+  );
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "defaults.bitrate = defaultExportBitrate(project.height);",
+    ].join("\n"),
+    [
+      "defaults.bitrate = defaultExportBitrate(project.width, project.height);",
+    ].join("\n"),
+    "main.ts export dialog project bitrate",
+  );
+  replaceOnce(
+    path.join(target, "src", "main.ts"),
+    [
+      "    const height = Number(resolution.value.split(\"x\")[1]) || 720;",
+      "    bitrate.value = String(defaultExportBitrate(height));",
+    ].join("\n"),
+    [
+      "    const [width, height] = resolution.value.split(\"x\").map(Number);",
+      "    bitrate.value = String(defaultExportBitrate(width || 1280, height || 720));",
+    ].join("\n"),
+    "main.ts export dialog resolution bitrate",
+  );
+
   const themePatch = path.join(target, "patches", "theme.css");
   if (fs.existsSync(themePatch)) {
     fs.appendFileSync(

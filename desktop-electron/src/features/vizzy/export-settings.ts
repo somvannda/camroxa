@@ -1,15 +1,5 @@
+import { defaultExportBitrate } from "../../../electron/shared/export-bitrate";
 import type { VizzyExportSettingsInput } from "../../../electron/shared/types";
-
-/** Reference default: bitrate tracks the chosen height. */
-export function defaultExportBitrate(height: number): number {
-  if (height <= 360) return 5;
-  if (height <= 480) return 5;
-  if (height <= 720) return 8;
-  if (height <= 1080) return 12;
-  if (height <= 1440) return 50;
-  if (height <= 2160) return 75;
-  return 16;
-}
 
 /** Frame rates the Export rail offers; anything else falls back to 30. */
 export function defaultExportFps(fps: number | undefined): 24 | 30 | 60 {
@@ -36,7 +26,7 @@ export function defaultExportSettings(project: {
     format: "mp4",
     codec: "h264",
     engine: "wasm",
-    bitrate: defaultExportBitrate(height),
+    bitrate: defaultExportBitrate(width, height),
     crf: 20,
     preset: "veryfast",
     profile: "high",

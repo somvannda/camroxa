@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  defaultExportBitrate,
   defaultExportFps,
   defaultExportSettings,
   exportSettingRows,
@@ -25,7 +24,7 @@ describe("export defaults", () => {
       codec: "h264",
       format: "mp4",
       engine: "wasm",
-      bitrate: 75,
+      bitrate: 12,
       crf: 20,
       preset: "veryfast",
       profile: "high",
@@ -33,8 +32,6 @@ describe("export defaults", () => {
       start: 0,
       end: 180,
     });
-    expect(defaultExportBitrate(1080)).toBe(12);
-    expect(defaultExportBitrate(720)).toBe(8);
   });
 
   it("formats a one-line encoder summary for the save dialog", () => {

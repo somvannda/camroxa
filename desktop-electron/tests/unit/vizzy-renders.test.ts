@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MAX_EXPORT_CHUNK_BYTES,
   RenderChunkWriter,
-  defaultExportBitrate,
   deleteRenderFile,
   isInsideRenders,
   isRenderFileName,
@@ -52,7 +51,7 @@ describe("vizzy export settings", () => {
       end: 10,
       duration: 10,
     });
-    expect(settings.bitrate).toBe(25);
+    expect(settings.bitrate).toBe(12);
   });
 
   it("falls back to the project composition", () => {
@@ -101,11 +100,8 @@ describe("vizzy export settings", () => {
     expect(resolveExportSettings({ format: "webm", codec: "h264" }, PROJECT).codec).toBe("vp9");
   });
 
-  it("tracks the bitrate to the height and clamps crf", () => {
-    expect(defaultExportBitrate(360)).toBe(5);
-    expect(defaultExportBitrate(720)).toBe(15);
-    expect(defaultExportBitrate(1080)).toBe(25);
-    expect(resolveExportSettings({ height: 720 }, PROJECT).bitrate).toBe(15);
+  it("tracks the bitrate to the resolution and clamps crf", () => {
+    expect(resolveExportSettings({ width: 1280, height: 720 }, PROJECT).bitrate).toBe(8);
     expect(resolveExportSettings({ bitrate: 999, crf: 99 }, PROJECT)).toMatchObject({
       bitrate: 200,
       crf: 51,

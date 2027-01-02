@@ -11,6 +11,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { defaultExportBitrate } from "../shared/export-bitrate";
 import { slugifyProjectName } from "./project-store";
 
 export const RENDER_DIR_NAME = "renders";
@@ -74,16 +75,6 @@ export interface ResolvedVizzyExportSettings {
   duration: number;
 }
 
-/** Reference defaults: the bitrate tracks the chosen height. */
-export function defaultExportBitrate(height: number): number {
-  if (height <= 480) return 5;
-  if (height <= 720) return 15;
-  if (height <= 1080) return 25;
-  if (height <= 1440) return 50;
-  if (height <= 2160) return 75;
-  return 16;
-}
-
 function finite(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
@@ -124,7 +115,7 @@ export function resolveExportSettings(
   const format = normaliseFormat(request.format);
   const codec = codecForFormat(format, request.codec);
   const engine = request.engine === "webcodecs" ? "webcodecs" : "wasm";
-  const bitrate = Math.max(0, Math.min(200, finite(request.bitrate, defaultExportBitrate(height))));
+  const bitrate = Math.max(0, Math.min(200, finite(request.bitrate, defaultExportBitrate(width, height))));
   const crf = Math.min(51, Math.max(0, Math.round(finite(request.crf, DEFAULT_RENDER_CRF))));
   const preset =
     typeof request.preset === "string" && request.preset.trim()
