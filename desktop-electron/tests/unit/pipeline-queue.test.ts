@@ -4,6 +4,7 @@ import {
   clearFinishedJobs,
   forgetClearedBatches,
   readClearedBatches,
+  reconcileInterruptedMerges,
   enqueuePipelineJobs,
   listQueue,
   nextQueuedJob,
@@ -141,6 +142,29 @@ describe("pipeline queue", () => {
     expect(readClearedBatches(store)).toEqual(["finished"]);
     forgetClearedBatches(store, ["finished"]);
     expect(readClearedBatches(store)).toEqual([]);
+    store.close();
+  });
+
+  it("frees a run whose merge was cut off by closing the app", () => {
+    const store = createDatabase(":memory:");
+    const batch = (batchId: string, status: string) =>
+      store.upsertBatch({
+        batchId,
+        outputDir: "C:/runs",
+        merge: true,
+        mergeName: null,
+        mergedOutput: null,
+        status,
+        error: null,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    batch("cut-off", "merging");
+    batch("finished", "done");
+    expect(reconcileInterruptedMerges(store)).toEqual(["cut-off"]);
+    expect(store.getBatch("cut-off")).toMatchObject({ status: "failed" });
+    expect(store.getBatch("finished")).toMatchObject({ status: "done", error: null });
+    expect(reconcileInterruptedMerges(store)).toEqual([]);
     store.close();
   });
 

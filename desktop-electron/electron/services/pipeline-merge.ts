@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { formatGigabytes } from "../shared/merge-size";
 import { ffmpegExecutable } from "./ffmpeg";
+import { readableToolError, trackTool } from "./ffmpeg-tools";
 
 export type MergeMode = "copy" | "reencode";
 
@@ -120,7 +121,7 @@ export function mergeVideos(
   const args = [...plan.args.slice(0, -1), "-f", /\.webm$/i.test(plan.output) ? "webm" : "mp4", partial];
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const child = spawn(ffmpegExecutable(), args, { windowsHide: true });
+    const child = trackTool(spawn(ffmpegExecutable(), args, { windowsHide: true }));
     let stderr = "";
     const timer = setTimeout(() => {
       child.kill();
@@ -146,7 +147,7 @@ export function mergeVideos(
     });
     child.on("error", (error) => {
       cleanup();
-      reject(error);
+      reject(readableToolError(error));
     });
     child.on("close", (code) => {
       if (code !== 0) {

@@ -112,6 +112,7 @@ esbuild("electron/preload.ts", "dist-electron/preload.cjs", define);
 esbuild("electron/vizzy-preload.ts", "dist-electron/vizzy-preload.cjs", define);
 
 run("npm", ["run", "vizzy:build"]);
+run(process.execPath, [path.join(here, "fetch-ffmpeg.mjs")], { shell: false });
 
 run("npx", [
   "electron-builder",
@@ -128,6 +129,13 @@ const installer = path.join(root, outputDir, `Camxora-${version}${environment ==
 if (!fs.existsSync(installer)) {
   console.error(`Installer was not produced: ${installer}`);
   process.exit(1);
+}
+for (const file of ["ffmpeg.exe", "ffprobe.exe", "LICENSE"]) {
+  const packed = path.join(root, outputDir, "win-unpacked", "resources", "ffmpeg", file);
+  if (!fs.existsSync(packed)) {
+    console.error(`The installer has no ${file}; every render would fail without it.`);
+    process.exit(1);
+  }
 }
 const digest = crypto.createHash("sha256").update(fs.readFileSync(installer)).digest("hex");
 console.log(`\nInstaller ${installer}`);

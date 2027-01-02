@@ -172,6 +172,14 @@ export function useVideoPipeline(): VideoPipelineHandle {
           toast(response.error.message, "danger", 6_000, { key: "progress-action" });
           return false;
         }
+        toast(
+          response.data.waiting
+            ? `${response.data.enqueued} failed renders queued. They start after the current render.`
+            : `Rendering ${response.data.enqueued} failed videos again.`,
+          "success",
+          5_000,
+          { key: "progress-action" },
+        );
         return response.data.enqueued > 0;
       }),
     [act],
@@ -201,6 +209,14 @@ export function useVideoPipeline(): VideoPipelineHandle {
           toast(response.error.message, "danger", 6_000, { key: "progress-action" });
           return false;
         }
+        toast(
+          response.data.started
+            ? "Video render continued."
+            : "A render is already running. Waiting videos follow by themselves.",
+          response.data.started ? "success" : "info",
+          5_000,
+          { key: "progress-action" },
+        );
         return response.data.started;
       }),
     [act],

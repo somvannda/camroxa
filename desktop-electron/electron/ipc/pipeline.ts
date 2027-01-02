@@ -10,7 +10,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
 import { z } from "zod";
-import { probe } from "../services/ffmpeg";
+import { checkFfmpeg, probe } from "../services/ffmpeg";
+import { FFMPEG_MISSING_MESSAGE } from "../services/ffmpeg-tools";
 import { logger } from "../services/logger";
 import { allowPickedFile, createMediaUrl } from "../services/media";
 import { getAppPaths } from "../services/paths";
@@ -42,6 +43,7 @@ import {
   listQueue,
   updateQueueJob,
   reconcileInterruptedJobs,
+  reconcileInterruptedMerges,
   requeueInterruptedFailures,
   retryableJobs,
   rewriteQueueJob,
@@ -121,6 +123,12 @@ const deleteExternalSchema = z
   .strict();
 const revealSchema = z.object({ path: z.string().min(1).max(4096) }).strict();
 const mergeSchema = z.object({ batchId: z.string().min(1).max(500) }).strict();
+
+/** Say no to the user and leave a trace for support. */
+function refuse(code: string, message: string) {
+  logger.info("pipeline refused", { code, message });
+  return fail(code, message);
+}
 
 function isActive(status: string): boolean {
   return ["queued", "rendering", "encoding", "merging"].includes(status);
@@ -245,6 +253,10 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
 
   // A restart cannot still be rendering: requeue the in-flight rows and any
   // render that previously failed only because the app/renderer was closed.
+  const interruptedMerges = reconcileInterruptedMerges(store);
+  if (interruptedMerges.length > 0) {
+    logger.warn("pipeline found interrupted merges", { batches: interruptedMerges.length });
+  }
   const reconciled = reconcileInterruptedJobs(store);
   if (reconciled > 0) logger.warn("pipeline resumed interrupted renders", { rows: reconciled });
   const autoRetried = requeueInterruptedFailures(store);
@@ -432,6 +444,22 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     onChanged: notify,
     log: (level, message, detail) => logger[level](message, detail),
   });
+  // Finish merges that the last shutdown cut off, once the app has settled.
+  if (interruptedMerges.length > 0) {
+    setTimeout(() => {
+      void (async () => {
+        for (const batchId of interruptedMerges) {
+          // A running render blocks merging; "Merge videos" stays available.
+          if (runner.isRunning()) return;
+          const result = await runner.mergeCompleted(batchId);
+          logger.info("interrupted merge retried", { merged: Boolean(result.output) });
+          notify();
+        }
+      })().catch((error: unknown) => {
+        logger.warn("interrupted merge failed", { error: String(error) });
+      });
+    }, 5_000).unref?.();
+  }
   const autoVideoDisabled =
     process.env.CAMXORA_DISABLE_AUTO_VIDEO === "1" ||
     (process.env.CAMXORA_E2E === "1" && process.env.CAMXORA_AUTO_VIDEO !== "1");
@@ -450,7 +478,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
   const forceFromPlatform = async (row: { batchId: string; profileId: string; role: string }) => {
     const created = await autoVideo.enqueueRow(row);
     if (created.created === 0) {
-      return fail(
+      return refuse(
         "PIPELINE_NOT_READY",
         "This run cannot render yet. It needs all MP3s, a background image, a template for the channel, and Video (16:9) or Video (9:16) switched on. Nothing was deleted.",
       );
@@ -539,13 +567,14 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     return ok(result);
   });
 
-  ipcMain.handle("pipeline:start", (event) => {
+  ipcMain.handle("pipeline:start", async (event) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     if (runner.isRunning()) return ok({ started: false, running: true });
     const queued = listQueue(store).filter((job) => job.status === "queued");
     if (queued.length === 0) {
-      return fail("PIPELINE_EMPTY", "There is no queued render to start.");
+      return refuse("PIPELINE_EMPTY", "There is no queued render to start.");
     }
+    if (!(await checkFfmpeg())) return refuse("FFMPEG_MISSING", FFMPEG_MISSING_MESSAGE);
     lastError = null;
     startInBackground();
     return ok({ started: true, running: true });
@@ -583,7 +612,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     return ok({ cancelled: batchIds.size > 0, batchIds: [...batchIds] });
   });
 
-  ipcMain.handle("pipeline:retry", (event, payload: unknown) => {
+  ipcMain.handle("pipeline:retry", async (event, payload: unknown) => {
     if (!shellOnly(event.sender.id)) return fail("FORBIDDEN", "Wrong sender for this channel.");
     let batchId: string | undefined;
     try {
@@ -591,13 +620,12 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     } catch {
       return fail("INVALID_REQUEST", "The retry request is not valid.");
     }
-    if (runner.isRunning()) {
-      return fail("PIPELINE_BUSY", "Cancel the running batch before retrying.");
-    }
+    const canRender = await checkFfmpeg();
     const failed = retryableJobs(store, batchId);
     if (failed.length === 0) {
-      return fail("PIPELINE_NOTHING_TO_RETRY", "There is no failed render to retry.");
+      return refuse("PIPELINE_NOTHING_TO_RETRY", "There is no failed render to retry.");
     }
+    if (!canRender) return refuse("FFMPEG_MISSING", FFMPEG_MISSING_MESSAGE);
     const created = enqueuePipelineJobs(
       store,
       failed.map((job) => ({
@@ -616,11 +644,14 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       })),
     );
     if (created.length === 0) {
-      return fail("PIPELINE_NOTHING_TO_RETRY", "Those renders could not be re-queued.");
+      return refuse("PIPELINE_NOTHING_TO_RETRY", "Those renders could not be re-queued.");
     }
-    lastError = null;
-    startInBackground();
-    return ok({ enqueued: created.length, started: true });
+    for (const id of new Set(created.map((job) => job.batchId))) {
+      const batch = store.getBatch(id);
+      if (batch) store.upsertBatch({ ...batch, status: "idle", error: null, updatedAt: Date.now() });
+    }
+    logger.info("pipeline retry", { renders: created.length, waiting: runner.isRunning() });
+    return ok(begin(created.length));
   });
 
   ipcMain.handle("pipeline:force", async (event, payload: unknown) => {
@@ -660,8 +691,13 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
             : named;
 
       if (selected.length === 0) {
-        if (input.mode === "force" && input.row) return await forceFromPlatform(input.row);
-        return fail(
+        if (input.mode === "force" && input.row) {
+          if (!(await checkFfmpeg())) {
+            return refuse("FFMPEG_MISSING", `${FFMPEG_MISSING_MESSAGE} Nothing was deleted.`);
+          }
+          return await forceFromPlatform(input.row);
+        }
+        return refuse(
           "PIPELINE_NOTHING_TO_RETRY",
           input.mode === "repair"
             ? "Every video of this run is already on disk."
@@ -672,11 +708,15 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         (batchId) => store.getBatch(batchId)?.status === "merging",
       );
       if (merging) {
-        return fail("PIPELINE_BUSY", "This run is merging now. Try again when the merge is finished.");
+        return refuse("PIPELINE_BUSY", "This run is merging now. Try again when the merge is finished.");
+      }
+      // Checked before anything is deleted: without FFmpeg every render fails at once.
+      if (!(await checkFfmpeg())) {
+        return refuse("FFMPEG_MISSING", `${FFMPEG_MISSING_MESSAGE} Nothing was deleted.`);
       }
       const missing = selected.filter((job) => !fs.existsSync(job.audioPath));
       if (missing.length > 0) {
-        return fail(
+        return refuse(
           "PIPELINE_AUDIO_MISSING",
           `${missing.length} of ${selected.length} songs are not on disk. Use "Download missing MP3s" first. Nothing was deleted.`,
         );
@@ -696,7 +736,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
         (job) => !installed.has(templates.get(job.batchId) ?? job.templateId),
       );
       if (gone) {
-        return fail(
+        return refuse(
           "PIPELINE_TEMPLATE_MISSING",
           "The video template of this run is no longer installed. Choose a template for the channel, then try again. Nothing was deleted.",
         );
@@ -781,7 +821,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       .listBatches()
       .some((batch) => batch.batchId.startsWith(prefix) && batch.status === "merging");
     if (merging) {
-      return fail("PIPELINE_BUSY", "This run is merging now. Delete it when the merge is finished.");
+      return refuse("PIPELINE_BUSY", "This run is merging now. Delete it when the merge is finished.");
     }
     const jobs = listQueue(store).filter((job) => job.batchId.startsWith(prefix));
     // Stop only this batch's render; other runs keep going.
@@ -835,13 +875,13 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
       return fail("INVALID_REQUEST", "The merge request is not valid.");
     }
     if (runner.isRunning()) {
-      return fail("PIPELINE_BUSY", "Wait for the running render to finish before merging.");
+      return refuse("PIPELINE_BUSY", "Wait for the running render to finish before merging.");
     }
     try {
       const result = await runner.mergeCompleted(input.batchId);
       notify();
       if (!result.output) {
-        return fail("PIPELINE_MERGE_SKIPPED", result.message ?? "Nothing is ready to merge yet.");
+        return refuse("PIPELINE_MERGE_SKIPPED", result.message ?? "Nothing is ready to merge yet.");
       }
       lastError = null;
       return ok({ output: result.output });
@@ -868,7 +908,7 @@ export function registerPipelineIpc(options: PipelineIpcOptions): void {
     }
     const resolved = path.resolve(target);
     if (!known.has(resolved) || !fs.existsSync(resolved)) {
-      return fail("PIPELINE_OUTPUT_NOT_FOUND", "That render is no longer available.");
+      return refuse("PIPELINE_OUTPUT_NOT_FOUND", "That render is no longer available.");
     }
     shell.showItemInFolder(resolved);
     return ok(true);

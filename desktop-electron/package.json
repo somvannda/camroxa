@@ -1,7 +1,7 @@
 {
   "name": "camxora-desktop",
   "private": true,
-  "version": "2.8.1",
+  "version": "2.8.3",
   "description": "Camxora Desktop 2.0.0 — Electron client",
   "author": "Camxora",
   "type": "module",
@@ -36,7 +36,8 @@
     "vizzy:install": "npm --prefix vizzy ci",
     "vizzy:build": "npm --prefix vizzy run build",
     "vizzy": "npm run vizzy:sync && npm run vizzy:install && npm run vizzy:build",
-    "package:win": "npm run build && npm run vizzy:build && electron-builder --win nsis --publish never"
+    "ffmpeg:fetch": "node scripts/fetch-ffmpeg.mjs",
+    "package:win": "npm run build && npm run vizzy:build && npm run ffmpeg:fetch && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

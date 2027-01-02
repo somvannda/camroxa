@@ -1009,8 +1009,8 @@ async function settingsSuccess() {
     assert(!("ffmpegPath" in patchCall.body), "Unchanged paths must not be patched");
 
     // Diagnostics returns a local reference.
-    await page.getByRole("button", { name: "Send diagnostics" }).click();
-    await page.getByText("Prepared ·").waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: "Show log file" }).click();
+    await page.getByText("Ready ·").waitFor({ timeout: 5000 });
     step("success: preferences saved");
 
     // Descriptions: catalog, paired structure, user CRUD, default selection.

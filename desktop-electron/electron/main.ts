@@ -2,6 +2,7 @@ import path from "node:path";
 import { app, BrowserWindow, protocol, session, shell } from "electron";
 import { registerIpc } from "./ipc";
 import { stopDownloadCoordinator } from "./ipc/downloads";
+import { stopTools } from "./services/ffmpeg-tools";
 import { logger, pruneLogs } from "./services/logger";
 import { handleMediaRequest } from "./services/media";
 import { ensureAppDirs, getAppPaths } from "./services/paths";
@@ -219,6 +220,8 @@ app.on("before-quit", () => {
   vizzyHost?.dispose();
   closeStore();
 });
+
+app.on("will-quit", () => stopTools());
 
 process.on("uncaughtException", (error) => {
   logger.error("uncaught exception", { error: String(error), stack: error.stack });

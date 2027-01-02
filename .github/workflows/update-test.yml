@@ -1,4 +1,4 @@
-name: Update test 2.8.2
+name: Update test 2.8.3
 on:
   push:
     branches: [fix/desktop-export-bitrate]
@@ -8,29 +8,30 @@ permissions:
 jobs:
   render:
     runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ["2.8.0", "2.8.2"]
-        ffmpeg: [with, without]
+    timeout-minutes: 45
     env:
-      VERSION: ${{ matrix.version }}
       ROOT: ${{ github.workspace }}
     defaults:
       run:
         shell: pwsh
-        working-directory: .github/update-test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - run: npm init -y; npm i playwright@1 --no-audit --no-fund
-        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
-      - if: matrix.ffmpeg == 'with'
-        run: choco install ffmpeg --yes --no-progress | Select-Object -Last 2
-      - name: Render with the installed app
+      - name: Build installer
+        working-directory: desktop-electron
         run: |
-          curl.exe -sfLo app.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-${{ matrix.version }}.exe
+          npm ci
+          npm --prefix vizzy ci
+          node scripts/package-release.mjs --env production
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Update an installed 2.8.2, then render without FFmpeg on the computer
+        working-directory: .github/update-test
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
+        run: |
+          npm init -y | Out-Null; npm i playwright@1 --no-audit --no-fund
+          "ffmpeg on PATH: $([bool](Get-Command ffmpeg, ffprobe -ErrorAction SilentlyContinue))"
+          curl.exe -sfLo app.exe https://api.camxora.com/api/v1/public/desktop-release/files/Camxora-2.8.2.exe
           Start-Process .\app.exe -ArgumentList '/S' -Wait
+          Start-Process (Resolve-Path ..\..\desktop-electron\release-production\Camxora-2.8.3-setup.exe) -ArgumentList '/S','--updated' -Wait
           node render.mjs

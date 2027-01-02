@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import fs from "node:fs";
+import { app, BrowserWindow, ipcMain, shell } from "electron";
 import { resolveApiBaseUrl, resolvePortalBaseUrl } from "../services/endpoints";
 import { classifyApiEnvironment } from "../shared/api-environment";
 import { logger } from "../services/logger";
@@ -44,7 +45,14 @@ export function registerSystemIpc(): void {
 
   ipcMain.handle("diagnostics:send", () => {
     const uploadId = `local-${Date.now().toString(36)}`;
-    logger.info("diagnostics requested", { uploadId });
+    logger.info("diagnostics requested", {
+      uploadId,
+      version: APP_VERSION,
+      build: process.env.CAMXORA_BUILD_ID ?? "",
+    });
+    const file = logger.file();
+    const automated = process.env.CAMXORA_E2E === "1";
+    if (!automated && fs.existsSync(file)) shell.showItemInFolder(file);
     return ok({ uploadId });
   });
 }
